@@ -939,7 +939,13 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             }
             .catch { err ->
                 this.isSubmittingResult.value = false
-                this.scoretakeFeedback.value = "ILR API error: ${err}"
+                if ("${err}".includes("401")) {
+                    this.auth.handleExpiredToken()
+                    this.auth.authModalOpen.value = true
+                    this.scoretakeFeedback.value = "WCA session expired — please reconnect with WCA to submit."
+                } else {
+                    this.scoretakeFeedback.value = "ILR API error: ${err}"
+                }
                 this.scoretakeFeedbackIsError.value = true
             }
     }
@@ -1066,7 +1072,13 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             }
             .catch { err ->
                 this.isSubmittingResult.value = false
-                this.scoretakeFeedback.value = "Batch submit error: ${err}"
+                if ("${err}".includes("401")) {
+                    this.auth.handleExpiredToken()
+                    this.auth.authModalOpen.value = true
+                    this.scoretakeFeedback.value = "WCA session expired — please reconnect with WCA to submit batch."
+                } else {
+                    this.scoretakeFeedback.value = "Batch submit error: ${err}"
+                }
                 this.scoretakeFeedbackIsError.value = true
             }
     }

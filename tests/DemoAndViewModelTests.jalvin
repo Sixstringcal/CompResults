@@ -324,6 +324,42 @@ fun runDemoAndViewModelTests(runner: TestSuiteRunner): Any {
                             throw err
                         }
                 }
+            },
+            {
+                runner.testAsync("AuthViewModel clears expired WCA OAuth tokens on 401 or TTL expiry instead of sticking on Connected") {
+                    val vm: AppViewModel = AppViewModel()
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+                    g["fetch"] = { url, opts ->
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"error\":\"The access token expired\"}"), 401))
+                    }
+                    vm.accessToken.value = "expired-token-123"
+                    return vm.refreshCurrentUser()
+                        .then { user ->
+                            g["fetch"] = origFetch
+                            assertEqual(user, null)
+                            assertEqual(vm.accessToken.value, "")
+                            assertEqual(vm.currentUser.value, null)
+                            assertEqual(vm.sessionExpired.value, true)
+                            assertEqual(vm.isVerifyingAuth.value, false)
+
+                            // Local TTL expiry detection
+                            vm.accessToken.value = "ttl-expired-token"
+                            vm.tokenExpiresAt.value = Date().getTime() - 5000
+                            assertEqual(vm.auth.isTokenExpiredNow(), true)
+                            return vm.refreshCurrentUser()
+                        }
+                        .then { user2 ->
+                            assertEqual(vm.accessToken.value, "")
+                            assertEqual(vm.sessionExpired.value, true)
+                            return null
+                        }
+                        .catch { err ->
+                            g["fetch"] = origFetch
+                            throw err
+                        }
+                }
             }
         )
     )

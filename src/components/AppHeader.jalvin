@@ -88,6 +88,7 @@ component fun AppHeader(
     apiEnv: String,
     currentUser: Any,
     hasToken: Boolean,
+    isVerifyingAuth: Boolean,
     theme: String,
     locale: String,
     langMenuOpen: Boolean,
@@ -101,7 +102,7 @@ component fun AppHeader(
     val isAuthHovered = useIsHovered(authHover)
     val hasHeaderAvatar: Boolean = currentUser != null && currentUser.avatarUrl != null && "${currentUser.avatarUrl}".length > 0
     val headerAvatarSrc: String = if (hasHeaderAvatar) "${currentUser.avatarUrl}" else ""
-    val headerUserLabel: String = if (currentUser != null) "${currentUser.name}" else if (hasToken) tr(locale, "connected") else tr(locale, "sign_in")
+    val headerUserLabel: String = if (currentUser != null) "${currentUser.name}" else if (hasToken && isVerifyingAuth) "..." else tr(locale, "sign_in")
 
     return Box(
         modifier = Modifier

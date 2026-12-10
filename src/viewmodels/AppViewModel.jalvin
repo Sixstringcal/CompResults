@@ -26,6 +26,9 @@ class AppViewModel : ViewModel() {
     val oauthClientId: Any = this.auth.oauthClientId
     val oauthRedirectUri: Any = this.auth.oauthRedirectUri
     val accessToken: Any = this.auth.accessToken
+    val tokenExpiresAt: Any = this.auth.tokenExpiresAt
+    val isVerifyingAuth: Any = this.auth.isVerifyingAuth
+    val sessionExpired: Any = this.auth.sessionExpired
     val currentUser: Any = this.auth.currentUser
     val authModalOpen: Any = this.auth.authModalOpen
     val legalModalOpen: Any = this.auth.legalModalOpen
@@ -217,6 +220,9 @@ class AppViewModel : ViewModel() {
         try {
             val w: Any = window
             this.refreshTimerId = w.setInterval({
+                if (this.auth.isTokenExpiredNow()) {
+                    this.auth.handleExpiredToken()
+                }
                 if (this.comp.autoRefresh.value && this.comp.currentView.value == "competition") {
                     val c: Any = this.comp.selectedCompetition.value
                     val rId: String = this.comp.selectedRoundId.value

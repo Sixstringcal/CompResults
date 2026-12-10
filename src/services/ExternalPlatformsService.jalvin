@@ -186,10 +186,6 @@ fun fetchWcaLiveHomeBundle(): Any {
 
     val client: Any = Bibi(WCA_LIVE_GRAPHQL_URL) {
         timeout(15_000)
-        headers {
-            "Accept" to "application/json"
-            "Content-Type" to "application/json"
-        }
     }
     return client.post("/api", bodyObj)
         .then { res -> res.body() }
@@ -203,10 +199,6 @@ fun fetchWcaLiveCompetitionRounds(wcaLiveCompId: String): Any {
 
     val client: Any = Bibi(WCA_LIVE_GRAPHQL_URL) {
         timeout(15_000)
-        headers {
-            "Accept" to "application/json"
-            "Content-Type" to "application/json"
-        }
     }
     return client.post("/api", bodyObj)
         .then { res -> res.body() }
@@ -297,10 +289,6 @@ fun fetchWcaLiveRoundResults(wcaLiveRoundId: String, wcifRoundId: String, eventI
 
     val client: Any = Bibi(WCA_LIVE_GRAPHQL_URL) {
         timeout(15_000)
-        headers {
-            "Accept" to "application/json"
-            "Content-Type" to "application/json"
-        }
     }
     return client.post("/api", bodyObj)
         .then { res -> res.body() }
@@ -434,7 +422,6 @@ fun fetchCubingChinaCompetitions(): Any {
     val today: String = todayIsoDate()
     val client: Any = Bibi(WCA_API_ORIGIN) {
         timeout(15_000)
-        headers { "Accept" to "application/json" }
     }
     return client.get("/api/v0/competitions?country_iso2=CN&start=${fromDate}&per_page=30")
         .then { res -> res.body() }
@@ -680,7 +667,6 @@ fun parseCubingChinaWcaV1Results(rawRounds: Any, wcaCompId: String, compName: St
 fun fetchCubingChinaResultsViaWcaV1(wcaCompId: String, compName: String): Any {
     val client: Any = Bibi(WCA_API_ORIGIN) {
         timeout(15_000)
-        headers { "Accept" to "application/json" }
     }
     return client.get("/api/v1/competitions/${encodeURIComponent(wcaCompId)}/results")
         .then { res -> res.body() }

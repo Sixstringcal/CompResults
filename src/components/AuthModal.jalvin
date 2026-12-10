@@ -18,43 +18,52 @@ import src.viewmodels.AppViewModel.appViewModel
 import src.viewmodels.AuthViewModel.AuthViewModel
 import src.viewmodels.CompetitionViewModel.CompetitionViewModel
 
-component fun WcaSignInAnchor(oauthUrl: String, onFallbackClick: () -> Unit) {
+component fun WcaSignInAnchor(
+    oauthUrl: String,
+    label: String = "Sign in with WCA",
+    compact: Boolean = false,
+    onBeforeNavigate: () -> Unit = {},
+    onFallbackClick: () -> Unit = {}
+) {
     if (oauthUrl.length == 0) {
         return Button(
             onClick = onFallbackClick,
             variant = "text",
             modifier = Modifier
                 .fillMaxWidth()
-                .padding("10px 16px")
+                .padding(if (compact) "6px 12px" else "10px 16px")
                 .borderRadius(4)
                 .background("#1565C0")
                 .cursor("pointer")
         ) {
             Text(
-                text = "Sign in with WCA",
+                text = label,
                 style = TextStyle.labelMedium,
                 color = "#FFFFFF",
-                modifier = Modifier.Default.fontWeight(500).fontSize(14)
+                modifier = Modifier.Default.fontWeight(500).fontSize(if (compact) 12 else 14)
             )
         }
     }
     val props: Any = JSON.parse("{}")
     props["href"] = oauthUrl
     props["rel"] = "noopener"
+    props["onClick"] = { e -> onBeforeNavigate() }
     val st: Any = JSON.parse("{}")
-    st["display"] = "block"
-    st["width"] = "100%"
+    st["display"] = if (compact) "inline-block" else "block"
+    st["width"] = if (compact) "auto" else "100%"
     st["textAlign"] = "center"
-    st["padding"] = "10px 16px"
+    st["padding"] = if (compact) "6px 11px" else "10px 16px"
     st["borderRadius"] = "4px"
-    st["backgroundColor"] = "#1565C0"
-    st["color"] = "#FFFFFF"
-    st["fontSize"] = "14px"
+    st["backgroundColor"] = if (compact) "var(--accent-soft, #E3F2FD)" else "#1565C0"
+    st["border"] = if (compact) "1px solid var(--border, #BBDEFB)" else "none"
+    st["color"] = if (compact) "var(--accent, #1565C0)" else "#FFFFFF"
+    st["fontSize"] = if (compact) "12px" else "14px"
     st["fontWeight"] = "500"
     st["textDecoration"] = "none"
     st["cursor"] = "pointer"
+    st["whiteSpace"] = "nowrap"
     props["style"] = st
-    return jalvinCreateElement("a", props, "Sign in with WCA")
+    return jalvinCreateElement("a", props, label)
 }
 
 component fun ModalCloseButton(onClose: () -> Unit) {
@@ -92,13 +101,19 @@ component fun AuthModal() {
     val locale: String = collectAsState(authVm.locale)
     val currentUser: Any = collectAsState(authVm.currentUser)
     val accessToken: String = collectAsState(authVm.accessToken)
+    val isVerifyingAuth: Boolean = collectAsState(authVm.isVerifyingAuth)
+    val sessionExpired: Boolean = collectAsState(authVm.sessionExpired)
     val hasToken: Boolean = accessToken.length > 0
+    val isSignedInVerified: Boolean = hasToken && currentUser != null
     val statusMessage: String = collectAsState(authVm.authStatusMessage)
     val staffedCompetitions: List<StaffedCompetition> = collectAsState(authVm.staffedCompetitions)
     val isLoadingStaffedComps: Boolean = collectAsState(authVm.isLoadingStaffedComps)
     val oauthUrl: String = authVm.getWcaOAuthUrl()
+    val minsLeft: Int = authVm.sessionMinutesRemaining()
+    val sessionExpiryText: String = if (minsLeft >= 60) "${Math.floor(minsLeft / 60)}h ${minsLeft % 60}m left" else if (minsLeft > 0) "${minsLeft}m left" else ""
 
     val onClose: () -> Unit = { authVm.authModalOpen.value = false }
+    val onBeforeOAuth: () -> Unit = { authVm.saveReturnHashBeforeOAuth() }
     val onStartOAuth: () -> Unit = { authVm.startWcaOAuthLogin() }
     val onSignOut: () -> Unit = { authVm.signOut() }
     val onOpenComp: (CompetitionSummary) -> Unit = { c -> compVm.openCompetition(c, "", "results") }
@@ -112,7 +127,7 @@ component fun AuthModal() {
     val overlayProps: Any = JSON.parse("{}")
     overlayProps["role"] = "dialog"
     overlayProps["aria-modal"] = "true"
-    overlayProps["aria-label"] = if (hasToken) "Profile" else tr(locale, "staff_sign_in")
+    overlayProps["aria-label"] = if (isSignedInVerified) "Profile" else tr(locale, "staff_sign_in")
     overlayProps["onClick"] = { e ->
         if (e.target == e.currentTarget) {
             onClose()
@@ -136,7 +151,7 @@ component fun AuthModal() {
     val cardNode: Any = Box(
         modifier = Modifier
             .fillMaxWidth()
-            .maxWidth(if (hasToken) 520 else 440)
+            .maxWidth(if (isSignedInVerified) 520 else 440)
             .background("var(--surface, #FFFFFF)")
             .border("1px solid var(--border, #E0E0E0)")
             .borderRadius(6)
@@ -147,7 +162,7 @@ component fun AuthModal() {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "start") {
                     Column(spacing = 2) {
                         Text(
-                            text = if (hasToken) "Profile" else tr(locale, "staff_sign_in"),
+                            text = if (isSignedInVerified) "Profile" else tr(locale, "staff_sign_in"),
                             style = TextStyle.titleMedium,
                             color = "var(--text, #212121)",
                             modifier = Modifier.Default.fontWeight(500).fontSize(18)
@@ -162,7 +177,7 @@ component fun AuthModal() {
                     ModalCloseButton(onClose = onClose)
                 }
 
-                if (hasToken) {
+                if (isSignedInVerified) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -226,24 +241,43 @@ component fun AuthModal() {
                                             }
                                         }
                                     }
+                                    if (sessionExpiryText.length > 0) {
+                                        Text(
+                                            text = "WCA session · ${sessionExpiryText}",
+                                            style = TextStyle.bodySmall,
+                                            color = "var(--text-faint, #757575)",
+                                            modifier = Modifier.Default.fontSize(11)
+                                        )
+                                    }
                                 }
                             }
-                            Button(
-                                onClick = onSignOut,
-                                variant = "text",
-                                modifier = Modifier
-                                    .padding("6px 12px")
-                                    .borderRadius(4)
-                                    .background("transparent")
-                                    .border("1px solid var(--danger-border, #EF9A9A)")
-                                    .cursor("pointer")
-                            ) {
-                                Text(
-                                    text = tr(locale, "sign_out"),
-                                    style = TextStyle.labelSmall,
-                                    color = "var(--danger, #C62828)",
-                                    modifier = Modifier.Default.fontSize(12).fontWeight(500)
-                                )
+                            Row(spacing = 6, verticalAlignment = "center", wrap = true) {
+                                if (oauthUrl.length > 0) {
+                                    WcaSignInAnchor(
+                                        oauthUrl = oauthUrl,
+                                        label = "Refresh session",
+                                        compact = true,
+                                        onBeforeNavigate = onBeforeOAuth,
+                                        onFallbackClick = onStartOAuth
+                                    )
+                                }
+                                Button(
+                                    onClick = onSignOut,
+                                    variant = "text",
+                                    modifier = Modifier
+                                        .padding("6px 12px")
+                                        .borderRadius(4)
+                                        .background("transparent")
+                                        .border("1px solid var(--danger-border, #EF9A9A)")
+                                        .cursor("pointer")
+                                ) {
+                                    Text(
+                                        text = tr(locale, "sign_out"),
+                                        style = TextStyle.labelSmall,
+                                        color = "var(--danger, #C62828)",
+                                        modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                    )
+                                }
                             }
                         }
                     }
@@ -363,11 +397,50 @@ component fun AuthModal() {
                             }
                         }
                     }
+                } else if (hasToken && isVerifyingAuth) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding("14px 16px")
+                            .background("var(--surface-alt, #F5F5F5)")
+                            .border("1px solid var(--border, #E0E0E0)")
+                            .borderRadius(6)
+                    ) {
+                        Text(
+                            text = "Verifying your WCA session...",
+                            style = TextStyle.bodySmall,
+                            color = "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(13)
+                        )
+                    }
                 } else {
-                    WcaSignInAnchor(oauthUrl = oauthUrl, onFallbackClick = onStartOAuth)
+                    if (sessionExpired) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("10px 12px")
+                                .background("var(--warn-bg, #FFF8E1)")
+                                .border("1px solid var(--warn-border, #FFE082)")
+                                .borderRadius(4)
+                        ) {
+                            Text(
+                                text = "Your WCA login expired (WCA sessions last 2 hours). Click below to reconnect right back to this page.",
+                                style = TextStyle.bodySmall,
+                                color = "var(--warn-text, #E65100)",
+                                modifier = Modifier.Default.fontSize(12).lineHeight("1.4")
+                            )
+                        }
+                    }
+                    WcaSignInAnchor(
+                        oauthUrl = oauthUrl,
+                        label = if (sessionExpired) "Reconnect with WCA" else "Sign in with WCA",
+                        compact = false,
+                        onBeforeNavigate = onBeforeOAuth,
+                        onFallbackClick = onStartOAuth
+                    )
                 }
 
-                if (!hasToken && statusMessage.length > 0) {
+                if (!isSignedInVerified && !sessionExpired && statusMessage.length > 0) {
                     Text(text = statusMessage, style = TextStyle.bodySmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontWeight(500).fontSize(13))
                 }
 

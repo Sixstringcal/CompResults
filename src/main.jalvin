@@ -313,6 +313,7 @@ component fun CompResultsApp() {
     val langMenuOpen: Boolean = collectAsState(authVm.langMenuOpen)
     val apiEnv: String = collectAsState(authVm.apiEnv)
     val accessToken: String = collectAsState(authVm.accessToken)
+    val isVerifyingAuth: Boolean = collectAsState(authVm.isVerifyingAuth)
     val currentUser: Any = collectAsState(authVm.currentUser)
     val legalModalOpen: Boolean = collectAsState(authVm.legalModalOpen)
 
@@ -348,6 +349,7 @@ component fun CompResultsApp() {
             apiEnv = apiEnv,
             currentUser = currentUser,
             hasToken = accessToken.length > 0,
+            isVerifyingAuth = isVerifyingAuth,
             theme = theme,
             locale = locale,
             langMenuOpen = langMenuOpen,

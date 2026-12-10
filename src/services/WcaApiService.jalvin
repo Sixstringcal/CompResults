@@ -84,10 +84,6 @@ fun createClient(env: String, accessToken: String): Any {
     val origin: String = apiOriginForEnv(env)
     val client: Any = Bibi(origin) {
         timeout(15_000)
-        headers {
-            "Accept" to "application/json"
-            "Content-Type" to "application/json"
-        }
     }
     if (accessToken.length > 0) {
         client.header("Authorization", "Bearer ${accessToken}")
