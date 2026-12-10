@@ -20,6 +20,9 @@ fun runGitHubPagesBuildTests(runner: TestSuiteRunner): Any {
                     assertOk(!html.includes("src=\"/assets/"), "Script src must not use absolute /assets/ root path")
 
                     assertOk(fs.existsSync(path.join(root, "dist", ".nojekyll")) == true, "dist/.nojekyll must exist for GitHub Pages")
+                    assertOk(fs.existsSync(path.join(root, "dist", "flags", "us.svg")) == true, "dist/flags/us.svg must be bundled for flag icons")
+                    assertOk(fs.existsSync(path.join(root, "dist", "flags", "nz.svg")) == true, "dist/flags/nz.svg must be bundled for flag icons")
+                    assertOk(fs.existsSync(path.join(root, "dist", "flags", "pl.svg")) == true, "dist/flags/pl.svg must be bundled for flag icons")
                     assertOk(fs.existsSync(path.join(root, ".github", "workflows", "deploy-pages.yml")) == true, "GitHub Actions Pages workflow must exist")
 
                     val assetsDir: String = path.join(root, "dist", "assets")

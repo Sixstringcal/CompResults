@@ -16,6 +16,7 @@ import src.models.WcaModels.LiveCompetitor
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.compareSingles
+import src.components.CountryFlag.CountryFlag
 
 fun findRaceValue(attempts: List<H2hAttemptInfo>, raceNum: Int, userId: Int): Int {
     for (a in attempts) {
@@ -56,6 +57,7 @@ component fun H2hMatchCard(
     match: H2hMatchInfo,
     eventId: String,
     competitors: List<LiveCompetitor>,
+    locale: String = "en",
     onSelectPerson: (Int) -> Unit
 ) {
     val compA: Any = if (match.competitors.length > 0) match.competitors[0] else null
@@ -128,7 +130,7 @@ component fun H2hMatchCard(
                             )
                         }
                         if (compA.countryIso2.length > 0) {
-                            Text(text = compA.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "var(--text-faint, #9E9E9E)", modifier = Modifier.Default.fontSize(11))
+                            CountryFlag(iso2 = compA.countryIso2, locale = locale, size = 15)
                         }
                     }
                     Text(
@@ -168,7 +170,7 @@ component fun H2hMatchCard(
                             )
                         }
                         if (compB.countryIso2.length > 0) {
-                            Text(text = compB.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "var(--text-faint, #9E9E9E)", modifier = Modifier.Default.fontSize(11))
+                            CountryFlag(iso2 = compB.countryIso2, locale = locale, size = 15)
                         }
                     }
                     Text(
@@ -256,6 +258,7 @@ fun compareH2hStandings(a: LiveResultItem, b: LiveResultItem): Int {
 component fun H2HBracketView(
     payload: RoundPayload,
     h2hData: Any,
+    locale: String = "en",
     viewMode: String,
     onViewModeChange: (String) -> Unit,
     onSelectPerson: (Int) -> Unit
@@ -338,7 +341,7 @@ component fun H2HBracketView(
                                 )
                                 Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
                                     for (m in stageMatches) {
-                                        H2hMatchCard(match = m, eventId = payload.eventId, competitors = payload.competitors, onSelectPerson = onSelectPerson)
+                                        H2hMatchCard(match = m, eventId = payload.eventId, competitors = payload.competitors, locale = locale, onSelectPerson = onSelectPerson)
                                     }
                                 }
                             }
@@ -356,7 +359,7 @@ component fun H2HBracketView(
                             )
                             Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
                                 for (m in otherMatches) {
-                                    H2hMatchCard(match = m, eventId = payload.eventId, competitors = payload.competitors, onSelectPerson = onSelectPerson)
+                                    H2hMatchCard(match = m, eventId = payload.eventId, competitors = payload.competitors, locale = locale, onSelectPerson = onSelectPerson)
                                 }
                             }
                         }
@@ -421,7 +424,7 @@ component fun H2HBracketView(
                                         Text(text = compObj.name, style = TextStyle.bodyMedium, color = "#212121", modifier = Modifier.Default.fontWeight(400).fontSize(14))
                                     }
                                     if (compObj.countryIso2.length > 0) {
-                                        Text(text = compObj.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(12))
+                                        CountryFlag(iso2 = compObj.countryIso2, locale = locale, size = 16)
                                     }
                                 }
 

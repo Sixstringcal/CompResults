@@ -1,0 +1,74 @@
+import @jalvin/runtime.jalvinCreateElement
+import @jalvin/runtime.listOf
+import src.utils.WcaEvents.countryFlagUrl
+import src.utils.WcaEvents.localizedCountryName
+import src.utils.WcaEvents.multiCountryGlobeDataUri
+
+component fun CountryFlag(
+    iso2: String,
+    locale: String = "en",
+    size: Int = 16,
+    showName: Boolean = false,
+    nameColor: String = "var(--text-secondary, #616161)",
+    nameFontSize: Int = 12
+) {
+    if (iso2 == null || iso2.trim().length != 2) {
+        val emptyProps: Any = JSON.parse("{}")
+        return jalvinCreateElement("span", emptyProps)
+    }
+
+    val url: String = countryFlagUrl(iso2)
+    val label: String = localizedCountryName(iso2, locale)
+    val h: Int = Math.round(size * 0.75)
+
+    val imgProps: Any = JSON.parse("{}")
+    imgProps["src"] = url
+    imgProps["alt"] = if (showName) "" else label
+    imgProps["title"] = label
+    imgProps["loading"] = "lazy"
+    imgProps["decoding"] = "async"
+    imgProps["onError"] = { e ->
+        try {
+            if (e.target != null) {
+                val fb: String = multiCountryGlobeDataUri()
+                if ("${e.target.src}" != fb) {
+                    e.target.src = fb
+                }
+            }
+        } catch (err: Error) {}
+    }
+    val imgSt: Any = JSON.parse("{}")
+    imgSt["width"] = "${size}px"
+    imgSt["height"] = "${h}px"
+    imgSt["borderRadius"] = "2px"
+    imgSt["objectFit"] = "cover"
+    imgSt["display"] = "inline-block"
+    imgSt["verticalAlign"] = "middle"
+    imgSt["flexShrink"] = "0"
+    imgSt["boxShadow"] = "0 0 0 1px var(--flag-ring, rgba(0, 0, 0, 0.14))"
+    imgProps["style"] = imgSt
+
+    val imgNode: Any = jalvinCreateElement("img", imgProps)
+
+    if (!showName) {
+        return imgNode
+    }
+
+    val wrapProps: Any = JSON.parse("{}")
+    wrapProps["title"] = label
+    val wrapSt: Any = JSON.parse("{}")
+    wrapSt["display"] = "inline-flex"
+    wrapSt["alignItems"] = "center"
+    wrapSt["gap"] = "6px"
+    wrapSt["verticalAlign"] = "middle"
+    wrapProps["style"] = wrapSt
+
+    val txtProps: Any = JSON.parse("{}")
+    val txtSt: Any = JSON.parse("{}")
+    txtSt["fontSize"] = "${nameFontSize}px"
+    txtSt["color"] = nameColor
+    txtProps["style"] = txtSt
+    val txtNode: Any = jalvinCreateElement("span", txtProps, label)
+
+    return jalvinCreateElement("span", wrapProps, imgNode, txtNode)
+}

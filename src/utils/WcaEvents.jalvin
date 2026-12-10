@@ -251,6 +251,91 @@ fun isOfficialRecordTag(tag: String): Boolean {
         u == "AFR" || u == "ASR" || u == "ER" || u == "NAR" || u == "OCR" || u == "SAR"
 }
 
+fun isMultiCountryCode(iso2: String): Boolean {
+    if (iso2 == null || iso2.length != 2) {
+        return false
+    }
+    val u: String = "${iso2}".trim().toUpperCase()
+    return u == "XA" || u == "XE" || u == "XF" || u == "XM" || u == "XN" || u == "XO" || u == "XS" || u == "XW"
+}
+
+val displayNamesCache: Any = JSON.parse("{}")
+
+fun localizedCountryName(iso2: String, locale: String = "en"): String {
+    if (iso2 == null || iso2.length == 0) {
+        return ""
+    }
+    val code: String = "${iso2}".trim().toUpperCase()
+    if (code.length != 2) {
+        return code
+    }
+    if (code == "XA") { return "Multiple Countries (Asia)" }
+    if (code == "XE") { return "Multiple Countries (Europe)" }
+    if (code == "XF") { return "Multiple Countries (Africa)" }
+    if (code == "XM") { return "Multiple Countries" }
+    if (code == "XN") { return "Multiple Countries (North America)" }
+    if (code == "XO") { return "Multiple Countries (Oceania)" }
+    if (code == "XS") { return "Multiple Countries (South America)" }
+    if (code == "XW") { return "World" }
+    try {
+        val g: Any = globalThis
+        val intlObj: Any = g["Intl"]
+        if (intlObj != null && intlObj.DisplayNames != null) {
+            val locKey: String = if (locale != null && locale.length > 0) locale else "en"
+            var dn: Any = null
+            if (displayNamesCache.hasOwnProperty(locKey)) {
+                dn = displayNamesCache[locKey]
+            } else {
+                val opts: Any = JSON.parse("{\"type\":\"region\"}")
+                dn = jsNewDisplayNames(intlObj, locKey, opts)
+                if (dn != null) {
+                    displayNamesCache[locKey] = dn
+                }
+            }
+            if (dn != null) {
+                val resolved: Any = dn.of(code)
+                if (resolved != null && "${resolved}".length > 0) {
+                    return "${resolved}"
+                }
+            }
+        }
+    } catch (e: Error) {}
+    return code
+}
+
+fun jsNewDisplayNames(intlObj: Any, locKey: String, opts: Any): Any {
+    try {
+        val ctor: Any = intlObj["DisplayNames"]
+        val ReflectObj: Any = globalThis["Reflect"]
+        if (ReflectObj != null && ctor != null) {
+            val args: Any = JSON.parse("[]")
+            args.push(locKey)
+            args.push(opts)
+            return ReflectObj.construct(ctor, args)
+        }
+    } catch (e: Error) {}
+    return null
+}
+
+fun multiCountryGlobeDataUri(): String {
+    val svg: String = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 18' width='24' height='18'><rect width='24' height='18' rx='2' fill='#1565C0'/><circle cx='12' cy='9' r='6' fill='none' stroke='#FFFFFF' stroke-width='1.4'/><ellipse cx='12' cy='9' rx='2.8' ry='6' fill='none' stroke='#FFFFFF' stroke-width='1.1'/><line x1='6' y1='9' x2='18' y2='9' stroke='#FFFFFF' stroke-width='1.1'/></svg>"
+    return "data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"
+}
+
+fun countryFlagUrl(iso2: String): String {
+    if (iso2 == null || iso2.length == 0) {
+        return ""
+    }
+    val code: String = "${iso2}".trim().toUpperCase()
+    if (code.length != 2) {
+        return ""
+    }
+    if (isMultiCountryCode(code)) {
+        return multiCountryGlobeDataUri()
+    }
+    return "./flags/${code.toLowerCase()}.svg"
+}
+
 fun recordTagBg(tag: String): String {
     val u: String = if (tag != null) "${tag}".trim().toUpperCase() else ""
     return when (u) {

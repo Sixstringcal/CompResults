@@ -12,7 +12,9 @@ import @jalvin/ui.TextStyle
 import src.models.WcaModels.CompetitionSummary
 import src.models.WcaModels.StaffedCompetition
 import src.utils.WcaEvents.formatDateRange
+import src.utils.WcaEvents.localizedCountryName
 import src.utils.WcaFormat.wcaPersonProfileUrl
+import src.components.CountryFlag.CountryFlag
 import src.utils.I18n.tr
 import src.viewmodels.AppViewModel.appViewModel
 import src.viewmodels.AuthViewModel.AuthViewModel
@@ -324,7 +326,8 @@ component fun AuthModal() {
                                     for (item in staffedCompetitions) {
                                         val c: CompetitionSummary = item.competition
                                         val dateStr: String = formatDateRange(c.startDate, c.endDate)
-                                        val locStr: String = if (c.city.length > 0 && c.countryIso2.length > 0) "${c.city}, ${c.countryIso2.toUpperCase()}" else if (c.city.length > 0) c.city else c.countryIso2.toUpperCase()
+                                        val cCountryName: String = if (c.countryIso2.length > 0) localizedCountryName(c.countryIso2, locale) else ""
+                                        val locLabel: String = if (c.city.length > 0) c.city else cCountryName
                                         Button(
                                             onClick = {
                                                 onClose()
@@ -370,12 +373,28 @@ component fun AuthModal() {
                                                             modifier = Modifier.Default.fontWeight(500).fontSize(13).textAlign("left")
                                                         )
                                                     }
-                                                    Text(
-                                                        text = if (locStr.length > 0) "${dateStr} · ${locStr}" else dateStr,
-                                                        style = TextStyle.bodySmall,
-                                                        color = "var(--text-muted, #757575)",
-                                                        modifier = Modifier.Default.fontSize(11).textAlign("left")
-                                                    )
+                                                    Row(spacing = 5, verticalAlignment = "center", wrap = true) {
+                                                        Text(
+                                                            text = dateStr,
+                                                            style = TextStyle.bodySmall,
+                                                            color = "var(--text-muted, #757575)",
+                                                            modifier = Modifier.Default.fontSize(11).textAlign("left")
+                                                        )
+                                                        if (c.countryIso2.length > 0 || locLabel.length > 0) {
+                                                            Text(text = "·", style = TextStyle.bodySmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(11))
+                                                        }
+                                                        if (c.countryIso2.length > 0) {
+                                                            CountryFlag(iso2 = c.countryIso2, locale = locale, size = 14)
+                                                        }
+                                                        if (locLabel.length > 0) {
+                                                            Text(
+                                                                text = locLabel,
+                                                                style = TextStyle.bodySmall,
+                                                                color = "var(--text-muted, #757575)",
+                                                                modifier = Modifier.Default.fontSize(11).textAlign("left")
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                                 Box(
                                                     modifier = Modifier

@@ -20,6 +20,7 @@ import src.components.RoundResultsView.RoundResultsView
 import src.components.PodiumsView.PodiumsView
 import src.components.ScoretakerPanel.ScoretakerPanel
 import src.components.CompetitorPageView.CompetitorPageView
+import src.components.CountryFlag.CountryFlag
 import src.utils.I18n.tr
 import src.utils.I18n.trRoundState
 import src.viewmodels.AppViewModel.appViewModel
@@ -136,12 +137,20 @@ component fun CompetitionPage() {
                             )
                         }
                         if (comp.city.length > 0 || isoText.length > 0) {
-                            Text(
-                                text = "·  ${if (comp.city.length > 0 && isoText.length > 0) "${comp.city}, ${isoText}" else if (comp.city.length > 0) comp.city else isoText}",
-                                style = TextStyle.bodySmall,
-                                color = "#757575",
-                                modifier = Modifier.Default.fontSize(13)
-                            )
+                            Row(spacing = 6, verticalAlignment = "center") {
+                                Text(text = "·", style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(13))
+                                if (comp.city.length > 0) {
+                                    Text(
+                                        text = "${comp.city},",
+                                        style = TextStyle.bodySmall,
+                                        color = "#757575",
+                                        modifier = Modifier.Default.fontSize(13)
+                                    )
+                                }
+                                if (isoText.length > 0) {
+                                    CountryFlag(iso2 = isoText, locale = locale, size = 16, showName = true, nameColor = "var(--text-muted, #757575)", nameFontSize = 13)
+                                }
+                            }
                         }
                     }
                 }
@@ -286,6 +295,7 @@ component fun CompetitionPage() {
                 isLoading = isLoadingPerson,
                 rounds = rounds,
                 isMe = isMeView,
+                locale = locale,
                 onBack = { compVm.closePersonModal() },
                 onJumpRound = { rid ->
                     compVm.closePersonModal()
@@ -295,6 +305,7 @@ component fun CompetitionPage() {
         } else if (competitionTab == "podiums") {
             PodiumsView(
                 podiums = podiums,
+                locale = locale,
                 onSelectRound = { rid ->
                     compVm.setCompetitionTab("results", true)
                     compVm.selectRound(rid)
@@ -407,6 +418,7 @@ component fun CompetitionPage() {
                         linkedPayloads = linkedPayloads,
                         h2hData = activeH2h,
                         isLoadingRound = isLoadingRound,
+                        locale = locale,
                         dualViewMode = dualViewMode,
                         h2hViewMode = h2hViewMode,
                         showForecast = showForecast,

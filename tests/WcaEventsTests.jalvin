@@ -12,6 +12,9 @@ import src.utils.WcaEvents.parseRoundEventId
 import src.utils.WcaEvents.parseRoundNumber
 import src.utils.WcaEvents.formatRoundLabel
 import src.utils.WcaEvents.countryFlag
+import src.utils.WcaEvents.countryFlagUrl
+import src.utils.WcaEvents.isMultiCountryCode
+import src.utils.WcaEvents.localizedCountryName
 import src.utils.WcaEvents.formatDateRange
 import src.utils.WcaEvents.roundStateLabel
 import src.utils.WcaEvents.recordTagBg
@@ -60,6 +63,18 @@ fun runWcaEventsTests(runner: TestSuiteRunner): Any {
                     assertEqual(countryFlag("PL"), "🇵🇱")
                     assertEqual(countryFlag("XW"), "🌐")
                     assertEqual(countryFlag(""), "🌐")
+
+                    assertEqual(countryFlagUrl("US"), "./flags/us.svg")
+                    assertEqual(countryFlagUrl("nz"), "./flags/nz.svg")
+                    assertOk(countryFlagUrl("XM").startsWith("data:image/svg+xml"), "Multi-country code XM should use globe SVG data URI")
+                    assertEqual(isMultiCountryCode("XA"), true)
+                    assertEqual(isMultiCountryCode("XO"), true)
+                    assertEqual(isMultiCountryCode("NZ"), false)
+                    assertEqual(localizedCountryName("DE", "en"), "Germany")
+                    assertEqual(localizedCountryName("DE", "de"), "Deutschland")
+                    assertEqual(localizedCountryName("DE", "es"), "Alemania")
+                    assertEqual(localizedCountryName("NZ", "en"), "New Zealand")
+                    assertEqual(localizedCountryName("XO", "en"), "Multiple Countries (Oceania)")
 
                     assertEqual(formatDateRange("2026-12-07", "2026-12-07"), "Dec 7, 2026")
                     assertEqual(formatDateRange("2026-12-05", "2026-12-07"), "Dec 5–7, 2026")

@@ -20,6 +20,8 @@ import src.utils.WcaEvents.formatDateRange
 import src.utils.WcaEvents.formatTimeAgo
 import src.utils.WcaEvents.isOfficialRecordTag
 import src.utils.WcaEvents.recordTagBg
+import src.utils.WcaEvents.localizedCountryName
+import src.components.CountryFlag.CountryFlag
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.formatShowsAverage
 import src.utils.WcaFormat.formatShortName
@@ -144,12 +146,7 @@ component fun HighlightFeedRow(
                         modifier = Modifier.Default.fontWeight(500).fontSize(14).textAlign("left")
                     )
                     if (isoText.length > 0) {
-                        Text(
-                            text = isoText,
-                            style = TextStyle.bodySmall,
-                            color = "#9E9E9E",
-                            modifier = Modifier.Default.fontSize(11)
-                        )
+                        CountryFlag(iso2 = isoText, locale = locale, size = 16)
                     }
                     if (item.kind == "podium") {
                         Text(
@@ -220,11 +217,13 @@ component fun HighlightFeedRow(
 component fun CompetitionTableRow(
     comp: CompetitionSummary,
     badge: Any,
+    locale: String,
     onClick: () -> Unit
 ) {
     val hoverSrc = useMutableInteractionSource()
     val isHovered = useIsHovered(hoverSrc)
     val isoText: String = if (comp.countryIso2.length > 0) comp.countryIso2.toUpperCase() else ""
+    val countryLabel: String = if (isoText.length > 0) localizedCountryName(isoText, locale) else ""
 
     return Button(
         onClick = onClick,
@@ -267,12 +266,27 @@ component fun CompetitionTableRow(
                     modifier = Modifier.Default.fontSize(13)
                 )
                 if (comp.city.length > 0 || isoText.length > 0) {
-                    Text(
-                        text = "·  ${if (comp.city.length > 0 && isoText.length > 0) "${comp.city}, ${isoText}" else if (comp.city.length > 0) comp.city else isoText}",
-                        style = TextStyle.bodySmall,
-                        color = "#757575",
-                        modifier = Modifier.Default.fontSize(13)
-                    )
+                    Row(spacing = 6, verticalAlignment = "center") {
+                        Text(text = "·", style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(13))
+                        if (isoText.length > 0) {
+                            CountryFlag(iso2 = isoText, locale = locale, size = 16)
+                        }
+                        if (comp.city.length > 0) {
+                            Text(
+                                text = comp.city,
+                                style = TextStyle.bodySmall,
+                                color = "#757575",
+                                modifier = Modifier.Default.fontSize(13)
+                            )
+                        } else if (countryLabel.length > 0) {
+                            Text(
+                                text = countryLabel,
+                                style = TextStyle.bodySmall,
+                                color = "#757575",
+                                modifier = Modifier.Default.fontSize(13)
+                            )
+                        }
+                    }
                 }
                 if (badge != null && badge.totalRounds > 0) {
                     Text(
@@ -331,17 +345,20 @@ fun findBadgeForComp(badges: List<CompetitionActivityBadge>, compId: String): An
 fun filterCompetitions(
     list: List<CompetitionSummary>,
     query: String,
-    platform: String
+    platform: String,
+    locale: String = "en"
 ): List<CompetitionSummary> {
     val q: String = query.trim().toLowerCase()
     var out: List<CompetitionSummary> = listOf()
     for (c in list) {
         val platOk: Boolean = platform == "all" || c.source == platform
+        val locCountry: String = if (c.countryIso2.length > 0) localizedCountryName(c.countryIso2, locale).toLowerCase() else ""
         val textOk: Boolean = q.length == 0 ||
             c.name.toLowerCase().includes(q) ||
             c.city.toLowerCase().includes(q) ||
             c.id.toLowerCase().includes(q) ||
-            c.countryIso2.toLowerCase().includes(q)
+            c.countryIso2.toLowerCase().includes(q) ||
+            locCountry.includes(q)
         if (platOk && textOk) {
             out = out.concat(listOf(c))
         }
@@ -382,9 +399,9 @@ component fun HomePage(
     onOpenComp: (CompetitionSummary) -> Unit,
     onOpenHighlight: (NewResultHighlight) -> Unit
 ) {
-    val filteredInProg: List<CompetitionSummary> = filterCompetitions(inProgressComps, compSearchQuery, platformFilter)
-    val filteredPast: List<CompetitionSummary> = filterCompetitions(pastComps, compSearchQuery, platformFilter)
-    val filteredUpcoming: List<CompetitionSummary> = filterCompetitions(upcomingComps, compSearchQuery, platformFilter)
+    val filteredInProg: List<CompetitionSummary> = filterCompetitions(inProgressComps, compSearchQuery, platformFilter, locale)
+    val filteredPast: List<CompetitionSummary> = filterCompetitions(pastComps, compSearchQuery, platformFilter, locale)
+    val filteredUpcoming: List<CompetitionSummary> = filterCompetitions(upcomingComps, compSearchQuery, platformFilter, locale)
 
     var filteredHighlights: List<NewResultHighlight> = listOf()
     for (h in highlights) {
@@ -534,6 +551,7 @@ component fun HomePage(
                             CompetitionTableRow(
                                 comp = comp,
                                 badge = findBadgeForComp(activityBadges, comp.id),
+                                locale = locale,
                                 onClick = { onOpenComp(comp) }
                             )
                         }
@@ -561,6 +579,7 @@ component fun HomePage(
                             CompetitionTableRow(
                                 comp = comp,
                                 badge = findBadgeForComp(activityBadges, comp.id),
+                                locale = locale,
                                 onClick = { onOpenComp(comp) }
                             )
                             uIdx = uIdx + 1
@@ -607,6 +626,7 @@ component fun HomePage(
                             CompetitionTableRow(
                                 comp = comp,
                                 badge = findBadgeForComp(activityBadges, comp.id),
+                                locale = locale,
                                 onClick = { onOpenComp(comp) }
                             )
                             pIdx = pIdx + 1

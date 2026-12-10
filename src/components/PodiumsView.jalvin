@@ -13,6 +13,7 @@ import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaFormat.formatName
 import src.utils.WcaFormat.formatShowsAverage
 import src.utils.WcaFormat.formatAttemptValue
+import src.components.CountryFlag.CountryFlag
 
 fun findPodiumComp(comps: List<LiveCompetitor>, regId: Int): Any {
     for (c in comps) {
@@ -43,6 +44,7 @@ fun podiumRankColor(pos: Int): String {
 
 component fun PodiumsView(
     podiums: List<PodiumRoundSummary>,
+    locale: String = "en",
     onSelectRound: (String) -> Unit,
     onSelectPerson: (Int) -> Unit
 ) {
@@ -122,7 +124,7 @@ component fun PodiumsView(
                                         Text(text = person.name, style = TextStyle.bodySmall, color = "#212121", modifier = Modifier.Default.fontWeight(400).fontSize(14))
                                     }
                                     if (person.countryIso2.length > 0) {
-                                        Text(text = person.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(12))
+                                        CountryFlag(iso2 = person.countryIso2, locale = locale, size = 16)
                                     }
                                 }
 

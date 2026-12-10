@@ -2,9 +2,22 @@ import fs from "node:fs";
 import path from "node:path";
 
 const root = process.cwd();
-const distIndexPath = path.join(root, "dist", "index.html");
+const distDir = path.join(root, "dist");
+const distIndexPath = path.join(distDir, "index.html");
 if (!fs.existsSync(distIndexPath)) {
   process.exit(0);
+}
+
+// Copy crisp 4:3 SVG country flags from flag-icons into dist/flags/ (works offline & on GitHub Pages)
+const flagSrcDir = path.join(root, "node_modules", "flag-icons", "flags", "4x3");
+if (fs.existsSync(flagSrcDir)) {
+  const flagDstDir = path.join(distDir, "flags");
+  fs.mkdirSync(flagDstDir, { recursive: true });
+  for (const fname of fs.readdirSync(flagSrcDir)) {
+    if (fname.endsWith(".svg")) {
+      fs.copyFileSync(path.join(flagSrcDir, fname), path.join(flagDstDir, fname));
+    }
+  }
 }
 
 function loadEnvFile(filename) {

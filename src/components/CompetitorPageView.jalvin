@@ -11,6 +11,7 @@ import src.utils.WcaEvents.eventName
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.wcaPersonProfileUrl
+import src.components.CountryFlag.CountryFlag
 
 fun findRoundInfoById(rounds: List<RoundInfo>, roundId: String): Any {
     for (r in rounds) {
@@ -62,6 +63,7 @@ component fun CompetitorPageView(
     isLoading: Boolean,
     rounds: List<RoundInfo>,
     isMe: Boolean,
+    locale: String = "en",
     onBack: () -> Unit,
     onJumpRound: (String) -> Unit
 ) {
@@ -140,16 +142,18 @@ component fun CompetitorPageView(
                                 if (person.countryIso2.length > 0) {
                                     Box(
                                         modifier = Modifier
-                                            .padding("2px 7px")
+                                            .padding("3px 8px")
                                             .borderRadius(4)
                                             .background("var(--surface-alt, #F5F5F5)")
                                             .border("1px solid var(--border, #E0E0E0)")
                                     ) {
-                                        Text(
-                                            text = person.countryIso2.toUpperCase(),
-                                            style = TextStyle.labelSmall,
-                                            color = "var(--text-secondary, #616161)",
-                                            modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                                        CountryFlag(
+                                            iso2 = person.countryIso2,
+                                            locale = locale,
+                                            size = 18,
+                                            showName = true,
+                                            nameColor = "var(--text-secondary, #616161)",
+                                            nameFontSize = 12
                                         )
                                     }
                                 }

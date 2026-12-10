@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@jalvin/runtime": "^2.0.53",
-    "@jalvin/ui": "^2.0.53"
+    "@jalvin/ui": "^2.0.53",
+    "flag-icons": "^7.8.0"
   },
   "devDependencies": {
     "@jalvin/cli": "^2.0.53",

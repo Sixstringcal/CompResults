@@ -14,6 +14,8 @@ import src.models.WcaModels.MergedDualRow
 import src.utils.WcaEvents.eventName
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaEvents.formatTimeAgo
+import src.utils.WcaEvents.localizedCountryName
+import src.components.CountryFlag.CountryFlag
 import src.utils.WcaFormat.formatName
 import src.utils.WcaFormat.expectedSolveCount
 import src.utils.WcaFormat.formatRanksByAverage
@@ -112,6 +114,7 @@ component fun ResultRowLine(
     showRoundCol: Boolean,
     roundBadge: String,
     isSubRow: Boolean,
+    locale: String = "en",
     onSelectPerson: (Int) -> Unit,
     onScoreCompetitor: (Int) -> Unit
 ) {
@@ -173,12 +176,7 @@ component fun ResultRowLine(
                     )
                 }
                 if (isoText.length > 0) {
-                    Text(
-                        text = isoText,
-                        style = TextStyle.bodySmall,
-                        color = "#9E9E9E",
-                        modifier = Modifier.Default.fontSize(12)
-                    )
+                    CountryFlag(iso2 = isoText, locale = locale, size = 16)
                 }
             } else {
                 Text(
@@ -300,6 +298,7 @@ component fun RoundResultsView(
     linkedPayloads: List<RoundPayload>,
     h2hData: Any,
     isLoadingRound: Boolean,
+    locale: String = "en",
     dualViewMode: String,
     h2hViewMode: String,
     showForecast: Boolean,
@@ -506,6 +505,7 @@ component fun RoundResultsView(
             H2HBracketView(
                 payload = payload,
                 h2hData = h2hData,
+                locale = locale,
                 viewMode = h2hViewMode,
                 onViewModeChange = onH2hModeChange,
                 onSelectPerson = onSelectPerson
@@ -634,10 +634,12 @@ component fun RoundResultsView(
                         }
                         val dualAdvMap: Any = computeAdvancementStatuses(mergedBestList, combinedComps.length, roundInfo, isFinalRound, payload.format)
                         for (mRow in mergedRows) {
+                            val mLocCountry: String = if (mRow.competitor.countryIso2.length > 0) localizedCountryName(mRow.competitor.countryIso2, locale).toLowerCase() else ""
                             val matchesSearch: Boolean = q.length == 0 ||
                                 mRow.competitor.name.toLowerCase().includes(q) ||
                                 mRow.competitor.wcaId.toLowerCase().includes(q) ||
-                                mRow.competitor.countryIso2.toLowerCase().includes(q)
+                                mRow.competitor.countryIso2.toLowerCase().includes(q) ||
+                                mLocCountry.includes(q)
                             if (matchesSearch) {
                                 val stObj: Any = dualAdvMap["${mRow.competitor.id}"]
                                 val rowAdv: Boolean = if (stObj != null) stObj.advancing else mRow.advancing
@@ -659,6 +661,7 @@ component fun RoundResultsView(
                                     showRoundCol = true,
                                     roundBadge = shortRoundCol(mRow.bestResult.roundWcifId),
                                     isSubRow = false,
+                                    locale = locale,
                                     onSelectPerson = onSelectPerson,
                                     onScoreCompetitor = onScoreCompetitor
                                 )
@@ -681,6 +684,7 @@ component fun RoundResultsView(
                                             showRoundCol = true,
                                             roundBadge = shortRoundCol(sec.roundWcifId),
                                             isSubRow = true,
+                                            locale = locale,
                                             onSelectPerson = onSelectPerson,
                                             onScoreCompetitor = onScoreCompetitor
                                         )
@@ -698,10 +702,12 @@ component fun RoundResultsView(
                         for (res in sortedResults) {
                             val compObj: Any = findCompetitorById(payload.competitors, res.registrationId)
                             if (compObj != null) {
+                                val cLocCountry: String = if (compObj.countryIso2.length > 0) localizedCountryName(compObj.countryIso2, locale).toLowerCase() else ""
                                 val matchesSearch: Boolean = q.length == 0 ||
                                     compObj.name.toLowerCase().includes(q) ||
                                     compObj.wcaId.toLowerCase().includes(q) ||
-                                    compObj.countryIso2.toLowerCase().includes(q)
+                                    compObj.countryIso2.toLowerCase().includes(q) ||
+                                    cLocCountry.includes(q)
                                 if (matchesSearch) {
                                     val displayRank: Int = if (isDual) res.localPos else (if (res.globalPos > 0) res.globalPos else res.localPos)
                                     val stObj: Any = advMap["${res.registrationId}"]
@@ -724,6 +730,7 @@ component fun RoundResultsView(
                                         showRoundCol = false,
                                         roundBadge = "",
                                         isSubRow = false,
+                                        locale = locale,
                                         onSelectPerson = onSelectPerson,
                                         onScoreCompetitor = onScoreCompetitor
                                     )

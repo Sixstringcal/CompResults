@@ -117,7 +117,7 @@ component fun LegalModal(
                         modifier = Modifier.Default.fontWeight(600).fontSize(13)
                     )
                     Text(
-                        text = "Provided as-is under the MIT License without warranty of any kind. Blindfolded event SVG icons (333bf, 444bf, 555bf, 333mbf) are adapted from @cubing/icons (MIT License). Roboto font is licensed under Apache 2.0.",
+                        text = "Provided as-is under the MIT License without warranty of any kind. Blindfolded event SVG icons (333bf, 444bf, 555bf, 333mbf) are adapted from @cubing/icons (MIT License). Country flag SVGs are provided by flag-icons (MIT License). Roboto font is licensed under Apache 2.0.",
                         style = TextStyle.bodySmall,
                         color = "var(--text-secondary, #616161)",
                         modifier = Modifier.Default.fontSize(12).lineHeight("1.5")

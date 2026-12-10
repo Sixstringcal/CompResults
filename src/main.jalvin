@@ -63,6 +63,7 @@ fun injectGlobalStyles() {
                     --podium-silver-text: #616161;
                     --podium-bronze-bg: #FBE9E7;
                     --podium-bronze-text: #BF360C;
+                    --flag-ring: rgba(0, 0, 0, 0.14);
                 }
 
                 :root[data-theme="dark"] {
@@ -96,6 +97,7 @@ fun injectGlobalStyles() {
                     --podium-silver-text: #CFD8DC;
                     --podium-bronze-bg: #331F19;
                     --podium-bronze-text: #FFAB91;
+                    --flag-ring: rgba(255, 255, 255, 0.18);
                     color-scheme: dark;
                 }
 

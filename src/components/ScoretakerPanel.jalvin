@@ -26,6 +26,7 @@ import src.viewmodels.CompetitionViewModel.CompetitionViewModel
 import src.viewmodels.ScoretakerViewModel.ScoretakerViewModel
 import src.utils.WcaEvents.eventName
 import src.utils.WcaEvents.roundStateLabel
+import src.components.CountryFlag.CountryFlag
 import src.utils.WcaFormat.expectedSolveCount
 import src.utils.WcaFormat.formatName
 import src.utils.WcaFormat.formatAttemptValue
@@ -180,7 +181,8 @@ component fun KeyAwareInput(
 
 component fun DropdownOptionButton(
     label: String,
-    countryText: String,
+    countryIso2: String,
+    locale: String,
     isHighlighted: Boolean,
     isSelected: Boolean,
     onSelect: () -> Unit
@@ -208,13 +210,8 @@ component fun DropdownOptionButton(
     st["cursor"] = "pointer"
     props["style"] = st
 
-    val rightStyle: Any = JSON.parse("{}")
-    rightStyle["fontSize"] = "11px"
-    rightStyle["color"] = if (isHighlighted) "#E3F2FD" else "var(--text-muted, #757575)"
-    val rightSpanProps: Any = JSON.parse("{}")
-    rightSpanProps["style"] = rightStyle
-
-    return jalvinCreateElement("button", props, label, if (countryText.length > 0) jalvinCreateElement("span", rightSpanProps, countryText) else "")
+    val flagNode: Any = if (countryIso2.length > 0) CountryFlag(iso2 = countryIso2, locale = locale, size = 16) else ""
+    return jalvinCreateElement("button", props, label, flagNode)
 }
 
 component fun NativeCheckbox(
@@ -814,6 +811,7 @@ component fun ScoretakerPanel() {
     }
     val rounds: List<RoundInfo> = collectAsState(compVm.compRounds)
     val payload: Any = collectAsState(compVm.currentRoundPayload)
+    val locale: String = collectAsState(authVm.locale)
     val accessToken: String = collectAsState(authVm.accessToken)
     val hasToken: Boolean = accessToken.length > 0
     val onSelectRound: (String) -> Unit = { rid -> compVm.selectRound(rid) }
@@ -1378,7 +1376,8 @@ component fun ScoretakerPanel() {
                                                 val isSel: Boolean = c.id == scoretakeRegId
                                                 DropdownOptionButton(
                                                     label = "#${c.registrantId}  ${c.name}",
-                                                    countryText = if (c.countryIso2.length > 0) c.countryIso2.toUpperCase() else "",
+                                                    countryIso2 = c.countryIso2,
+                                                    locale = locale,
                                                     isHighlighted = isHi,
                                                     isSelected = isSel,
                                                     onSelect = { onSelectCompetitor(c.id) }
@@ -1397,12 +1396,17 @@ component fun ScoretakerPanel() {
                                 horizontalArrangement = "spaceBetween",
                                 verticalAlignment = "center"
                             ) {
-                                Text(
-                                    text = "#${selectedComp.registrantId} ${selectedComp.name}${if (selectedComp.countryIso2.length > 0) " (${selectedComp.countryIso2.toUpperCase()})" else ""}",
-                                    style = TextStyle.labelSmall,
-                                    color = "var(--accent, #1565C0)",
-                                    modifier = Modifier.Default.fontSize(12).fontWeight(700)
-                                )
+                                Row(spacing = 6, verticalAlignment = "center") {
+                                    Text(
+                                        text = "#${selectedComp.registrantId} ${selectedComp.name}",
+                                        style = TextStyle.labelSmall,
+                                        color = "var(--accent, #1565C0)",
+                                        modifier = Modifier.Default.fontSize(12).fontWeight(700)
+                                    )
+                                    if (selectedComp.countryIso2.length > 0) {
+                                        CountryFlag(iso2 = selectedComp.countryIso2, locale = locale, size = 15)
+                                    }
+                                }
                                 Button(
                                     onClick = onClearCompetitor,
                                     variant = "text",
