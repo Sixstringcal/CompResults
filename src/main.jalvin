@@ -222,7 +222,6 @@ component fun CompResultsApp() {
     val locale: String = collectAsState(appViewModel.locale)
     val langMenuOpen: Boolean = collectAsState(appViewModel.langMenuOpen)
     val apiEnv: String = collectAsState(appViewModel.apiEnv)
-    val oauthClientId: String = collectAsState(appViewModel.oauthClientId)
     val accessToken: String = collectAsState(appViewModel.accessToken)
     val currentUser: Any = collectAsState(appViewModel.currentUser)
     val authModalOpen: Boolean = collectAsState(appViewModel.authModalOpen)
@@ -425,14 +424,10 @@ component fun CompResultsApp() {
             AuthModal(
                 isOpen = authModalOpen,
                 locale = locale,
-                apiEnv = apiEnv,
-                oauthClientId = oauthClientId,
                 currentUser = currentUser,
                 hasToken = accessToken.length > 0,
                 statusMessage = authStatusMessage,
                 onClose = { appViewModel.authModalOpen.value = false },
-                onSwitchEnv = { e -> appViewModel.switchApiEnv(e) },
-                onClientIdChange = { cid -> appViewModel.updateOauthClientId(cid) },
                 onStartOAuth = { appViewModel.startWcaOAuthLogin() },
                 onSignOut = { appViewModel.signOut() }
             )

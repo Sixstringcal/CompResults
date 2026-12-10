@@ -3,23 +3,17 @@ import @jalvin/ui.Row
 import @jalvin/ui.Column
 import @jalvin/ui.Text
 import @jalvin/ui.Button
-import @jalvin/ui.Input
 import @jalvin/ui.Modifier
 import @jalvin/ui.TextStyle
-import src.services.WcaApiService.WCA_STAGING_DEFAULT_CLIENT_ID
 import src.utils.I18n.tr
 
 component fun AuthModal(
     isOpen: Boolean,
     locale: String,
-    apiEnv: String,
-    oauthClientId: String,
     currentUser: Any,
     hasToken: Boolean,
     statusMessage: String,
     onClose: () -> Unit,
-    onSwitchEnv: (String) -> Unit,
-    onClientIdChange: (String) -> Unit,
     onStartOAuth: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -43,7 +37,7 @@ component fun AuthModal(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .maxWidth(480)
+                .maxWidth(440)
                 .background("#FFFFFF")
                 .border("1px solid #E0E0E0")
                 .borderRadius(4)
@@ -56,8 +50,17 @@ component fun AuthModal(
                         Text(text = tr(locale, "staff_sign_in"), style = TextStyle.titleMedium, color = "#212121", modifier = Modifier.Default.fontWeight(500).fontSize(18))
                         Text(text = tr(locale, "staff_sign_in_desc"), style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
                     }
-                    Button(onClick = onClose, variant = "text", modifier = Modifier.padding("4px 10px").borderRadius(4).cursor("pointer")) {
-                        Text(text = tr(locale, "close"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.fontSize(13))
+                    Button(
+                        onClick = onClose,
+                        variant = "text",
+                        modifier = Modifier
+                            .padding("5px 10px")
+                            .borderRadius(4)
+                            .background("var(--surface-alt, #F5F5F5)")
+                            .border("1px solid var(--border, #E0E0E0)")
+                            .cursor("pointer")
+                    ) {
+                        Text(text = tr(locale, "close"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.fontSize(12))
                     }
                 }
 
@@ -76,42 +79,22 @@ component fun AuthModal(
                         }
                     }
                 } else {
-                    Box(modifier = Modifier.fillMaxWidth().padding(14).background("#FAFAFA").border("1px solid #E0E0E0").borderRadius(4)) {
-                        Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
-                            Text(text = "Sign in with WCA (OAuth 2.0)", style = TextStyle.labelMedium, color = "#212121", modifier = Modifier.Default.fontWeight(500).fontSize(13))
-                            Text(text = "Authorizes ILR scoretaking for competitions where you are a delegate, organizer, or scoretaker.", style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.fontSize(12))
-                            Input(value = oauthClientId, onValueChange = onClientIdChange, label = "WCA OAuth Client ID", placeholder = "OAuth Application UID", modifier = Modifier.fillMaxWidth())
-                            Row(spacing = 8, wrap = true) {
-                                Button(onClick = onStartOAuth, variant = "text", modifier = Modifier.padding("7px 14px").borderRadius(4).background("#1565C0").cursor("pointer")) {
-                                    Text(text = "Sign in with WCA", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontWeight(500).fontSize(13))
-                                }
-                                if (apiEnv == "staging") {
-                                    Button(onClick = { onClientIdChange(WCA_STAGING_DEFAULT_CLIENT_ID) }, variant = "text", modifier = Modifier.padding("7px 10px").borderRadius(4).background("#FFFFFF").border("1px solid #CFD8DC").cursor("pointer")) {
-                                        Text(text = "Use staging UID", style = TextStyle.labelSmall, color = "#424242", modifier = Modifier.Default.fontSize(12))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Column(modifier = Modifier.fillMaxWidth(), spacing = 6) {
-                    Text(text = "WCA API environment", style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.fontSize(12).fontWeight(500))
-                    Row(spacing = 6) {
-                        Button(
-                            onClick = { onSwitchEnv("production") },
-                            variant = "text",
-                            modifier = Modifier.padding("6px 14px").borderRadius(4).background(if (apiEnv == "production") "#1565C0" else "#EEEEEE").cursor("pointer")
-                        ) {
-                            Text(text = "Production", style = TextStyle.labelSmall, color = if (apiEnv == "production") "#FFFFFF" else "#424242", modifier = Modifier.Default.fontSize(13).fontWeight(500))
-                        }
-                        Button(
-                            onClick = { onSwitchEnv("staging") },
-                            variant = "text",
-                            modifier = Modifier.padding("6px 14px").borderRadius(4).background(if (apiEnv == "staging") "#E65100" else "#EEEEEE").cursor("pointer")
-                        ) {
-                            Text(text = "Staging", style = TextStyle.labelSmall, color = if (apiEnv == "staging") "#FFFFFF" else "#424242", modifier = Modifier.Default.fontSize(13).fontWeight(500))
-                        }
+                    Button(
+                        onClick = onStartOAuth,
+                        variant = "text",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding("10px 16px")
+                            .borderRadius(4)
+                            .background("#1565C0")
+                            .cursor("pointer")
+                    ) {
+                        Text(
+                            text = "Sign in with WCA",
+                            style = TextStyle.labelMedium,
+                            color = "#FFFFFF",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(14)
+                        )
                     }
                 }
 

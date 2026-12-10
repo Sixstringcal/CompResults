@@ -189,14 +189,6 @@ class AppViewModel : ViewModel() {
         } catch (e: Error) {}
         try {
             val ls: Any = localStorage
-            val savedEnv: Any = ls.getItem("wca_live_env")
-            if (savedEnv == "staging" || savedEnv == "production") {
-                this.apiEnv.value = "${savedEnv}"
-            }
-            val savedClient: Any = ls.getItem("wca_live_client_id")
-            if (savedClient != null && "${savedClient}".trim().length > 0) {
-                this.oauthClientId.value = "${savedClient}".trim()
-            }
             val savedToken: Any = ls.getItem("wca_live_token")
             if (savedToken != null) {
                 this.accessToken.value = "${savedToken}"
@@ -543,7 +535,7 @@ class AppViewModel : ViewModel() {
     fun startWcaOAuthLogin() {
         val cid: String = this.oauthClientId.value.trim()
         if (cid.length == 0) {
-            this.authStatusMessage.value = "Enter a WCA OAuth Application Client ID first (or paste a Bearer token below)."
+            this.authStatusMessage.value = "WCA OAuth is not configured for this deployment yet (missing VITE_WCA_OAUTH_CLIENT_ID)."
             return
         }
         try {
