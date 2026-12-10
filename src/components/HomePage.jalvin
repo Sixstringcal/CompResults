@@ -288,9 +288,9 @@ component fun CompetitionTableRow(
                         }
                     }
                 }
-                if (badge != null && badge.totalRounds > 0) {
+                if (comp.status == "in_progress" && badge != null && badge.totalRounds > 0) {
                     Text(
-                        text = "·  ${badge.openRounds} open, ${badge.lockedRounds}/${badge.totalRounds} done",
+                        text = if (badge.openRounds > 0) "·  ${badge.openRounds} live, ${badge.lockedRounds}/${badge.totalRounds} done" else "·  ${badge.lockedRounds}/${badge.totalRounds} done",
                         style = TextStyle.bodySmall,
                         color = "#2E7D32",
                         modifier = Modifier.Default.fontSize(12)

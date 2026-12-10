@@ -20,6 +20,9 @@ import src.utils.WcaEvents.formatRoundLabel
 import src.utils.WcaEvents.countLiveRounds
 import src.utils.WcaEvents.groupRoundsByEvent
 import src.utils.WcaEvents.compactRoundChipLabel
+import src.utils.WcaEvents.isRoundMarkedLive
+import src.utils.WcaSchedule.buildPublicLiveRoundMap
+import src.utils.WcaSchedule.isRoundEffectivelyDone
 import src.components.HomePage.UnderlineTab
 import src.components.RoundResultsView.RoundResultsView
 import src.components.PodiumsView.PodiumsView
@@ -75,6 +78,16 @@ fun fullRoundDisplayLabel(rd: RoundInfo, totalForEv: Int): String {
     return if (hasDisp) rd.displayName else formatRoundLabel(rd.roundNumber, totalForEv, rd.format, rd.linkedRounds.length > 1)
 }
 
+fun publicStateKey(rd: RoundInfo, publicLiveMap: Any): String {
+    if (isRoundEffectivelyDone(rd)) {
+        return "locked"
+    }
+    if (rd.state == "open") {
+        return if (isRoundMarkedLive(rd, publicLiveMap)) "open" else ""
+    }
+    return rd.state
+}
+
 component fun LiveDotIndicator() {
     return Box(
         modifier = Modifier
@@ -89,14 +102,18 @@ component fun DesktopRoundChip(
     rd: RoundInfo,
     totalForEv: Int,
     isSel: Boolean,
+    publicLiveMap: Any,
     locale: String,
     onSelect: () -> Unit
 ) {
     val labelTxt: String = compactRoundChipLabel(rd, totalForEv)
-    val isLive: Boolean = rd.state == "open"
+    val isLive: Boolean = isRoundMarkedLive(rd, publicLiveMap)
+    val pubState: String = publicStateKey(rd, publicLiveMap)
+    val stateLbl: String = if (pubState.length > 0) trRoundState(locale, pubState) else ""
     val fullLbl: String = fullRoundDisplayLabel(rd, totalForEv)
     val progressTxt: String = if (rd.totalCompetitors > 0) " · ${rd.completedCompetitors}/${rd.totalCompetitors}" else ""
-    val tipTxt: String = "${eventName(rd.eventId)} · ${fullLbl} (${trRoundState(locale, rd.state)})${progressTxt}"
+    val stateSuffix: String = if (stateLbl.length > 0) " (${stateLbl})" else ""
+    val tipTxt: String = "${eventName(rd.eventId)} · ${fullLbl}${stateSuffix}${progressTxt}"
 
     return Button(
         onClick = onSelect,
@@ -127,6 +144,7 @@ component fun DesktopEventGroupRow(
     group: EventRoundGroup,
     allRounds: List<RoundInfo>,
     selectedRoundId: String,
+    publicLiveMap: Any,
     locale: String,
     onSelectRound: (String) -> Unit
 ) {
@@ -162,6 +180,7 @@ component fun DesktopEventGroupRow(
                         rd = rd,
                         totalForEv = totalForEv,
                         isSel = rd.id == selectedRoundId,
+                        publicLiveMap = publicLiveMap,
                         locale = locale,
                         onSelect = { onSelectRound(rd.id) }
                     )
@@ -175,6 +194,7 @@ component fun DesktopEventSidebar(
     rounds: List<RoundInfo>,
     selectedRoundId: String,
     roundListFilter: String,
+    publicLiveMap: Any,
     isLoadingComp: Boolean,
     canScore: Boolean,
     locale: String,
@@ -182,10 +202,10 @@ component fun DesktopEventSidebar(
     onFilterChange: (String) -> Unit,
     onOpenScoretaking: () -> Unit
 ) {
-    val liveCount: Int = countLiveRounds(rounds)
+    val liveCount: Int = countLiveRounds(rounds, publicLiveMap)
     val effectiveLiveOnly: Boolean = roundListFilter == "live" && liveCount > 0
-    val groups: List<EventRoundGroup> = groupRoundsByEvent(rounds, effectiveLiveOnly)
-    val totalEventCount: Int = groupRoundsByEvent(rounds, false).length
+    val groups: List<EventRoundGroup> = groupRoundsByEvent(rounds, effectiveLiveOnly, publicLiveMap)
+    val totalEventCount: Int = groupRoundsByEvent(rounds, false, publicLiveMap).length
 
     return Box(
         modifier = Modifier
@@ -286,6 +306,7 @@ component fun DesktopEventSidebar(
                             group = grp,
                             allRounds = rounds,
                             selectedRoundId = selectedRoundId,
+                            publicLiveMap = publicLiveMap,
                             locale = locale,
                             onSelectRound = onSelectRound
                         )
@@ -300,6 +321,7 @@ component fun MobileRoundPickerBar(
     rounds: List<RoundInfo>,
     activeRoundInfo: Any,
     activeEventTotalRounds: Int,
+    publicLiveMap: Any,
     isLoadingComp: Boolean,
     canScore: Boolean,
     locale: String,
@@ -312,17 +334,25 @@ component fun MobileRoundPickerBar(
     } else if (isLoadingComp) {
         activeTitle = tr(locale, "loading_rounds")
     }
-    val isLive: Boolean = activeRoundInfo != null && activeRoundInfo.state == "open"
-    val stateTxt: String = if (activeRoundInfo != null) trRoundState(locale, activeRoundInfo.state) else ""
+    val isLive: Boolean = activeRoundInfo != null && isRoundMarkedLive(activeRoundInfo, publicLiveMap)
+    val pubState: String = if (activeRoundInfo != null) publicStateKey(activeRoundInfo, publicLiveMap) else ""
+    val stateTxt: String = if (pubState.length > 0) trRoundState(locale, pubState) else ""
     var progressTxt: String = ""
     if (activeRoundInfo != null && activeRoundInfo.totalCompetitors > 0) {
         if (isLive) {
-            progressTxt = " · ${activeRoundInfo.completedCompetitors}/${activeRoundInfo.totalCompetitors} ${tr(locale, "entered")}"
+            progressTxt = "${activeRoundInfo.completedCompetitors}/${activeRoundInfo.totalCompetitors} ${tr(locale, "entered")}"
         } else {
-            progressTxt = " · ${activeRoundInfo.totalCompetitors} ${tr(locale, "competitors")}"
+            progressTxt = "${activeRoundInfo.totalCompetitors} ${tr(locale, "competitors")}"
         }
     }
-    val subTxt: String = if (stateTxt.length > 0) "${stateTxt}${progressTxt}" else "${rounds.length} rounds"
+    var subTxt: String = "${rounds.length} rounds"
+    if (stateTxt.length > 0 && progressTxt.length > 0) {
+        subTxt = "${stateTxt} · ${progressTxt}"
+    } else if (stateTxt.length > 0) {
+        subTxt = stateTxt
+    } else if (progressTxt.length > 0) {
+        subTxt = progressTxt
+    }
 
     return Box(modifier = Modifier.className("comp-mobile-picker-only")) {
         if (rounds.length > 0) {
@@ -442,12 +472,14 @@ component fun MobileDrawerRoundChip(
     rd: RoundInfo,
     totalForEv: Int,
     isSel: Boolean,
+    publicLiveMap: Any,
     locale: String,
     onSelect: () -> Unit
 ) {
     val labelTxt: String = fullRoundDisplayLabel(rd, totalForEv)
-    val stateLabel: String = trRoundState(locale, rd.state)
-    val showState: Boolean = rd.state == "open" || rd.state == "locked" || rd.state == "ready"
+    val pubState: String = publicStateKey(rd, publicLiveMap)
+    val stateLabel: String = if (pubState.length > 0) trRoundState(locale, pubState) else ""
+    val showState: Boolean = pubState == "open" || pubState == "locked" || pubState == "ready"
 
     return Button(
         onClick = onSelect,
@@ -470,7 +502,7 @@ component fun MobileDrawerRoundChip(
                 Text(
                     text = stateLabel,
                     style = TextStyle.labelSmall,
-                    color = stateAccentColor(rd.state),
+                    color = stateAccentColor(pubState),
                     modifier = Modifier.Default.fontSize(10).fontWeight(600)
                 )
             }
@@ -482,6 +514,7 @@ component fun MobileDrawerEventCard(
     group: EventRoundGroup,
     allRounds: List<RoundInfo>,
     selectedRoundId: String,
+    publicLiveMap: Any,
     locale: String,
     onSelectRound: (String) -> Unit
 ) {
@@ -523,6 +556,7 @@ component fun MobileDrawerEventCard(
                         rd = rd,
                         totalForEv = totalForEv,
                         isSel = rd.id == selectedRoundId,
+                        publicLiveMap = publicLiveMap,
                         locale = locale,
                         onSelect = { onSelectRound(rd.id) }
                     )
@@ -537,6 +571,7 @@ component fun MobileRoundDrawer(
     rounds: List<RoundInfo>,
     selectedRoundId: String,
     roundListFilter: String,
+    publicLiveMap: Any,
     locale: String,
     onSelectRound: (String) -> Unit,
     onFilterChange: (String) -> Unit,
@@ -545,9 +580,9 @@ component fun MobileRoundDrawer(
     if (!isOpen) {
         return Box(modifier = Modifier.Default) {}
     }
-    val liveCount: Int = countLiveRounds(rounds)
+    val liveCount: Int = countLiveRounds(rounds, publicLiveMap)
     val effectiveLiveOnly: Boolean = roundListFilter == "live" && liveCount > 0
-    val groups: List<EventRoundGroup> = groupRoundsByEvent(rounds, effectiveLiveOnly)
+    val groups: List<EventRoundGroup> = groupRoundsByEvent(rounds, effectiveLiveOnly, publicLiveMap)
 
     return Box(modifier = Modifier.className("comp-round-sheet-backdrop")) {
         Box(
@@ -649,6 +684,7 @@ component fun MobileRoundDrawer(
                                 group = grp,
                                 allRounds = rounds,
                                 selectedRoundId = selectedRoundId,
+                                publicLiveMap = publicLiveMap,
                                 locale = locale,
                                 onSelectRound = onSelectRound
                             )
@@ -674,6 +710,7 @@ component fun CompetitionPage() {
     val isLoadingComp: Boolean = collectAsState(compVm.isLoadingComp)
     val compError: String = collectAsState(compVm.compError)
     val rounds: List<RoundInfo> = collectAsState(compVm.compRounds)
+    val compSchedule: Any = collectAsState(compVm.currentCompetitionSchedule)
     val selectedRoundId: String = collectAsState(compVm.selectedRoundId)
     val competitionTab: String = collectAsState(compVm.competitionTab)
     val currentRoundPayload: Any = collectAsState(compVm.currentRoundPayload)
@@ -702,6 +739,7 @@ component fun CompetitionPage() {
     val activeEventTotalRounds: Int = if (activeRoundInfo != null) countEventRounds(rounds, activeRoundInfo.eventId) else 1
     val isFinalRound: Boolean = activeRoundInfo != null && activeRoundInfo.roundNumber == activeEventTotalRounds
     val isoText: String = if (comp.countryIso2.length > 0) comp.countryIso2.toUpperCase() else ""
+    val publicLiveMap: Any = buildPublicLiveRoundMap(rounds, compSchedule, Date().getTime())
 
     return Column(modifier = Modifier.fillMaxWidth(), spacing = 18) {
         Column(
@@ -921,6 +959,7 @@ component fun CompetitionPage() {
                     rounds = rounds,
                     activeRoundInfo = activeRoundInfo,
                     activeEventTotalRounds = activeEventTotalRounds,
+                    publicLiveMap = publicLiveMap,
                     isLoadingComp = isLoadingComp,
                     canScore = canScore,
                     locale = locale,
@@ -933,6 +972,7 @@ component fun CompetitionPage() {
                         rounds = rounds,
                         selectedRoundId = selectedRoundId,
                         roundListFilter = roundListFilter,
+                        publicLiveMap = publicLiveMap,
                         isLoadingComp = isLoadingComp,
                         canScore = canScore,
                         locale = locale,
@@ -982,6 +1022,7 @@ component fun CompetitionPage() {
             rounds = rounds,
             selectedRoundId = selectedRoundId,
             roundListFilter = roundListFilter,
+            publicLiveMap = publicLiveMap,
             locale = locale,
             onSelectRound = { rid -> compVm.selectRound(rid) },
             onFilterChange = { f -> compVm.roundListFilter.value = f },

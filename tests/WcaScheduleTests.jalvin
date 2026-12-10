@@ -15,6 +15,12 @@ import src.utils.WcaSchedule.isWithinDateFetchWindow
 import src.utils.WcaSchedule.isCompetitionOngoingNow
 import src.utils.WcaSchedule.pickScheduledRoundId
 import src.utils.WcaSchedule.resolveInitialRoundId
+import src.utils.WcaSchedule.isRoundScheduledOngoingNow
+import src.utils.WcaSchedule.isRoundPubliclyLive
+import src.utils.WcaSchedule.publicRoundDisplayState
+import src.utils.WcaSchedule.buildPublicLiveRoundMap
+import src.utils.WcaEvents.countLiveRounds
+import src.utils.WcaEvents.groupRoundsByEvent
 import src.services.WcaApiService.withSoftTimeout
 import src.viewmodels.AppViewModel.AppViewModel
 
@@ -278,6 +284,94 @@ fun runWcaScheduleTests(runner: TestSuiteRunner): Any {
                         g["fetch"] = origFetch
                         throw err
                     }
+                }
+            },
+            {
+                runner.testSync("WcaSchedule: public Live badge requires scheduled ongoing OR >=1 result entered (hides early-opened empty rounds)") {
+                    val wcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-10\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"UTC\",\"rooms\":[{\"activities\":[{\"activityCode\":\"666-r1\",\"startTime\":\"2026-12-10T10:00:00Z\",\"endTime\":\"2026-12-10T11:00:00Z\"},{\"activityCode\":\"333-r1\",\"startTime\":\"2026-12-10T13:00:00Z\",\"endTime\":\"2026-12-10T14:00:00Z\"}]}]}]}}"
+                    )
+                    val sched: Any = parseWcifSchedule(wcif)
+                    val nowMs: Double = Date.parse("2026-12-10T10:30:00Z")
+
+                    // 1. Opened early out of convenience: 0 results, scheduled 2.5h later -> NOT publicly Live
+                    val earlyEmpty333: RoundInfo = RoundInfo(
+                        id = "333-r1", eventId = "333", roundNumber = 1, format = "a", state = "open",
+                        totalCompetitors = 80, completedCompetitors = 0, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "registrations",
+                        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                    )
+                    assertEqual(isRoundScheduledOngoingNow("333-r1", sched, nowMs), false)
+                    assertEqual(isRoundPubliclyLive(earlyEmpty333, sched, nowMs), false, "early-opened 0-result round is NOT publicly Live")
+                    assertEqual(publicRoundDisplayState(earlyEmpty333, sched, nowMs), "", "early-opened round hides Live label")
+
+                    // 2. Currently scheduled ongoing right now with 0 results -> IS publicly Live
+                    val scheduled666: RoundInfo = RoundInfo(
+                        id = "666-r1", eventId = "666", roundNumber = 1, format = "m", state = "open",
+                        totalCompetitors = 80, completedCompetitors = 0, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "registrations",
+                        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                    )
+                    assertEqual(isRoundScheduledOngoingNow("666-r1", sched, nowMs), true)
+                    assertEqual(isRoundPubliclyLive(scheduled666, sched, nowMs), true, "scheduled ongoing round IS publicly Live")
+                    assertEqual(publicRoundDisplayState(scheduled666, sched, nowMs), "open")
+
+                    // 3. Not scheduled right now (or no schedule), but has >=1 result entered -> IS publicly Live
+                    val started444: RoundInfo = RoundInfo(
+                        id = "444-r1", eventId = "444", roundNumber = 1, format = "a", state = "open",
+                        totalCompetitors = 60, completedCompetitors = 1, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "registrations",
+                        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                    )
+                    assertEqual(isRoundPubliclyLive(started444, sched, nowMs), true, "round with >=1 result IS publicly Live even outside schedule")
+                    assertEqual(isRoundPubliclyLive(started444, null, nowMs), true, "round with >=1 result IS publicly Live even without schedule")
+                    assertEqual(isRoundPubliclyLive(earlyEmpty333, null, nowMs), false, "0-result round without schedule is NOT publicly Live")
+
+                    // 4. Finished/locked round is NEVER publicly Live even if inside scheduled window
+                    val locked666: RoundInfo = RoundInfo(
+                        id = "666-r1", eventId = "666", roundNumber = 1, format = "m", state = "locked",
+                        totalCompetitors = 80, completedCompetitors = 80, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "registrations",
+                        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                    )
+                    assertEqual(isRoundPubliclyLive(locked666, sched, nowMs), false, "locked round is not publicly Live")
+                    assertEqual(publicRoundDisplayState(locked666, sched, nowMs), "locked")
+
+                    // 5. Public Live filter map counts only eligible Live rounds (666-r1 + 444-r1, excluding earlyEmpty333)
+                    val allRounds: List<RoundInfo> = listOf(earlyEmpty333, started444, scheduled666)
+                    val liveMap: Any = buildPublicLiveRoundMap(allRounds, sched, nowMs)
+                    assertEqual(countLiveRounds(allRounds, liveMap), 2, "only scheduled or non-empty open rounds count as Live")
+                    val liveOnlyGroups: Any = groupRoundsByEvent(allRounds, true, liveMap)
+                    assertEqual(liveOnlyGroups.length, 2, "Live filter excludes 333-r1")
+                    val allGroups: Any = groupRoundsByEvent(allRounds, false, liveMap)
+                    assertEqual(allGroups[0].hasLive, false, "333 event header hides green live dot when opened early with 0 results")
+                    assertEqual(allGroups[1].hasLive, true, "444 event header shows green live dot when result entered")
+                    assertEqual(allGroups[2].hasLive, true, "666 event header shows green live dot when scheduled now")
+
+                    // 6. ILR Final rounds stay state="open" even at 28/28 completed -> treated as Done ("locked"), NOT Live;
+                    //    incomplete open rounds (e.g. 15/28 running late) remain Live until all competitors have results!
+                    val completedFinal777: RoundInfo = RoundInfo(
+                        id = "777-r1", eventId = "777", roundNumber = 1, format = "m", state = "open",
+                        totalCompetitors = 28, completedCompetitors = 28, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "registrations",
+                        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                    )
+                    val runningLateFinal777: RoundInfo = RoundInfo(
+                        id = "777-r1", eventId = "777", roundNumber = 1, format = "m", state = "open",
+                        totalCompetitors = 28, completedCompetitors = 15, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "registrations",
+                        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                    )
+                    assertEqual(isRoundPubliclyLive(completedFinal777, sched, nowMs), false, "28/28 completed ILR final is NOT Live")
+                    assertEqual(publicRoundDisplayState(completedFinal777, sched, nowMs), "locked", "28/28 completed ILR final displays Done")
+                    assertEqual(isRoundPubliclyLive(runningLateFinal777, sched, nowMs), true, "15/28 incomplete round running late stays Live")
+                    assertEqual(publicRoundDisplayState(runningLateFinal777, sched, nowMs), "open", "15/28 incomplete round stays Live until all competitors have results")
                 }
             }
         )

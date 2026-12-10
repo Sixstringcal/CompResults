@@ -392,21 +392,32 @@ fun eventIconDataUri(eventId: String, color: String): String {
     return "data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"
 }
 
-fun countLiveRounds(rounds: List<RoundInfo>): Int {
+fun isRoundMarkedLive(round: RoundInfo, liveRoundMap: Any = null): Boolean {
+    if (liveRoundMap != null) {
+        return liveRoundMap.hasOwnProperty(round.id) && liveRoundMap[round.id] == true
+    }
+    return round.state == "open"
+}
+
+fun countLiveRounds(rounds: List<RoundInfo>, liveRoundMap: Any = null): Int {
     var cnt: Int = 0
     for (r in rounds) {
-        if (r.state == "open") {
+        if (isRoundMarkedLive(r, liveRoundMap)) {
             cnt = cnt + 1
         }
     }
     return cnt
 }
 
-fun groupRoundsByEvent(rounds: List<RoundInfo>, liveOnly: Boolean = false): List<EventRoundGroup> {
+fun groupRoundsByEvent(
+    rounds: List<RoundInfo>,
+    liveOnly: Boolean = false,
+    liveRoundMap: Any = null
+): List<EventRoundGroup> {
     var evOrder: List<String> = listOf()
     val byEvent: Any = JSON.parse("{}")
     for (r in rounds) {
-        if (liveOnly && r.state != "open") {
+        if (liveOnly && !isRoundMarkedLive(r, liveRoundMap)) {
             continue
         }
         val key: String = r.eventId
@@ -423,7 +434,7 @@ fun groupRoundsByEvent(rounds: List<RoundInfo>, liveOnly: Boolean = false): List
         val evRounds: List<RoundInfo> = byEvent[evId]
         var hasLive: Boolean = false
         for (er in evRounds) {
-            if (er.state == "open") {
+            if (isRoundMarkedLive(er, liveRoundMap)) {
                 hasLive = true
             }
         }

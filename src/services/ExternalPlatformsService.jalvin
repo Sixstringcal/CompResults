@@ -205,7 +205,7 @@ data class WcaLiveCompDetails(
 )
 
 fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
-    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id name startDate endDate venues { country { iso2 } } competitionEvents { id event { id name } rounds { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } open finished } } } }"
+    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id name startDate endDate venues { country { iso2 } } competitionEvents { id event { id name } rounds { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } open active finished numResults numEnteredResults } } } }"
     val bodyObj: Any = JSON.parse("{}")
     bodyObj["query"] = queryStr
 
@@ -244,7 +244,11 @@ fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
                             val fmtObj: Any = jsonObj(rd, "format")
                             val fmtId: String = jsonStr(fmtObj, "id", "a")
                             val isOpen: Boolean = isTruthy(rd) && rd["open"] == true
+                            val isActive: Boolean = isTruthy(rd) && rd["active"] == true
                             val isFinished: Boolean = isTruthy(rd) && rd["finished"] == true
+                            val numRes: Int = jsonInt(rd, "numResults", 0)
+                            val numEntered: Int = jsonInt(rd, "numEnteredResults", 0)
+                            val effCompleted: Int = if (numEntered > 0) numEntered else if (isActive) 1 else 0
                             val stateStr: String = if (isFinished) "locked" else if (isOpen) "open" else "pending"
 
                             var tlCs: Int = 0
@@ -277,8 +281,8 @@ fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
                                         roundNumber = num,
                                         format = fmtId,
                                         state = stateStr,
-                                        totalCompetitors = 0,
-                                        completedCompetitors = 0,
+                                        totalCompetitors = numRes,
+                                        completedCompetitors = effCompleted,
                                         timeLimitCentiseconds = tlCs,
                                         cumulativeRoundIds = cumIds,
                                         cutoffAttempts = cutAtt,

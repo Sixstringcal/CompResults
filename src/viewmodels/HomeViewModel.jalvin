@@ -265,8 +265,13 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 var candidateRoundId: String = ""
 
                 for (rd in rounds) {
-                    if (rd.state == "open") { openCnt = openCnt + 1 }
-                    if (rd.state == "locked") { lockedCnt = lockedCnt + 1 }
+                    val isDoneRound: Boolean = rd.state == "locked" ||
+                        (rd.state == "open" && rd.totalCompetitors > 0 && rd.completedCompetitors >= rd.totalCompetitors)
+                    if (isDoneRound) {
+                        lockedCnt = lockedCnt + 1
+                    } else if (rd.state == "open" && rd.completedCompetitors > 0) {
+                        openCnt = openCnt + 1
+                    }
                     totalEntries = totalEntries + rd.totalCompetitors
                     compCompleted = compCompleted + rd.completedCompetitors
                     if (rd.linkedRounds.length > 1) { hasDual = true }

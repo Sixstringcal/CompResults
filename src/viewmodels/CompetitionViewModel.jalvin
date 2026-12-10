@@ -50,6 +50,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     val isLoadingComp = MutableStateFlow(false)
     val compError = MutableStateFlow("")
     val compRounds = MutableStateFlow(listOf<RoundInfo>())
+    val currentCompetitionSchedule: Any = MutableStateFlow(null)
     val selectedRoundId = MutableStateFlow("")
     val isLoadingRound = MutableStateFlow(false)
     val currentRoundPayload: Any = MutableStateFlow(null)
@@ -272,6 +273,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.selectedPerson.value = null
         this.selectedPersonRegId.value = 0
         this.pendingDesiredTab = ""
+        this.currentCompetitionSchedule.value = null
         this.mobileRoundDrawerOpen.value = false
         this.roundListFilter.value = "all"
         this.setHash("/")
@@ -458,9 +460,6 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     fun fetchOptionalScheduleForComp(comp: CompetitionSummary, preferredRoundId: String): Any {
         val g: Any = globalThis
         val PromiseCtor: Any = g["Promise"]
-        if (preferredRoundId.length > 0) {
-            return PromiseCtor.resolve(null)
-        }
         val nowMs: Double = Date().getTime()
         if (!isWithinDateFetchWindow(comp, nowMs)) {
             return PromiseCtor.resolve(null)
@@ -562,6 +561,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.isLoadingComp.value = true
         this.compError.value = ""
         this.compRounds.value = listOf()
+        this.currentCompetitionSchedule.value = null
         this.currentRoundPayload.value = null
         this.linkedPayloads.value = listOf()
         this.h2hRounds.value = listOf()
@@ -591,6 +591,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     }
                     val details: Any = pair[0]
                     val schedule: Any = pair[1]
+                    this.currentCompetitionSchedule.value = schedule
                     if (details.name.length > 0 || details.startDate.length > 0 || details.countryIso2.length > 0) {
                         this.hydrateSelectedCompetitionMetadata(
                             comp.id,
@@ -656,6 +657,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     }
                     val ccRes: Any = pair[0]
                     val schedule: Any = pair[1]
+                    this.currentCompetitionSchedule.value = schedule
                     this.ccPayloadsCache = ccRes.payloads
                     val sortedRounds: List<RoundInfo> = this.sortRoundsList(ccRes.rounds)
                     this.compRounds.value = sortedRounds
@@ -710,6 +712,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 }
                 val rounds: List<RoundInfo> = pair[0]
                 val schedule: Any = pair[1]
+                this.currentCompetitionSchedule.value = schedule
                 val sortedRounds: List<RoundInfo> = this.sortRoundsList(rounds)
                 this.compRounds.value = sortedRounds
                 this.compError.value = ""
@@ -788,6 +791,54 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         }
     }
 
+    fun syncRoundProgressFromPayload(payload: RoundPayload) {
+        var enteredCnt: Int = payload.completedCompetitors
+        if (enteredCnt == 0) {
+            for (res in payload.results) {
+                if (res.attempts.length > 0 || res.best != 0) {
+                    enteredCnt = enteredCnt + 1
+                }
+            }
+        }
+        val totalCnt: Int = payload.competitors.length
+        var changed: Boolean = false
+        var updated: List<RoundInfo> = listOf()
+        for (ri in this.compRounds.value) {
+            if (ri.id == payload.id && (ri.completedCompetitors != enteredCnt || (totalCnt > 0 && ri.totalCompetitors != totalCnt))) {
+                changed = true
+                updated = updated.concat(
+                    listOf(
+                        RoundInfo(
+                            id = ri.id,
+                            eventId = ri.eventId,
+                            roundNumber = ri.roundNumber,
+                            format = ri.format,
+                            state = ri.state,
+                            totalCompetitors = if (totalCnt > 0) totalCnt else ri.totalCompetitors,
+                            completedCompetitors = enteredCnt,
+                            timeLimitCentiseconds = ri.timeLimitCentiseconds,
+                            cumulativeRoundIds = ri.cumulativeRoundIds,
+                            cutoffAttempts = ri.cutoffAttempts,
+                            cutoffResult = ri.cutoffResult,
+                            linkedRounds = ri.linkedRounds,
+                            participationSourceType = ri.participationSourceType,
+                            advancementType = ri.advancementType,
+                            advancementLevel = ri.advancementLevel,
+                            minCompetitorsToOpen = ri.minCompetitorsToOpen,
+                            externalRoundId = ri.externalRoundId,
+                            displayName = ri.displayName
+                        )
+                    )
+                )
+            } else {
+                updated = updated.concat(listOf(ri))
+            }
+        }
+        if (changed) {
+            this.compRounds.value = updated
+        }
+    }
+
     fun loadRoundData(comp: CompetitionSummary, roundId: String, silent: Boolean) {
         if (!silent) {
             this.isLoadingRound.value = true
@@ -822,6 +873,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     .then { payload ->
                         this.currentRoundPayload.value = payload
                         this.linkedPayloads.value = listOf(payload)
+                        this.syncRoundProgressFromPayload(payload)
                         this.refreshMyCompetitionRegId()
                         this.onRoundPayloadLoaded(payload)
                         this.lastUpdatedAt.value = Date().toISOString()
@@ -868,6 +920,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         fetchRoundResults(this.auth.apiEnv.value, comp.id, roundId)
             .then { payload ->
                 this.currentRoundPayload.value = payload
+                this.syncRoundProgressFromPayload(payload)
                 this.lastUpdatedAt.value = Date().toISOString()
                 if (payload.linkedRounds.length > 1) {
                     var siblingPromises: List<Any> = listOf()

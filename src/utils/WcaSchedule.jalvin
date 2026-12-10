@@ -670,3 +670,68 @@ fun resolveInitialRoundId(
     }
     return ""
 }
+
+fun isRoundScheduledOngoingNow(roundId: String, schedule: Any, nowMs: Double): Boolean {
+    if (schedule == null || roundId.length == 0) {
+        return false
+    }
+    val acts: List<ScheduledActivity> = schedule.activities
+    for (act in acts) {
+        if (act.roundId == roundId && act.startMs > 0.0 && act.startMs <= nowMs && nowMs <= act.endMs) {
+            return true
+        }
+    }
+    return false
+}
+
+fun isRoundEffectivelyDone(round: RoundInfo): Boolean {
+    if (round.state == "locked") {
+        return true
+    }
+    if (round.state == "open" && round.totalCompetitors > 0 && round.completedCompetitors >= round.totalCompetitors) {
+        return true
+    }
+    return false
+}
+
+fun isRoundPubliclyLive(
+    round: RoundInfo,
+    schedule: Any,
+    nowMs: Double
+): Boolean {
+    if (round.state != "open" || isRoundEffectivelyDone(round)) {
+        return false
+    }
+    if (round.completedCompetitors > 0) {
+        return true
+    }
+    return isRoundScheduledOngoingNow(round.id, schedule, nowMs)
+}
+
+fun publicRoundDisplayState(
+    round: RoundInfo,
+    schedule: Any,
+    nowMs: Double
+): String {
+    if (isRoundEffectivelyDone(round)) {
+        return "locked"
+    }
+    if (round.state == "open") {
+        return if (isRoundPubliclyLive(round, schedule, nowMs)) "open" else ""
+    }
+    return round.state
+}
+
+fun buildPublicLiveRoundMap(
+    rounds: List<RoundInfo>,
+    schedule: Any,
+    nowMs: Double
+): Any {
+    val map: Any = JSON.parse("{}")
+    for (r in rounds) {
+        if (isRoundPubliclyLive(r, schedule, nowMs)) {
+            map[r.id] = true
+        }
+    }
+    return map
+}
