@@ -1,3 +1,4 @@
+import @jalvin/runtime.viewModel
 import @jalvin/runtime.collectAsState
 import @jalvin/ui.Scaffold
 import @jalvin/ui.Box
@@ -10,20 +11,16 @@ import @jalvin/ui.TextStyle
 import src.models.WcaModels.CompetitionSummary
 import src.models.WcaModels.NewResultHighlight
 import src.models.WcaModels.CompetitionActivityBadge
-import src.models.WcaModels.RoundInfo
-import src.models.WcaModels.RoundPayload
-import src.models.WcaModels.H2hRoundData
-import src.models.WcaModels.PodiumRoundSummary
-import src.models.WcaModels.LiveCompetitor
-import src.models.WcaModels.QueuedSubmission
 import src.services.DemoDataService.demoCompetitionSummary
 import src.viewmodels.AppViewModel.appViewModel
+import src.viewmodels.AuthViewModel.AuthViewModel
+import src.viewmodels.HomeViewModel.HomeViewModel
+import src.viewmodels.CompetitionViewModel.CompetitionViewModel
 import src.components.AppHeader.AppHeader
 import src.components.AuthModal.AuthModal
 import src.components.LegalModal.LegalModal
 import src.components.HomePage.HomePage
 import src.components.CompetitionPage.CompetitionPage
-import src.components.CompetitorModalView.CompetitorModalView
 
 fun injectGlobalStyles() {
     try {
@@ -228,78 +225,40 @@ component fun CompResultsApp() {
     injectGlobalStyles()
     appViewModel.initApp()
 
-    val theme: String = collectAsState(appViewModel.theme)
-    val locale: String = collectAsState(appViewModel.locale)
-    val langMenuOpen: Boolean = collectAsState(appViewModel.langMenuOpen)
-    val apiEnv: String = collectAsState(appViewModel.apiEnv)
-    val accessToken: String = collectAsState(appViewModel.accessToken)
-    val currentUser: Any = collectAsState(appViewModel.currentUser)
-    val authModalOpen: Boolean = collectAsState(appViewModel.authModalOpen)
-    val legalModalOpen: Boolean = collectAsState(appViewModel.legalModalOpen)
-    val authStatusMessage: String = collectAsState(appViewModel.authStatusMessage)
-    val cubingChinaWsUrl: String = collectAsState(appViewModel.cubingChinaWsUrl)
+    val authVm: AuthViewModel = viewModel("auth") { appViewModel.auth }
+    val homeVm: HomeViewModel = viewModel("home") { appViewModel.home }
+    val compVm: CompetitionViewModel = viewModel("competition") { appViewModel.competition }
 
-    val currentView: String = collectAsState(appViewModel.currentView)
-    val competitionTab: String = collectAsState(appViewModel.competitionTab)
-    val dualViewMode: String = collectAsState(appViewModel.dualViewMode)
-    val h2hViewMode: String = collectAsState(appViewModel.h2hViewMode)
-    val showForecast: Boolean = collectAsState(appViewModel.showForecast)
-    val autoRefresh: Boolean = collectAsState(appViewModel.autoRefresh)
-    val lastUpdatedAt: String = collectAsState(appViewModel.lastUpdatedAt)
+    val theme: String = collectAsState(authVm.theme)
+    val locale: String = collectAsState(authVm.locale)
+    val langMenuOpen: Boolean = collectAsState(authVm.langMenuOpen)
+    val apiEnv: String = collectAsState(authVm.apiEnv)
+    val accessToken: String = collectAsState(authVm.accessToken)
+    val currentUser: Any = collectAsState(authVm.currentUser)
+    val legalModalOpen: Boolean = collectAsState(authVm.legalModalOpen)
 
-    val isLoadingHome: Boolean = collectAsState(appViewModel.isLoadingHome)
-    val homeError: String = collectAsState(appViewModel.homeError)
-    val compFilterTab: String = collectAsState(appViewModel.compFilterTab)
-    val platformFilter: String = collectAsState(appViewModel.platformFilter)
-    val compSearchQuery: String = collectAsState(appViewModel.compSearchQuery)
-    val inProgressComps: List<CompetitionSummary> = collectAsState(appViewModel.inProgressComps)
-    val pastComps: List<CompetitionSummary> = collectAsState(appViewModel.pastComps)
-    val upcomingComps: List<CompetitionSummary> = collectAsState(appViewModel.upcomingComps)
+    val currentView: String = collectAsState(compVm.currentView)
+    val selectedCompetition: Any = collectAsState(compVm.selectedCompetition)
 
-    val isLoadingHighlights: Boolean = collectAsState(appViewModel.isLoadingHighlights)
-    val newResultHighlights: List<NewResultHighlight> = collectAsState(appViewModel.newResultHighlights)
-    val activityBadges: List<CompetitionActivityBadge> = collectAsState(appViewModel.activityBadges)
-    val highlightFilter: String = collectAsState(appViewModel.highlightFilter)
-    val highlightPlatformFilter: String = collectAsState(appViewModel.highlightPlatformFilter)
-    val ilrCount: Int = collectAsState(appViewModel.ilrCount)
-    val wcaLiveCount: Int = collectAsState(appViewModel.wcaLiveCount)
-    val cubingChinaCount: Int = collectAsState(appViewModel.cubingChinaCount)
+    val isLoadingHome: Boolean = collectAsState(homeVm.isLoadingHome)
+    val homeError: String = collectAsState(homeVm.homeError)
+    val compFilterTab: String = collectAsState(homeVm.compFilterTab)
+    val platformFilter: String = collectAsState(homeVm.platformFilter)
+    val compSearchQuery: String = collectAsState(homeVm.compSearchQuery)
+    val inProgressComps: List<CompetitionSummary> = collectAsState(homeVm.inProgressComps)
+    val pastComps: List<CompetitionSummary> = collectAsState(homeVm.pastComps)
+    val upcomingComps: List<CompetitionSummary> = collectAsState(homeVm.upcomingComps)
 
-    val selectedCompetition: Any = collectAsState(appViewModel.selectedCompetition)
-    val isLoadingComp: Boolean = collectAsState(appViewModel.isLoadingComp)
-    val compError: String = collectAsState(appViewModel.compError)
-    val compRounds: List<RoundInfo> = collectAsState(appViewModel.compRounds)
-    val selectedRoundId: String = collectAsState(appViewModel.selectedRoundId)
-    val isLoadingRound: Boolean = collectAsState(appViewModel.isLoadingRound)
-    val currentRoundPayload: Any = collectAsState(appViewModel.currentRoundPayload)
-    val linkedPayloads: List<RoundPayload> = collectAsState(appViewModel.linkedPayloads)
-    val h2hRounds: List<H2hRoundData> = collectAsState(appViewModel.h2hRounds)
-    val compPodiums: List<PodiumRoundSummary> = collectAsState(appViewModel.compPodiums)
-    val competitorSearch: String = collectAsState(appViewModel.competitorSearch)
-    val canEditSelectedComp: Boolean = collectAsState(appViewModel.canEditSelectedComp)
-
-    val selectedPerson: Any = collectAsState(appViewModel.selectedPerson)
-    val isLoadingPerson: Boolean = collectAsState(appViewModel.isLoadingPerson)
-
-    val scoretakeRegId: Int = collectAsState(appViewModel.scoretakeRegId)
-    val scoretakeCompFilter: String = collectAsState(appViewModel.scoretakeCompFilter)
-    val attemptInputs: List<String> = collectAsState(appViewModel.attemptInputs)
-    val mbldSolvedInputs: List<String> = collectAsState(appViewModel.mbldSolvedInputs)
-    val mbldAttemptedInputs: List<String> = collectAsState(appViewModel.mbldAttemptedInputs)
-    val mbldTimeInputs: List<String> = collectAsState(appViewModel.mbldTimeInputs)
-    val isSubmittingResult: Boolean = collectAsState(appViewModel.isSubmittingResult)
-    val scoretakeFeedback: String = collectAsState(appViewModel.scoretakeFeedback)
-    val scoretakeFeedbackIsError: Boolean = collectAsState(appViewModel.scoretakeFeedbackIsError)
-    val batchQueue: List<QueuedSubmission> = collectAsState(appViewModel.batchQueue)
-    val addableCompetitors: List<LiveCompetitor> = collectAsState(appViewModel.addableCompetitors)
-    val adminActionStatus: String = collectAsState(appViewModel.adminActionStatus)
-
-    val ccManualId: String = collectAsState(appViewModel.cubingChinaManualId)
-    val ccManualEvent: String = collectAsState(appViewModel.cubingChinaManualEvent)
-    val ccManualRound: String = collectAsState(appViewModel.cubingChinaManualRound)
+    val isLoadingHighlights: Boolean = collectAsState(homeVm.isLoadingHighlights)
+    val newResultHighlights: List<NewResultHighlight> = collectAsState(homeVm.newResultHighlights)
+    val activityBadges: List<CompetitionActivityBadge> = collectAsState(homeVm.activityBadges)
+    val highlightFilter: String = collectAsState(homeVm.highlightFilter)
+    val highlightPlatformFilter: String = collectAsState(homeVm.highlightPlatformFilter)
+    val ilrCount: Int = collectAsState(homeVm.ilrCount)
+    val wcaLiveCount: Int = collectAsState(homeVm.wcaLiveCount)
+    val cubingChinaCount: Int = collectAsState(homeVm.cubingChinaCount)
 
     val demoComp: CompetitionSummary = demoCompetitionSummary()
-    val parsedValues: List<Int> = appViewModel.parsedCurrentAttemptValues()
 
     return Scaffold(
         modifier = Modifier.fillMaxSize().background("var(--bg, #FAFAFA)"),
@@ -311,13 +270,13 @@ component fun CompResultsApp() {
             theme = theme,
             locale = locale,
             langMenuOpen = langMenuOpen,
-            onGoHome = { appViewModel.navigateHome() },
-            onOpenAuth = { appViewModel.authModalOpen.value = true },
-            onToggleTheme = { appViewModel.toggleTheme() },
-            onToggleLangMenu = { appViewModel.langMenuOpen.value = !appViewModel.langMenuOpen.value },
+            onGoHome = { compVm.navigateHome() },
+            onOpenAuth = { authVm.authModalOpen.value = true },
+            onToggleTheme = { authVm.toggleTheme() },
+            onToggleLangMenu = { authVm.langMenuOpen.value = !authVm.langMenuOpen.value },
             onSelectLocale = { loc ->
-                appViewModel.setLocale(loc)
-                appViewModel.langMenuOpen.value = false
+                authVm.setLocale(loc)
+                authVm.langMenuOpen.value = false
             }
         )
     ) {
@@ -331,71 +290,7 @@ component fun CompResultsApp() {
                 spacing = 16
             ) {
                 if (currentView == "competition" && selectedCompetition != null) {
-                    CompetitionPage(
-                        comp = selectedCompetition,
-                        locale = locale,
-                        isLoadingComp = isLoadingComp,
-                        compError = compError,
-                        rounds = compRounds,
-                        selectedRoundId = selectedRoundId,
-                        competitionTab = competitionTab,
-                        currentRoundPayload = currentRoundPayload,
-                        linkedPayloads = linkedPayloads,
-                        h2hRounds = h2hRounds,
-                        podiums = compPodiums,
-                        isLoadingRound = isLoadingRound,
-                        dualViewMode = dualViewMode,
-                        h2hViewMode = h2hViewMode,
-                        showForecast = showForecast,
-                        autoRefresh = autoRefresh,
-                        lastUpdatedAt = lastUpdatedAt,
-                        competitorSearch = competitorSearch,
-                        hasToken = accessToken.length > 0,
-                        canEdit = canEditSelectedComp,
-                        scoretakeRegId = scoretakeRegId,
-                        scoretakeCompFilter = scoretakeCompFilter,
-                        attemptInputs = attemptInputs,
-                        mbldSolvedInputs = mbldSolvedInputs,
-                        mbldAttemptedInputs = mbldAttemptedInputs,
-                        mbldTimeInputs = mbldTimeInputs,
-                        parsedValues = parsedValues,
-                        isSubmittingResult = isSubmittingResult,
-                        scoretakeFeedback = scoretakeFeedback,
-                        scoretakeFeedbackIsError = scoretakeFeedbackIsError,
-                        batchQueue = batchQueue,
-                        addableCompetitors = addableCompetitors,
-                        adminActionStatus = adminActionStatus,
-                        ccManualId = ccManualId,
-                        ccManualEvent = ccManualEvent,
-                        ccManualRound = ccManualRound,
-                        onTabChange = { tab -> appViewModel.setCompetitionTab(tab) },
-                        onSelectRound = { rid -> appViewModel.selectRound(rid) },
-                        onSearchChange = { q -> appViewModel.competitorSearch.value = q },
-                        onDualModeChange = { m -> appViewModel.dualViewMode.value = m },
-                        onH2hModeChange = { m -> appViewModel.h2hViewMode.value = m },
-                        onToggleForecast = { appViewModel.showForecast.value = !appViewModel.showForecast.value },
-                        onToggleAutoRefresh = { appViewModel.autoRefresh.value = !appViewModel.autoRefresh.value },
-                        onManualRefresh = { appViewModel.loadRoundData(selectedCompetition, selectedRoundId, false) },
-                        onSelectPerson = { regId -> appViewModel.openPersonModal(regId) },
-                        onScoreCompetitor = { regId -> appViewModel.selectCompetitorForScoretaking(regId) },
-                        onFilterChange = { q -> appViewModel.scoretakeCompFilter.value = q },
-                        onAttemptChange = { idx, v -> appViewModel.updateAttemptInput(idx, v) },
-                        onMbldChange = { field, idx, v -> appViewModel.updateMbldField(field, idx, v) },
-                        onSubmitSingle = { appViewModel.submitCurrentResult() },
-                        onAddToBatch = { appViewModel.addCurrentToBatchQueue() },
-                        onRemoveFromBatch = { regId, rid -> appViewModel.removeFromBatchQueue(regId, rid) },
-                        onFlushBatch = { appViewModel.flushBatchQueue() },
-                        onClearCompetitor = { appViewModel.clearSelectedCompetitor() },
-                        onOpenAuth = { appViewModel.authModalOpen.value = true },
-                        onRoundLifecycle = { rid, act -> appViewModel.runRoundLifecycleAction(rid, act) },
-                        onLoadAddable = { appViewModel.loadAddableForCurrentRound() },
-                        onAddPerson = { regId -> appViewModel.addPersonToCurrentRound(regId) },
-                        onQuitPerson = { regId -> appViewModel.quitPersonFromCurrentRound(regId) },
-                        onCcIdChange = { v -> appViewModel.cubingChinaManualId.value = v },
-                        onCcEventChange = { v -> appViewModel.cubingChinaManualEvent.value = v },
-                        onCcRoundChange = { v -> appViewModel.cubingChinaManualRound.value = v },
-                        onConnectCcWs = { appViewModel.connectCubingChinaLiveWs() }
-                    )
+                    CompetitionPage()
                 } else {
                     HomePage(
                         locale = locale,
@@ -417,41 +312,25 @@ component fun CompResultsApp() {
                         wcaLiveCount = wcaLiveCount,
                         cubingChinaCount = cubingChinaCount,
                         demoComp = demoComp,
-                        onSearchChange = { q -> appViewModel.compSearchQuery.value = q },
-                        onCompTabChange = { t -> appViewModel.compFilterTab.value = t },
-                        onPlatformFilterChange = { p -> appViewModel.platformFilter.value = p },
-                        onHighlightFilterChange = { f -> appViewModel.highlightFilter.value = f },
-                        onHighlightPlatformChange = { p -> appViewModel.highlightPlatformFilter.value = p },
-                        onRefresh = { appViewModel.loadHomeData() },
-                        onOpenComp = { c -> appViewModel.openCompetition(c, "", "results") },
-                        onOpenHighlight = { h -> appViewModel.openCompetitionById(h.competitionId, h.roundId, "results") }
+                        onSearchChange = { q -> homeVm.compSearchQuery.value = q },
+                        onCompTabChange = { t -> homeVm.compFilterTab.value = t },
+                        onPlatformFilterChange = { p -> homeVm.platformFilter.value = p },
+                        onHighlightFilterChange = { f -> homeVm.highlightFilter.value = f },
+                        onHighlightPlatformChange = { p -> homeVm.highlightPlatformFilter.value = p },
+                        onRefresh = { homeVm.loadHomeData() },
+                        onOpenComp = { c -> compVm.openCompetition(c, "", "results") },
+                        onOpenHighlight = { h -> compVm.openCompetitionById(h.competitionId, h.roundId, "results") }
                     )
                 }
             }
 
-            AppFooter(onOpenLegal = { appViewModel.legalModalOpen.value = true })
+            AppFooter(onOpenLegal = { authVm.legalModalOpen.value = true })
 
-            AuthModal(
-                isOpen = authModalOpen,
-                locale = locale,
-                currentUser = currentUser,
-                hasToken = accessToken.length > 0,
-                statusMessage = authStatusMessage,
-                onClose = { appViewModel.authModalOpen.value = false },
-                onStartOAuth = { appViewModel.startWcaOAuthLogin() },
-                onSignOut = { appViewModel.signOut() }
-            )
+            AuthModal()
 
             LegalModal(
                 isOpen = legalModalOpen,
-                onClose = { appViewModel.legalModalOpen.value = false }
-            )
-
-            CompetitorModalView(
-                person = selectedPerson,
-                isLoading = isLoadingPerson,
-                onClose = { appViewModel.closePersonModal() },
-                onJumpRound = { rid -> appViewModel.selectRound(rid) }
+                onClose = { authVm.legalModalOpen.value = false }
             )
         }
     }

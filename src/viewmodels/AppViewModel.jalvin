@@ -1,305 +1,154 @@
 import @jalvin/runtime.ViewModel
-import @jalvin/runtime.MutableStateFlow
 import @jalvin/runtime.listOf
 import src.models.WcaModels.CompetitionSummary
-import src.models.WcaModels.LiveAttemptItem
-import src.models.WcaModels.LiveResultItem
-import src.models.WcaModels.LiveCompetitor
-import src.models.WcaModels.RoundInfo
-import src.models.WcaModels.RoundPayload
-import src.models.WcaModels.H2hRoundData
 import src.models.WcaModels.NewResultHighlight
-import src.models.WcaModels.CompetitionActivityBadge
-import src.models.WcaModels.QueuedSubmission
-import src.models.WcaModels.PodiumRoundSummary
-import src.models.WcaModels.PersonLiveOverview
-import src.utils.WcaEvents.eventRank
-import src.utils.WcaEvents.isOfficialRecordTag
-import src.utils.WcaFormat.DNF_VALUE
-import src.utils.WcaFormat.DNS_VALUE
-import src.utils.WcaFormat.SKIPPED_VALUE
-import src.utils.WcaFormat.expectedSolveCount
-import src.utils.WcaFormat.decodeMbld
-import src.utils.WcaFormat.encodeMbld
-import src.utils.WcaFormat.padTwo
-import src.utils.WcaFormat.formatAttemptValue
-import src.utils.WcaFormat.parseTimedInput
-import src.utils.WcaFormat.parseFmcInput
-import src.utils.WcaFormat.parseMbldTimeSeconds
-import src.utils.WcaFormat.computeBest
-import src.utils.WcaFormat.computeAverage
-import src.services.WcaApiService.jsonStr
-import src.services.WcaApiService.buildOAuthImplicitUrl
-import src.services.WcaApiService.fetchLiveCompetitions
-import src.services.WcaApiService.fetchCompetitionRounds
-import src.services.WcaApiService.fetchRoundResults
-import src.services.WcaApiService.fetchCompetitionPodiums
-import src.services.WcaApiService.fetchCompetitionOfficialRecords
-import src.services.WcaApiService.fetchGlobalRecordsSnapshot
-import src.services.WcaApiService.detectLiveOfficialRecordTag
-import src.services.WcaApiService.fetchCompetitionH2h
-import src.services.WcaApiService.fetchPersonLiveResults
-import src.services.WcaApiService.fetchMe
-import src.services.WcaApiService.hasAnyEditableStaffRole
-import src.services.WcaApiService.fetchManagedCompetitionIds
-import src.services.WcaApiService.fetchCompetitionScoretakerIds
-import src.services.WcaApiService.fetchUserRolesForCompetition
-import src.services.WcaApiService.submitLiveResult
-import src.services.WcaApiService.batchSubmitLiveResults
-import src.services.WcaApiService.openLiveRound
-import src.services.WcaApiService.clearLiveRound
-import src.services.WcaApiService.closeLiveRound
-import src.services.WcaApiService.clearCompetitorResult
-import src.services.WcaApiService.quitCompetitorFromRound
-import src.services.WcaApiService.addCompetitorToRound
-import src.services.WcaApiService.fetchAddableCompetitors
-import src.services.ExternalPlatformsService.fetchWcaLiveHomeBundle
-import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionRounds
-import src.services.ExternalPlatformsService.fetchWcaLiveRoundResults
-import src.services.ExternalPlatformsService.fetchCubingChinaCompetitions
-import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
-import src.services.ExternalPlatformsService.fetchCubingChinaViaWebSocket
-import src.services.DemoDataService.DEMO_COMP_ID
-import src.services.DemoDataService.demoCompetitionSummary
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.SubmissionHistoryEntry
 import src.services.DemoDataService.demoSandbox
-import src.utils.I18n.detectBrowserLocale
-import src.utils.I18n.normalizeLocale
+import src.viewmodels.AuthViewModel.AuthViewModel
+import src.viewmodels.HomeViewModel.HomeViewModel
+import src.viewmodels.CompetitionViewModel.CompetitionViewModel
+import src.viewmodels.ScoretakerViewModel.ScoretakerViewModel
 
 class AppViewModel : ViewModel() {
-    // Theme & Global Translations
-    val theme = MutableStateFlow("light") // "light" | "dark"
-    val locale = MutableStateFlow("en")
-    val langMenuOpen = MutableStateFlow(false)
+    // Dedicated per-feature ViewModels (Jalvin MVVM)
+    val auth: AuthViewModel = AuthViewModel()
+    val home: HomeViewModel = HomeViewModel(this.auth)
+    val comp: CompetitionViewModel = CompetitionViewModel(this.auth, this.home)
+    val competition: CompetitionViewModel = this.comp
+    val scoretaker: ScoretakerViewModel = ScoretakerViewModel(this.auth, this.comp)
 
-    // Environment, Sources & Auth
-    val apiEnv = MutableStateFlow("production")
-    val oauthClientId = MutableStateFlow("")
-    val oauthRedirectUri = MutableStateFlow("")
-    val accessToken = MutableStateFlow("")
-    val currentUser: Any = MutableStateFlow(null)
-    val authModalOpen = MutableStateFlow(false)
-    val legalModalOpen = MutableStateFlow(false)
-    val authStatusMessage = MutableStateFlow("")
-    val cubingChinaWsUrl = MutableStateFlow("wss://cubing.com/ws")
-    val cubingChinaManualId = MutableStateFlow("")
-    val cubingChinaManualEvent = MutableStateFlow("333")
-    val cubingChinaManualRound = MutableStateFlow("1")
+    // Delegated StateFlow references (backwards-compatible facade for tests & root bindings)
+    val theme: Any = this.auth.theme
+    val locale: Any = this.auth.locale
+    val langMenuOpen: Any = this.auth.langMenuOpen
+    val apiEnv: Any = this.auth.apiEnv
+    val oauthClientId: Any = this.auth.oauthClientId
+    val oauthRedirectUri: Any = this.auth.oauthRedirectUri
+    val accessToken: Any = this.auth.accessToken
+    val currentUser: Any = this.auth.currentUser
+    val authModalOpen: Any = this.auth.authModalOpen
+    val legalModalOpen: Any = this.auth.legalModalOpen
+    val authStatusMessage: Any = this.auth.authStatusMessage
+    val cubingChinaWsUrl: Any = this.auth.cubingChinaWsUrl
+    val managedCompetitionIds: Any = this.auth.managedCompetitionIds
+    val staffedCompetitions: Any = this.auth.staffedCompetitions
+    val isLoadingStaffedComps: Any = this.auth.isLoadingStaffedComps
 
-    // Navigation & View State
-    val currentView = MutableStateFlow("home") // "home" | "competition"
-    val competitionTab = MutableStateFlow("results") // "results" | "podiums" | "scoretake"
-    val dualViewMode = MutableStateFlow("combined") // "combined" | "single"
-    val h2hViewMode = MutableStateFlow("bracket") // "bracket" | "standings"
-    val showForecast = MutableStateFlow(false)
-    val autoRefresh = MutableStateFlow(true)
-    val lastUpdatedAt = MutableStateFlow("")
+    val isLoadingHome: Any = this.home.isLoadingHome
+    val homeError: Any = this.home.homeError
+    val compFilterTab: Any = this.home.compFilterTab
+    val platformFilter: Any = this.home.platformFilter
+    val compSearchQuery: Any = this.home.compSearchQuery
+    val inProgressComps: Any = this.home.inProgressComps
+    val pastComps: Any = this.home.pastComps
+    val upcomingComps: Any = this.home.upcomingComps
+    val isLoadingHighlights: Any = this.home.isLoadingHighlights
+    val newResultHighlights: Any = this.home.newResultHighlights
+    val activityBadges: Any = this.home.activityBadges
+    val highlightFilter: Any = this.home.highlightFilter
+    val highlightPlatformFilter: Any = this.home.highlightPlatformFilter
+    val ilrCount: Any = this.home.ilrCount
+    val wcaLiveCount: Any = this.home.wcaLiveCount
+    val cubingChinaCount: Any = this.home.cubingChinaCount
 
-    // Home Page: Unified Multi-Platform Competitions & New Results Summary
-    val isLoadingHome = MutableStateFlow(false)
-    val homeError = MutableStateFlow("")
-    val compFilterTab = MutableStateFlow("all") // "all" | "in_progress" | "past" | "upcoming"
-    val platformFilter = MutableStateFlow("all") // "all" | "ilr" | "wca_live" | "cubingchina"
-    val compSearchQuery = MutableStateFlow("")
-    val inProgressComps = MutableStateFlow(listOf<CompetitionSummary>())
-    val pastComps = MutableStateFlow(listOf<CompetitionSummary>())
-    val upcomingComps = MutableStateFlow(listOf<CompetitionSummary>())
+    val currentView: Any = this.comp.currentView
+    val competitionTab: Any = this.comp.competitionTab
+    val dualViewMode: Any = this.comp.dualViewMode
+    val h2hViewMode: Any = this.comp.h2hViewMode
+    val showForecast: Any = this.comp.showForecast
+    val autoRefresh: Any = this.comp.autoRefresh
+    val lastUpdatedAt: Any = this.comp.lastUpdatedAt
+    val selectedCompetition: Any = this.comp.selectedCompetition
+    val isLoadingComp: Any = this.comp.isLoadingComp
+    val compError: Any = this.comp.compError
+    val compRounds: Any = this.comp.compRounds
+    val selectedRoundId: Any = this.comp.selectedRoundId
+    val isLoadingRound: Any = this.comp.isLoadingRound
+    val currentRoundPayload: Any = this.comp.currentRoundPayload
+    val linkedPayloads: Any = this.comp.linkedPayloads
+    val h2hRounds: Any = this.comp.h2hRounds
+    val compPodiums: Any = this.comp.compPodiums
+    val competitorSearch: Any = this.comp.competitorSearch
+    val userCompetitionRoles: Any = this.comp.userCompetitionRoles
+    val canEditSelectedComp: Any = this.comp.canEditSelectedComp
+    val selectedPerson: Any = this.comp.selectedPerson
+    val selectedPersonRegId: Any = this.comp.selectedPersonRegId
+    val isLoadingPerson: Any = this.comp.isLoadingPerson
+    val myCompetitionRegId: Any = this.comp.myCompetitionRegId
+    val cubingChinaManualId: Any = this.comp.cubingChinaManualId
+    val cubingChinaManualEvent: Any = this.comp.cubingChinaManualEvent
+    val cubingChinaManualRound: Any = this.comp.cubingChinaManualRound
 
-    val isLoadingHighlights = MutableStateFlow(false)
-    val newResultHighlights = MutableStateFlow(listOf<NewResultHighlight>())
-    val activityBadges = MutableStateFlow(listOf<CompetitionActivityBadge>())
-    val highlightFilter = MutableStateFlow("records") // "records" | "recent" | "podiums"
-    val highlightPlatformFilter = MutableStateFlow("all") // "all" | "ilr" | "wca_live" | "cubingchina"
+    val scoretakeRegId: Any = this.scoretaker.scoretakeRegId
+    val scoretakeCompFilter: Any = this.scoretaker.scoretakeCompFilter
+    val competitorDropdownOpen: Any = this.scoretaker.competitorDropdownOpen
+    val highlightedCompIndex: Any = this.scoretaker.highlightedCompIndex
+    val attemptInputs: Any = this.scoretaker.attemptInputs
+    val mbldSolvedInputs: Any = this.scoretaker.mbldSolvedInputs
+    val mbldAttemptedInputs: Any = this.scoretaker.mbldAttemptedInputs
+    val mbldTimeInputs: Any = this.scoretaker.mbldTimeInputs
+    val isSubmittingResult: Any = this.scoretaker.isSubmittingResult
+    val scoretakeFeedback: Any = this.scoretaker.scoretakeFeedback
+    val scoretakeFeedbackIsError: Any = this.scoretaker.scoretakeFeedbackIsError
+    val batchModeEnabled: Any = this.scoretaker.batchModeEnabled
+    val batchQueue: Any = this.scoretaker.batchQueue
+    val pendingConfirmPrompt: Any = this.scoretaker.pendingConfirmPrompt
+    val doubleCheckActive: Any = this.scoretaker.doubleCheckActive
+    val doubleCheckIndex: Any = this.scoretaker.doubleCheckIndex
+    val doubleCheckReverseOrder: Any = this.scoretaker.doubleCheckReverseOrder
+    val submissionHistory: Any = this.scoretaker.submissionHistory
+    val selectedQuitRegIds: Any = this.scoretaker.selectedQuitRegIds
+    val addableCompetitors: Any = this.scoretaker.addableCompetitors
+    val addableSearch: Any = this.scoretaker.addableSearch
+    val nextIfQuitPreview: Any = this.scoretaker.nextIfQuitPreview
+    val compScoretakers: Any = this.scoretaker.compScoretakers
+    val scoretakerSearchQuery: Any = this.scoretaker.scoretakerSearchQuery
+    val scoretakerSearchResults: Any = this.scoretaker.scoretakerSearchResults
+    val isSearchingUsers: Any = this.scoretaker.isSearchingUsers
+    val adminActionStatus: Any = this.scoretaker.adminActionStatus
 
-    val ilrCount = MutableStateFlow(0)
-    val wcaLiveCount = MutableStateFlow(0)
-    val cubingChinaCount = MutableStateFlow(0)
-
-    // Active Competition & Round
-    val selectedCompetition: Any = MutableStateFlow(null)
-    val isLoadingComp = MutableStateFlow(false)
-    val compError = MutableStateFlow("")
-    val compRounds = MutableStateFlow(listOf<RoundInfo>())
-    val selectedRoundId = MutableStateFlow("")
-    val isLoadingRound = MutableStateFlow(false)
-    val currentRoundPayload: Any = MutableStateFlow(null)
-    val linkedPayloads = MutableStateFlow(listOf<RoundPayload>())
-    val h2hRounds = MutableStateFlow(listOf<H2hRoundData>())
-    val compPodiums = MutableStateFlow(listOf<PodiumRoundSummary>())
-    val competitorSearch = MutableStateFlow("")
-
-    // Staff Edit Permissions (Delegate / Organizer / Scoretaker only)
-    val managedCompetitionIds = MutableStateFlow(listOf<String>())
-    val userCompetitionRoles = MutableStateFlow(listOf<String>())
-    val canEditSelectedComp = MutableStateFlow(false)
-
-    private var ccPayloadsCache: Any = JSON.parse("{}")
-
-    // Competitor Modal
-    val selectedPerson: Any = MutableStateFlow(null)
-    val isLoadingPerson = MutableStateFlow(false)
-
-    // Scoretaking & Batch Queue
-    val scoretakeRegId = MutableStateFlow(0)
-    val scoretakeCompFilter = MutableStateFlow("")
-    val attemptInputs = MutableStateFlow(listOf("", "", "", "", ""))
-    val mbldSolvedInputs = MutableStateFlow(listOf("", "", ""))
-    val mbldAttemptedInputs = MutableStateFlow(listOf("", "", ""))
-    val mbldTimeInputs = MutableStateFlow(listOf("", "", ""))
-    val isSubmittingResult = MutableStateFlow(false)
-    val scoretakeFeedback = MutableStateFlow("")
-    val scoretakeFeedbackIsError = MutableStateFlow(false)
-    val batchQueue = MutableStateFlow(listOf<QueuedSubmission>())
-    val addableCompetitors = MutableStateFlow(listOf<LiveCompetitor>())
-    val addableSearch = MutableStateFlow("")
-    val adminActionStatus = MutableStateFlow("")
-
+    var globalRecordsSnapshot: Any = null
     private var refreshTimerId: Any = null
     private var initialized: Boolean = false
+    val subViewModelsWired: Boolean = this.wireSubViewModels()
+
+    fun wireSubViewModels(): Boolean {
+        this.home.isHomeActive = { this.comp.currentView.value == "home" }
+        this.auth.onAuthStateChanged = {
+            this.comp.refreshMyCompetitionRegId()
+            this.comp.refreshEditPermissionsForSelectedComp()
+        }
+        this.comp.onCompetitionReset = { this.scoretaker.resetForCompetitionChange() }
+        this.comp.onRoundReset = { this.scoretaker.resetForRoundChange() }
+        this.comp.onRoundDataLoaded = { this.scoretaker.syncDemoAddableAfterRoundLoad() }
+        this.comp.onScoretakeTabActivated = { this.scoretaker.ensureGlobalRecordsLoaded() }
+        this.comp.onCompetitionLoaded = { this.scoretaker.loadScoretakersForCurrentComp() }
+        return true
+    }
 
     fun initApp() {
         if (this.initialized) {
             return
         }
         this.initialized = true
-        this.loadSavedSettings()
-        this.handleOAuthCallbackFromHash()
+        this.auth.loadSavedSettings()
+        this.auth.handleOAuthCallbackFromHash()
         this.setupHashListener()
         this.startAutoRefreshLoop()
 
-        if (this.accessToken.value.length > 0) {
-            this.refreshCurrentUser()
+        if (this.auth.accessToken.value.length > 0) {
+            this.auth.refreshCurrentUser()
         }
-        this.loadHomeData()
-        this.applyCurrentHashRoute()
-    }
-
-    fun loadSavedSettings() {
-        try {
-            val gCfg: Any = globalThis
-            val buildCfg: Any = gCfg["__COMPRESULTS_CONFIG__"]
-            val cfgClient: String = jsonStr(buildCfg, "oauthClientId", "").trim()
-            if (cfgClient.length > 0) {
-                this.oauthClientId.value = cfgClient
-            }
-            val cfgRedirect: String = jsonStr(buildCfg, "oauthRedirectUri", "").trim()
-            if (cfgRedirect.length > 0) {
-                this.oauthRedirectUri.value = cfgRedirect
-            }
-        } catch (e: Error) {}
-        try {
-            val ls: Any = localStorage
-            val savedToken: Any = ls.getItem("wca_live_token")
-            if (savedToken != null) {
-                this.accessToken.value = "${savedToken}"
-            }
-            val savedWs: Any = ls.getItem("wca_live_cc_ws")
-            if (savedWs != null && "${savedWs}".length > 0) {
-                this.cubingChinaWsUrl.value = "${savedWs}"
-            }
-            val savedTheme: Any = ls.getItem("wca_live_theme")
-            if (savedTheme == "dark" || savedTheme == "light") {
-                this.theme.value = "${savedTheme}"
-            } else {
-                val g: Any = globalThis
-                val w: Any = g["window"]
-                if (w != null && w.matchMedia != null && w.matchMedia("(prefers-color-scheme: dark)").matches) {
-                    this.theme.value = "dark"
-                }
-            }
-            val savedLocale: Any = ls.getItem("wca_live_locale")
-            if (savedLocale != null && "${savedLocale}".length > 0) {
-                this.locale.value = normalizeLocale("${savedLocale}")
-            } else {
-                this.locale.value = detectBrowserLocale()
-            }
-        } catch (e: Error) {}
-        this.applyThemeToDom(this.theme.value)
-        this.applyLocaleToDom(this.locale.value)
-    }
-
-    fun saveSettings() {
-        try {
-            val ls: Any = localStorage
-            ls.setItem("wca_live_env", this.apiEnv.value)
-            ls.setItem("wca_live_client_id", this.oauthClientId.value)
-            ls.setItem("wca_live_cc_ws", this.cubingChinaWsUrl.value)
-            ls.setItem("wca_live_theme", this.theme.value)
-            ls.setItem("wca_live_locale", this.locale.value)
-            if (this.accessToken.value.length > 0) {
-                ls.setItem("wca_live_token", this.accessToken.value)
-            } else {
-                ls.removeItem("wca_live_token")
-            }
-        } catch (e: Error) {}
-    }
-
-    fun applyThemeToDom(mode: String) {
-        try {
-            val g: Any = globalThis
-            val doc: Any = g["document"]
-            if (doc != null && doc.documentElement != null) {
-                doc.documentElement.setAttribute("data-theme", mode)
-            }
-        } catch (e: Error) {}
-    }
-
-    fun applyLocaleToDom(code: String) {
-        try {
-            val g: Any = globalThis
-            val doc: Any = g["document"]
-            if (doc != null && doc.documentElement != null) {
-                doc.documentElement.lang = code
-            }
-        } catch (e: Error) {}
-    }
-
-    fun setTheme(mode: String) {
-        val next: String = if (mode == "dark") "dark" else "light"
-        this.theme.value = next
-        this.applyThemeToDom(next)
-        this.saveSettings()
-    }
-
-    fun toggleTheme() {
-        val next: String = if (this.theme.value == "dark") "light" else "dark"
-        this.setTheme(next)
-    }
-
-    fun setLocale(code: String) {
-        val norm: String = normalizeLocale(code)
-        this.locale.value = norm
-        this.applyLocaleToDom(norm)
-        this.saveSettings()
-    }
-
-    fun handleOAuthCallbackFromHash() {
-        try {
-            val loc: Any = window.location
-            val hash: String = "${loc.hash}"
-            if (hash.includes("access_token=")) {
-                val queryPart: String = if (hash.startsWith("#")) hash.substring(1) else hash
-                val pairs: Any = queryPart.split("&")
-                var i: Int = 0
-                while (i < pairs.length) {
-                    val kv: Any = "${pairs[i]}".split("=")
-                    if (kv.length >= 2 && "${kv[0]}" == "access_token") {
-                        val tok: String = decodeURIComponent("${kv[1]}")
-                        this.accessToken.value = tok
-                        this.saveSettings()
-                        this.authStatusMessage.value = "Signed in with WCA OAuth!"
-                    }
-                    i = i + 1
-                }
-                window.history.replaceState(null, "", "${loc.pathname}${loc.search}#/")
-            }
-        } catch (e: Error) {}
+        this.home.loadHomeData()
+        this.comp.applyCurrentHashRoute()
     }
 
     fun setupHashListener() {
         try {
             val w: Any = window
             w.addEventListener("hashchange", {
-                this.applyCurrentHashRoute()
+                this.comp.applyCurrentHashRoute()
             })
         } catch (e: Error) {}
     }
@@ -308,1462 +157,107 @@ class AppViewModel : ViewModel() {
         try {
             val w: Any = window
             this.refreshTimerId = w.setInterval({
-                if (this.autoRefresh.value && this.currentView.value == "competition") {
-                    val comp: Any = this.selectedCompetition.value
-                    val rId: String = this.selectedRoundId.value
-                    if (comp != null && !comp.isDemo && rId.length > 0 && this.competitionTab.value == "results") {
-                        this.loadRoundData(comp, rId, true)
+                if (this.comp.autoRefresh.value && this.comp.currentView.value == "competition") {
+                    val c: Any = this.comp.selectedCompetition.value
+                    val rId: String = this.comp.selectedRoundId.value
+                    if (c != null && !c.isDemo && rId.length > 0 && this.comp.competitionTab.value == "results") {
+                        this.comp.loadRoundData(c, rId, true)
                     }
                 }
             }, 15000)
         } catch (e: Error) {}
     }
 
-    fun setHash(path: String) {
-        try {
-            val loc: Any = window.location
-            val target: String = "#${path}"
-            if ("${loc.hash}" != target) {
-                loc.hash = target
-            }
-        } catch (e: Error) {}
-    }
-
-    fun applyCurrentHashRoute() {
-        try {
-            val loc: Any = window.location
-            val hash: String = "${loc.hash}"
-            if (hash.length == 0 || hash == "#" || hash == "#/") {
-                this.currentView.value = "home"
-                return
-            }
-            if (hash.startsWith("#/comp/")) {
-                val rest: String = hash.substring(7)
-                val parts: Any = rest.split("/")
-                val compId: String = decodeURIComponent("${parts[0]}")
-                var targetRound: String = ""
-                var targetTab: String = "results"
-                if (parts.length >= 3 && "${parts[1]}" == "round") {
-                    targetRound = decodeURIComponent("${parts[2]}")
-                } else if (parts.length >= 2) {
-                    val sub: String = "${parts[1]}"
-                    if (sub == "podiums" || sub == "scoretake") {
-                        targetTab = sub
-                    }
-                }
-                val cur: Any = this.selectedCompetition.value
-                if (cur == null || cur.id != compId) {
-                    this.openCompetitionById(compId, targetRound, targetTab)
-                } else {
-                    this.currentView.value = "competition"
-                    this.setCompetitionTab(targetTab)
-                    if (targetRound.length > 0 && targetRound != this.selectedRoundId.value) {
-                        this.selectRound(targetRound)
-                    }
-                }
-            }
-        } catch (e: Error) {}
-    }
-
-    fun setCompetitionTab(tab: String) {
-        if (tab == "scoretake" && !this.canEditSelectedComp.value) {
-            this.competitionTab.value = "results"
-            return
-        }
-        this.competitionTab.value = tab
-    }
-
-    fun navigateHome() {
-        this.currentView.value = "home"
-        this.selectedPerson.value = null
-        this.setHash("/")
-    }
-
-    // =========================================================================
-    // Auth & Source Settings
-    // =========================================================================
-
+    // Delegated Auth / Settings / Theme / Locale helpers
+    fun setTheme(mode: String) { this.auth.setTheme(mode) }
+    fun toggleTheme() { this.auth.toggleTheme() }
+    fun setLocale(code: String) { this.auth.setLocale(code) }
     fun switchApiEnv(newEnv: String) {
-        this.apiEnv.value = newEnv
-        this.saveSettings()
-        this.loadHomeData()
-        if (this.accessToken.value.length > 0) {
-            this.refreshCurrentUser()
+        this.auth.apiEnv.value = newEnv
+        this.auth.saveSettings()
+        this.home.loadHomeData()
+        if (this.auth.accessToken.value.length > 0) {
+            this.auth.refreshCurrentUser()
         }
     }
+    fun getWcaOAuthUrl(): String { return this.auth.getWcaOAuthUrl() }
+    fun startWcaOAuthLogin() { this.auth.startWcaOAuthLogin() }
+    fun refreshCurrentUser(): Any { return this.auth.refreshCurrentUser() }
+    fun signOut() { this.auth.signOut() }
 
-    fun updateOauthClientId(cid: String) {
-        this.oauthClientId.value = cid
-        this.saveSettings()
-    }
+    // Delegated Home helpers
+    fun loadHomeData(): Any { return this.home.loadHomeData() }
+    fun dedupeAndSortHighlights(list: List<NewResultHighlight>): List<NewResultHighlight> { return this.home.dedupeAndSortHighlights(list) }
 
-    fun updateCubingChinaWsUrl(url: String) {
-        this.cubingChinaWsUrl.value = url
-        this.saveSettings()
-    }
+    // Delegated Competition & Routing helpers
+    fun buildCompetitionHash(compId: String, tab: String, roundId: String, personRegId: Int): String { return this.comp.buildCompetitionHash(compId, tab, roundId, personRegId) }
+    fun parseHashRoute(hash: String): Any { return this.comp.parseHashRoute(hash) }
+    fun navigateHome() { this.comp.navigateHome() }
+    fun setCompetitionTab(tab: String, updateHash: Boolean = true) { this.comp.setCompetitionTab(tab, updateHash) }
+    fun openCompetition(c: CompetitionSummary, initialRoundId: String = "", initialTab: String = "results") { this.comp.openCompetition(c, initialRoundId, initialTab) }
+    fun openCompetitionById(compId: String, initialRoundId: String = "", initialTab: String = "results") { this.comp.openCompetitionById(compId, initialRoundId, initialTab) }
+    fun loadCompetitionDetails(c: CompetitionSummary, preferredRoundId: String) { this.comp.loadCompetitionDetails(c, preferredRoundId) }
+    fun selectRound(roundId: String) { this.comp.selectRound(roundId) }
+    fun loadRoundData(c: CompetitionSummary, roundId: String, silent: Boolean) { this.comp.loadRoundData(c, roundId, silent) }
+    fun refreshEditPermissionsForSelectedComp(): Any { return this.comp.refreshEditPermissionsForSelectedComp() }
+    fun openPersonPage(registrationId: Int, updateHash: Boolean = true) { this.comp.openPersonPage(registrationId, updateHash) }
+    fun openPersonModal(registrationId: Int) { this.comp.openPersonPage(registrationId, true) }
+    fun closePersonModal() { this.comp.closePersonModal() }
+    fun openMyResultsInCurrentComp() { this.comp.openMyResultsInCurrentComp() }
+    fun connectCubingChinaLiveWs() { this.comp.connectCubingChinaLiveWs() }
 
-    fun loginWithManualToken(token: String) {
-        val clean: String = token.trim()
-        if (clean.length == 0) {
-            this.authStatusMessage.value = "Please enter a valid WCA Bearer access token."
-            return
-        }
-        this.accessToken.value = clean
-        this.saveSettings()
-        this.refreshCurrentUser()
-    }
-
-    fun isManagedCompetition(compId: String): Boolean {
-        for (mid in this.managedCompetitionIds.value) {
-            if (mid == compId) {
-                return true
-            }
-        }
-        return false
-    }
-
-    fun refreshEditPermissionsForSelectedComp(): Any {
-        val comp: Any = this.selectedCompetition.value
-        val g: Any = globalThis
-        val PromiseCtor: Any = g["Promise"]
-        if (comp == null) {
-            this.userCompetitionRoles.value = listOf()
-            this.canEditSelectedComp.value = false
-            return PromiseCtor.resolve(false)
-        }
-        if (comp.isDemo) {
-            this.userCompetitionRoles.value = listOf("delegate")
-            this.canEditSelectedComp.value = true
-            return PromiseCtor.resolve(true)
-        }
-        val user: Any = this.currentUser.value
-        if (this.accessToken.value.length == 0 || user == null || user.id <= 0 || comp.source != "ilr") {
-            this.userCompetitionRoles.value = listOf()
-            this.canEditSelectedComp.value = false
-            if (this.competitionTab.value == "scoretake") {
-                this.competitionTab.value = "results"
-            }
-            return PromiseCtor.resolve(false)
-        }
-
-        val managedNow: Boolean = this.isManagedCompetition(comp.id)
-        this.canEditSelectedComp.value = managedNow
-        val targetCompId: String = comp.id
-        val userId: Int = user.id
-
-        val pScoretakers: Any = fetchCompetitionScoretakerIds(this.apiEnv.value, this.accessToken.value, targetCompId)
-            .catch { err -> listOf<Int>() }
-        val pRoles: Any = fetchUserRolesForCompetition(this.apiEnv.value, targetCompId, userId)
-            .catch { err -> listOf<String>() }
-
-        return PromiseCtor.all(listOf(pScoretakers, pRoles))
-            .then { pair ->
-                val activeComp: Any = this.selectedCompetition.value
-                if (activeComp != null && activeComp.id == targetCompId) {
-                    val scoretakerIds: List<Int> = pair[0]
-                    val roles: List<String> = pair[1]
-                    var isIlrScoretaker: Boolean = false
-                    for (sid in scoretakerIds) {
-                        if (sid == userId) {
-                            isIlrScoretaker = true
-                        }
-                    }
-                    val combinedRoles: List<String> = if (isIlrScoretaker) roles.concat(listOf("scoretaker")) else roles
-                    this.userCompetitionRoles.value = combinedRoles
-                    val allowed: Boolean = this.isManagedCompetition(targetCompId) || isIlrScoretaker || hasAnyEditableStaffRole(roles)
-                    this.canEditSelectedComp.value = allowed
-                    if (!allowed && this.competitionTab.value == "scoretake") {
-                        this.competitionTab.value = "results"
-                    }
-                    return allowed
-                }
-                return false
-            }
-            .catch { err ->
-                val activeComp: Any = this.selectedCompetition.value
-                if (activeComp != null && activeComp.id == targetCompId) {
-                    val allowed: Boolean = this.isManagedCompetition(targetCompId)
-                    this.canEditSelectedComp.value = allowed
-                    if (!allowed && this.competitionTab.value == "scoretake") {
-                        this.competitionTab.value = "results"
-                    }
-                    return allowed
-                }
-                return false
-            }
-    }
-
-    fun refreshCurrentUser(): Any {
-        val g: Any = globalThis
-        val PromiseCtor: Any = g["Promise"]
-        if (this.accessToken.value.length == 0) {
-            this.currentUser.value = null
-            this.managedCompetitionIds.value = listOf()
-            this.userCompetitionRoles.value = listOf()
-            this.canEditSelectedComp.value = false
-            if (this.competitionTab.value == "scoretake") {
-                this.competitionTab.value = "results"
-            }
-            return PromiseCtor.resolve(null)
-        }
-        return fetchMe(this.apiEnv.value, this.accessToken.value)
-            .then { user ->
-                this.currentUser.value = user
-                this.authStatusMessage.value = "Connected as ${user.name}"
-                return fetchManagedCompetitionIds(this.apiEnv.value, this.accessToken.value)
-                    .catch { err -> listOf<String>() }
-                    .then { ids ->
-                        this.managedCompetitionIds.value = ids
-                        this.refreshEditPermissionsForSelectedComp()
-                        return user
-                    }
-            }
-            .catch { err ->
-                this.currentUser.value = null
-                this.managedCompetitionIds.value = listOf()
-                this.userCompetitionRoles.value = listOf()
-                this.canEditSelectedComp.value = false
-                if (this.competitionTab.value == "scoretake") {
-                    this.competitionTab.value = "results"
-                }
-                this.authStatusMessage.value = "Token saved, but could not verify profile (${err})"
-                return null
-            }
-    }
-
-    fun startWcaOAuthLogin() {
-        val cid: String = this.oauthClientId.value.trim()
-        if (cid.length == 0) {
-            this.authStatusMessage.value = "WCA OAuth is not configured for this deployment yet (missing VITE_WCA_OAUTH_CLIENT_ID)."
-            return
-        }
-        try {
-            val loc: Any = window.location
-            val configuredRedirect: String = this.oauthRedirectUri.value.trim()
-            val rawRedirect: String = if (configuredRedirect.length > 0) configuredRedirect else "${loc.origin}${loc.pathname}"
-            val redirectUri: String = rawRedirect.replace("://127.0.0.1", "://localhost")
-            val url: String = buildOAuthImplicitUrl(this.apiEnv.value, cid, redirectUri)
-            loc.href = url
-        } catch (e: Error) {
-            this.authStatusMessage.value = "Could not open OAuth redirect."
+    // Delegated Scoretaking helpers (syncing globalRecordsSnapshot when set on facade in tests)
+    private fun syncRecordsSnapshot() {
+        if (this.globalRecordsSnapshot != null && this.scoretaker.globalRecordsSnapshot == null) {
+            this.scoretaker.globalRecordsSnapshot = this.globalRecordsSnapshot
         }
     }
-
-    fun signOut() {
-        this.accessToken.value = ""
-        this.currentUser.value = null
-        this.managedCompetitionIds.value = listOf()
-        this.userCompetitionRoles.value = listOf()
-        this.canEditSelectedComp.value = false
-        if (this.competitionTab.value == "scoretake") {
-            this.competitionTab.value = "results"
-        }
-        this.authStatusMessage.value = "Signed out."
-        this.saveSettings()
+    fun handleCompSearchChange(query: String) { this.scoretaker.handleCompSearchChange(query) }
+    fun handleCompSearchKeyDown(key: String): Boolean { return this.scoretaker.handleCompSearchKeyDown(key) }
+    fun selectCompetitorForScoretaking(registrationId: Int, autoFocusAttempt1: Boolean = true) { this.scoretaker.selectCompetitorForScoretaking(registrationId, autoFocusAttempt1) }
+    fun updateAttemptInput(index: Int, value: String) { this.scoretaker.updateAttemptInput(index, value) }
+    fun updateMbldField(field: String, index: Int, value: String) { this.scoretaker.updateMbldField(field, index, value) }
+    fun handleAttemptKeyDown(index: Int, key: String): Boolean {
+        this.syncRecordsSnapshot()
+        return this.scoretaker.handleAttemptKeyDown(index, key)
     }
-
-    // =========================================================================
-    // Home Page: Parallel Load of ILR + WCA Live + CubingChina & Summary Feed
-    // =========================================================================
-
-    fun loadHomeData() {
-        this.isLoadingHome.value = true
-        this.homeError.value = ""
-        this.isLoadingHighlights.value = true
-
-        return fetchLiveCompetitions(this.apiEnv.value)
-            .catch { err ->
-                this.homeError.value = "WCA ILR API error (${err})."
-                return null
-            }
-            .then { ilrResp ->
-                var ilrInProg: List<CompetitionSummary> = listOf()
-                var ilrPast: List<CompetitionSummary> = listOf()
-                var ilrUp: List<CompetitionSummary> = listOf()
-
-                if (ilrResp != null && ilrResp.inProgress != null) {
-                    ilrInProg = ilrResp.inProgress
-                    ilrPast = ilrResp.past
-                    ilrUp = ilrResp.upcoming
-                    this.ilrCount.value = ilrInProg.length + ilrPast.length + ilrUp.length
-                }
-                this.wcaLiveCount.value = 0
-                this.cubingChinaCount.value = 0
-
-                val sortedInProg: List<CompetitionSummary> = ilrInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
-                val sortedPast: List<CompetitionSummary> = ilrPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
-                val sortedUp: List<CompetitionSummary> = ilrUp.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
-
-                this.inProgressComps.value = sortedInProg
-                this.pastComps.value = sortedPast
-                this.upcomingComps.value = sortedUp
-                this.isLoadingHome.value = false
-                this.lastUpdatedAt.value = Date().toISOString()
-
-                this.loadNewResultsSummary(sortedInProg, sortedPast, listOf<CompetitionSummary>(), listOf<NewResultHighlight>())
-            }
+    fun parsedCurrentAttemptValues(): List<Int> { return this.scoretaker.parsedCurrentAttemptValues() }
+    fun submitOrBatchCurrentResult(skipConfirm: Boolean = false) {
+        this.syncRecordsSnapshot()
+        this.scoretaker.submitOrBatchCurrentResult(skipConfirm)
     }
-
-    fun dedupeAndSortHighlights(list: List<NewResultHighlight>): List<NewResultHighlight> {
-        val seen: Any = JSON.parse("{}")
-        var unique: List<NewResultHighlight> = listOf()
-        for (h in list) {
-            val k: String = "${h.kind}:${h.source}:${h.competitionId}:${h.roundId}:${h.competitorName}:${h.best}:${h.average}"
-            if (!seen[k]) {
-                seen[k] = true
-                unique = unique.concat(listOf(h))
-            }
-        }
-        return unique.slice().sort { a, b -> this.compareHighlights(a, b) }
+    fun submitCurrentResult(skipConfirm: Boolean = false) {
+        this.syncRecordsSnapshot()
+        this.scoretaker.submitCurrentResult(skipConfirm)
     }
-
-    fun compareHighlights(a: NewResultHighlight, b: NewResultHighlight): Int {
-        val aRec: Int = if (a.kind == "record") 0 else 1
-        val bRec: Int = if (b.kind == "record") 0 else 1
-        if (aRec != bRec) {
-            return aRec - bRec
-        }
-        return b.enteredAt.localeCompare(a.enteredAt)
+    fun confirmPendingSubmission() { this.scoretaker.confirmPendingSubmission() }
+    fun cancelPendingSubmission() { this.scoretaker.cancelPendingSubmission() }
+    fun addCurrentToBatchQueue(skipConfirm: Boolean = false) {
+        this.syncRecordsSnapshot()
+        this.scoretaker.addCurrentToBatchQueue(skipConfirm)
     }
-
-    fun findCompInPayload(payload: RoundPayload, regId: Int): Any {
-        for (c in payload.competitors) {
-            if (c.id == regId) {
-                return c
-            }
-        }
-        return null
-    }
-
-    fun findCompInList(list: List<LiveCompetitor>, regId: Int): Any {
-        for (c in list) {
-            if (c.id == regId) {
-                return c
-            }
-        }
-        return null
-    }
-
-    fun loadNewResultsSummary(
-        ilrInProgress: List<CompetitionSummary>,
-        ilrPast: List<CompetitionSummary>,
-        ccComps: List<CompetitionSummary>,
-        seedHighlights: List<NewResultHighlight>
-    ) {
-        this.isLoadingHighlights.value = true
-        val g: Any = globalThis
-        val PromiseCtor: Any = g["Promise"]
-
-        var targets: List<CompetitionSummary> = listOf()
-        for (c in ilrInProgress) {
-            if (targets.length < 3) { targets = targets.concat(listOf(c)) }
-        }
-        for (c in ilrPast) {
-            if (targets.length < 6) { targets = targets.concat(listOf(c)) }
-        }
-
-        val stateObj: Any = JSON.parse("{}")
-        stateObj["highlights"] = seedHighlights
-        stateObj["badges"] = listOf<CompetitionActivityBadge>()
-
-        var taskPromises: List<Any> = listOf()
-
-        for (comp in targets) {
-            val cItem: CompetitionSummary = comp
-            val task: Any = PromiseCtor.all(
-                listOf(
-                    fetchCompetitionRounds(this.apiEnv.value, cItem.id).catch { err -> listOf<RoundInfo>() },
-                    fetchCompetitionPodiums(this.apiEnv.value, cItem.id).catch { err -> listOf<PodiumRoundSummary>() }
-                )
-            ).then { pair ->
-                val rounds: List<RoundInfo> = pair[0]
-                val podList: List<PodiumRoundSummary> = pair[1]
-
-                var openCnt: Int = 0
-                var lockedCnt: Int = 0
-                var totalEntries: Int = 0
-                var compCompleted: Int = 0
-                var hasDual: Boolean = false
-                var hasH2h: Boolean = false
-                var candidateRoundId: String = ""
-
-                for (rd in rounds) {
-                    if (rd.state == "open") { openCnt = openCnt + 1 }
-                    if (rd.state == "locked") { lockedCnt = lockedCnt + 1 }
-                    totalEntries = totalEntries + rd.totalCompetitors
-                    compCompleted = compCompleted + rd.completedCompetitors
-                    if (rd.linkedRounds.length > 1) { hasDual = true }
-                    if (rd.format == "h") { hasH2h = true }
-                    if (candidateRoundId.length == 0 && (rd.state == "open" || rd.state == "locked")) {
-                        if (rd.eventId == cItem.mainEventId || rd.eventId == "333" || rd.format == "h" || rd.linkedRounds.length > 1) {
-                            candidateRoundId = rd.id
-                        }
-                    }
-                }
-                if (candidateRoundId.length == 0 && rounds.length > 0) {
-                    for (rd in rounds) {
-                        if (candidateRoundId.length == 0 && (rd.state == "open" || rd.state == "locked")) {
-                            candidateRoundId = rd.id
-                        }
-                    }
-                }
-
-                var latestTs: String = ""
-                var localHighlights: List<NewResultHighlight> = listOf()
-                val mainEvId: String = if (cItem.mainEventId.length > 0) cItem.mainEventId else "333"
-
-                for (pod in podList) {
-                    val isMainEvent: Boolean = pod.eventId == mainEvId
-                    for (r in pod.results) {
-                        if (r.lastAttemptEnteredAt > latestTs) { latestTs = r.lastAttemptEnteredAt }
-                        val sRecTag: String = if (isOfficialRecordTag(r.singleRecordTag)) r.singleRecordTag else ""
-                        val aRecTag: String = if (isOfficialRecordTag(r.averageRecordTag)) r.averageRecordTag else ""
-                        val isRecord: Boolean = sRecTag.length > 0 || aRecTag.length > 0
-                        val isMainGold: Boolean = isMainEvent && r.globalPos == 1
-                        if (isRecord || isMainGold) {
-                            val person: Any = this.findCompInList(pod.competitors, r.registrationId)
-                            if (person != null && (r.best > 0 || r.average > 0)) {
-                                if (isRecord) {
-                                    localHighlights = localHighlights.concat(
-                                        listOf(
-                                            NewResultHighlight(
-                                                competitionId = cItem.id,
-                                                competitionName = cItem.shortName,
-                                                eventId = pod.eventId,
-                                                roundId = pod.roundId,
-                                                format = pod.format,
-                                                competitorName = person.name,
-                                                countryIso2 = person.countryIso2,
-                                                wcaId = person.wcaId,
-                                                registrationId = r.registrationId,
-                                                best = r.best,
-                                                average = r.average,
-                                                singleRecordTag = sRecTag,
-                                                averageRecordTag = aRecTag,
-                                                enteredAt = r.lastAttemptEnteredAt,
-                                                kind = "record",
-                                                source = "ilr",
-                                                externalRoundId = pod.roundId,
-                                                externalCompId = cItem.id
-                                            )
-                                        )
-                                    )
-                                }
-                                if (isMainGold) {
-                                    localHighlights = localHighlights.concat(
-                                        listOf(
-                                            NewResultHighlight(
-                                                competitionId = cItem.id,
-                                                competitionName = cItem.shortName,
-                                                eventId = pod.eventId,
-                                                roundId = pod.roundId,
-                                                format = pod.format,
-                                                competitorName = person.name,
-                                                countryIso2 = person.countryIso2,
-                                                wcaId = person.wcaId,
-                                                registrationId = r.registrationId,
-                                                best = r.best,
-                                                average = r.average,
-                                                singleRecordTag = sRecTag,
-                                                averageRecordTag = aRecTag,
-                                                enteredAt = r.lastAttemptEnteredAt,
-                                                kind = "podium",
-                                                source = "ilr",
-                                                externalRoundId = pod.roundId,
-                                                externalCompId = cItem.id
-                                            )
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val badge = CompetitionActivityBadge(
-                    competitionId = cItem.id,
-                    openRounds = openCnt,
-                    lockedRounds = lockedCnt,
-                    totalRounds = rounds.length,
-                    completedResults = compCompleted,
-                    totalEntries = totalEntries,
-                    hasDual = hasDual,
-                    hasH2h = hasH2h,
-                    latestUpdate = latestTs
-                )
-                val curBadges: List<CompetitionActivityBadge> = stateObj["badges"]
-                stateObj["badges"] = curBadges.concat(listOf(badge))
-
-                if (candidateRoundId.length > 0) {
-                    return fetchRoundResults(this.apiEnv.value, cItem.id, candidateRoundId)
-                        .then { payload ->
-                            val recentSorted: List<LiveResultItem> = payload.results
-                                .filter { r -> r.attempts.length > 0 && r.lastAttemptEnteredAt.length > 0 }
-                                .slice()
-                                .sort { a, b -> b.lastAttemptEnteredAt.localeCompare(a.lastAttemptEnteredAt) }
-                            var takeIdx: Int = 0
-                            while (takeIdx < recentSorted.length && takeIdx < 3) {
-                                val r: LiveResultItem = recentSorted[takeIdx]
-                                val person: Any = this.findCompInPayload(payload, r.registrationId)
-                                if (person != null) {
-                                    val sRecTag: String = if (isOfficialRecordTag(r.singleRecordTag)) r.singleRecordTag else ""
-                                    val aRecTag: String = if (isOfficialRecordTag(r.averageRecordTag)) r.averageRecordTag else ""
-                                    val isRec: Boolean = sRecTag.length > 0 || aRecTag.length > 0
-                                    localHighlights = localHighlights.concat(
-                                        listOf(
-                                            NewResultHighlight(
-                                                competitionId = cItem.id,
-                                                competitionName = cItem.shortName,
-                                                eventId = payload.eventId,
-                                                roundId = payload.id,
-                                                format = payload.format,
-                                                competitorName = person.name,
-                                                countryIso2 = person.countryIso2,
-                                                wcaId = person.wcaId,
-                                                registrationId = r.registrationId,
-                                                best = r.best,
-                                                average = r.average,
-                                                singleRecordTag = sRecTag,
-                                                averageRecordTag = aRecTag,
-                                                enteredAt = r.lastAttemptEnteredAt,
-                                                kind = if (isRec) "record" else "recent",
-                                                source = "ilr",
-                                                externalRoundId = payload.id,
-                                                externalCompId = cItem.id
-                                            )
-                                        )
-                                    )
-                                }
-                                takeIdx = takeIdx + 1
-                            }
-                            val curH: List<NewResultHighlight> = stateObj["highlights"]
-                            stateObj["highlights"] = curH.concat(localHighlights)
-                        }
-                        .catch { err ->
-                            val curH: List<NewResultHighlight> = stateObj["highlights"]
-                            stateObj["highlights"] = curH.concat(localHighlights)
-                        }
-                } else {
-                    val curH: List<NewResultHighlight> = stateObj["highlights"]
-                    stateObj["highlights"] = curH.concat(localHighlights)
-                }
-            }
-            taskPromises = taskPromises.concat(listOf(task))
-        }
-
-        // Pull recent records from up to 3 past/active CubingChina competitions
-        var ccChecked: Int = 0
-        for (cc in ccComps) {
-            if (cc.status != "upcoming" && ccChecked < 3) {
-                ccChecked = ccChecked + 1
-                val ccItem: CompetitionSummary = cc
-                val ccTask: Any = fetchCubingChinaResultsViaWcaV1(ccItem.externalId, ccItem.shortName)
-                    .then { ccData ->
-                        if (ccData.highlights.length > 0) {
-                            val curH: List<NewResultHighlight> = stateObj["highlights"]
-                            stateObj["highlights"] = curH.concat(ccData.highlights)
-                        }
-                        if (ccData.rounds.length > 0) {
-                            var hasDualCc: Boolean = false
-                            var hasH2hCc: Boolean = false
-                            for (rd in ccData.rounds) {
-                                if (rd.linkedRounds.length > 1) { hasDualCc = true }
-                                if (rd.format == "h") { hasH2hCc = true }
-                            }
-                            val curB: List<CompetitionActivityBadge> = stateObj["badges"]
-                            stateObj["badges"] = curB.concat(
-                                listOf(
-                                    CompetitionActivityBadge(
-                                        competitionId = ccItem.id,
-                                        openRounds = 0,
-                                        lockedRounds = ccData.rounds.length,
-                                        totalRounds = ccData.rounds.length,
-                                        completedResults = ccData.rounds.length,
-                                        totalEntries = ccData.rounds.length,
-                                        hasDual = hasDualCc,
-                                        hasH2h = hasH2hCc,
-                                        latestUpdate = "${ccItem.endDate}T18:00:00.000Z"
-                                    )
-                                )
-                            )
-                        }
-                    }
-                    .catch { err -> null }
-                taskPromises = taskPromises.concat(listOf(ccTask))
-            }
-        }
-
-        PromiseCtor.all(taskPromises).then { done ->
-            val allH: List<NewResultHighlight> = stateObj["highlights"]
-            val allB: List<CompetitionActivityBadge> = stateObj["badges"]
-            this.newResultHighlights.value = this.dedupeAndSortHighlights(allH)
-            this.activityBadges.value = allB
-
-            // WCA ILR live_results currently only compute PR tags (not NR/CR/WR).
-            // Scan recent posted competitions (/api/v1/competitions/:id/results) in polite batches of 4
-            // across up to 28 competitions (~30-day lookback), stopping early once 18 official records are found.
-            val maxRecComps: Int = if (ilrPast.length < 28) ilrPast.length else 28
-            this.scanOfficialRecordsBatches(ilrPast, 0, maxRecComps, stateObj)
-            return null
-        }
-    }
-
-    fun countRecordHighlights(list: List<NewResultHighlight>): Int {
-        var cnt: Int = 0
-        for (h in list) {
-            if (h.kind == "record") {
-                cnt = cnt + 1
-            }
-        }
-        return cnt
-    }
-
-    fun scanOfficialRecordsBatches(
-        pastComps: List<CompetitionSummary>,
-        startIdx: Int,
-        maxComps: Int,
-        stateObj: Any
-    ): Any {
-        val g: Any = globalThis
-        val PromiseCtor: Any = g["Promise"]
-        val curList: List<NewResultHighlight> = stateObj["highlights"]
-        if (startIdx >= maxComps || this.countRecordHighlights(curList) >= 18) {
-            this.isLoadingHighlights.value = false
-            return PromiseCtor.resolve(null)
-        }
-        val batchEnd: Int = if (startIdx + 4 < maxComps) startIdx + 4 else maxComps
-        var batchPromises: List<Any> = listOf()
-        var idx: Int = startIdx
-        while (idx < batchEnd) {
-            val cItem: CompetitionSummary = pastComps[idx]
-            val p: Any = fetchCompetitionOfficialRecords(
-                this.apiEnv.value,
-                cItem.id,
-                cItem.shortName,
-                cItem.endDate
-            ).catch { err -> listOf<NewResultHighlight>() }
-            batchPromises = batchPromises.concat(listOf(p))
-            idx = idx + 1
-        }
-        return PromiseCtor.all(batchPromises).then { batchResults ->
-            var bIdx: Int = 0
-            while (bIdx < batchResults.length) {
-                val recs: List<NewResultHighlight> = batchResults[bIdx]
-                if (recs.length > 0) {
-                    val prevH: List<NewResultHighlight> = stateObj["highlights"]
-                    stateObj["highlights"] = prevH.concat(recs)
-                }
-                bIdx = bIdx + 1
-            }
-            val updatedH: List<NewResultHighlight> = stateObj["highlights"]
-            this.newResultHighlights.value = this.dedupeAndSortHighlights(updatedH)
-            return this.scanOfficialRecordsBatches(pastComps, batchEnd, maxComps, stateObj)
-        }
-    }
-
-    // =========================================================================
-    // Competition & Round Loading (Unified across ILR, WCA Live, CubingChina, Demo)
-    // =========================================================================
-
-    fun openCompetition(comp: CompetitionSummary, initialRoundId: String = "", initialTab: String = "results") {
-        this.selectedCompetition.value = comp
-        this.currentView.value = "competition"
-        this.userCompetitionRoles.value = listOf()
-        this.canEditSelectedComp.value = false
-        this.competitionTab.value = if (initialTab == "scoretake") "results" else initialTab
-        this.selectedPerson.value = null
-        this.competitorSearch.value = ""
-        this.batchQueue.value = listOf()
-        this.scoretakeFeedback.value = ""
-        this.adminActionStatus.value = ""
-        this.ccPayloadsCache = JSON.parse("{}")
-        if (initialRoundId.length > 0) {
-            this.setHash("/comp/${encodeURIComponent(comp.id)}/round/${encodeURIComponent(initialRoundId)}")
-        } else {
-            this.setHash("/comp/${encodeURIComponent(comp.id)}")
-        }
-        this.refreshEditPermissionsForSelectedComp()
-        this.loadCompetitionDetails(comp, initialRoundId)
-    }
-
-    fun openCompetitionById(compId: String, initialRoundId: String = "", initialTab: String = "results") {
-        if (compId == DEMO_COMP_ID) {
-            this.openCompetition(demoCompetitionSummary(), initialRoundId, initialTab)
-            return
-        }
-        var found: Any = null
-        for (c in this.inProgressComps.value) { if (c.id == compId) { found = c } }
-        if (found == null) {
-            for (c in this.pastComps.value) { if (c.id == compId) { found = c } }
-        }
-        if (found == null) {
-            for (c in this.upcomingComps.value) { if (c.id == compId) { found = c } }
-        }
-        if (found != null) {
-            this.openCompetition(found, initialRoundId, initialTab)
-            return
-        }
-
-        var inferredSource: String = "ilr"
-        var extId: String = compId
-        var extUrl: String = "https://www.worldcubeassociation.org/competitions/${compId}"
-        if (compId.startsWith("wcalive:")) {
-            inferredSource = "wca_live"
-            extId = compId.substring(8)
-            extUrl = "https://live.worldcubeassociation.org/competitions/${extId}"
-        } else if (compId.startsWith("cc:")) {
-            inferredSource = "cubingchina"
-            extId = compId.substring(3)
-            extUrl = "https://cubing.com/live/${extId}"
-        }
-
-        val summary: CompetitionSummary = CompetitionSummary(
-            id = compId,
-            name = extId,
-            shortName = extId,
-            startDate = "",
-            endDate = "",
-            city = "",
-            countryIso2 = if (inferredSource == "cubingchina") "CN" else "",
-            eventIds = listOf(),
-            mainEventId = "333",
-            status = "in_progress",
-            source = inferredSource,
-            externalId = extId,
-            externalUrl = extUrl,
-            isDemo = false
-        )
-        this.openCompetition(summary, initialRoundId, initialTab)
-    }
-
-    fun sortRoundsList(rounds: List<RoundInfo>): List<RoundInfo> {
-        return rounds.slice().sort { a, b -> this.compareRoundInfos(a, b) }
-    }
-
-    fun compareRoundInfos(a: RoundInfo, b: RoundInfo): Int {
-        val er: Int = eventRank(a.eventId) - eventRank(b.eventId)
-        if (er != 0) {
-            return er
-        }
-        return a.roundNumber - b.roundNumber
-    }
-
-    fun pickInitialRoundId(sortedRounds: List<RoundInfo>, preferredRoundId: String): String {
-        if (preferredRoundId.length > 0) {
-            for (r in sortedRounds) {
-                if (r.id == preferredRoundId) { return preferredRoundId }
-            }
-        }
-        for (r in sortedRounds) {
-            if (r.state == "open") { return r.id }
-        }
-        for (r in sortedRounds) {
-            if (r.state == "locked") { return r.id }
-        }
-        if (sortedRounds.length > 0) {
-            return sortedRounds[0].id
-        }
-        return ""
-    }
-
-    fun loadCompetitionDetails(comp: CompetitionSummary, preferredRoundId: String) {
-        this.isLoadingComp.value = true
-        this.compError.value = ""
-        this.compRounds.value = listOf()
-        this.currentRoundPayload.value = null
-        this.linkedPayloads.value = listOf()
-        this.h2hRounds.value = listOf()
-        this.compPodiums.value = listOf()
-
-        if (comp.isDemo) {
-            this.compRounds.value = demoSandbox.roundsInfo
-            this.h2hRounds.value = demoSandbox.h2hRounds
-            this.compPodiums.value = demoSandbox.getPodiums()
-            this.isLoadingComp.value = false
-            val target: String = if (preferredRoundId.length > 0) preferredRoundId else "333-r1"
-            this.selectRound(target)
-            return
-        }
-
-        if (comp.source == "wca_live") {
-            fetchWcaLiveCompetitionRounds(comp.externalId)
-                .then { rounds ->
-                    val sortedRounds: List<RoundInfo> = this.sortRoundsList(rounds)
-                    this.compRounds.value = sortedRounds
-                    this.isLoadingComp.value = false
-                    val pick: String = this.pickInitialRoundId(sortedRounds, preferredRoundId)
-                    if (pick.length > 0) {
-                        this.selectRound(pick)
-                    }
-                }
-                .catch { err ->
-                    this.isLoadingComp.value = false
-                    this.compError.value = "Failed to load WCA Live rounds (${err})."
-                }
-            return
-        }
-
-        if (comp.source == "cubingchina") {
-            fetchCubingChinaResultsViaWcaV1(comp.externalId, comp.shortName)
-                .then { ccRes ->
-                    this.ccPayloadsCache = ccRes.payloads
-                    val sortedRounds: List<RoundInfo> = this.sortRoundsList(ccRes.rounds)
-                    this.compRounds.value = sortedRounds
-                    this.isLoadingComp.value = false
-                    if (sortedRounds.length == 0) {
-                        this.compError.value = "Results are not yet synced to WCA API for this CubingChina competition. You can stream directly via CubingChina WebSocket below or open on cubing.com."
-                    } else {
-                        val pick: String = this.pickInitialRoundId(sortedRounds, preferredRoundId)
-                        if (pick.length > 0) {
-                            this.selectRound(pick)
-                        }
-                    }
-                }
-                .catch { err ->
-                    this.isLoadingComp.value = false
-                    this.compError.value = "CubingChina results not yet available via WCA API (${err}). Use the live WebSocket panel below or open on cubing.com."
-                }
-            return
-        }
-
-        // Default: WCA ILR API
-        fetchCompetitionRounds(this.apiEnv.value, comp.id)
-            .then { rounds ->
-                val sortedRounds: List<RoundInfo> = this.sortRoundsList(rounds)
-                this.compRounds.value = sortedRounds
-                this.isLoadingComp.value = false
-                val pick: String = this.pickInitialRoundId(sortedRounds, preferredRoundId)
-                if (pick.length > 0) {
-                    this.selectRound(pick)
-                }
-            }
-            .catch { err ->
-                this.isLoadingComp.value = false
-                this.compError.value = "Failed to load competition rounds from ILR API (${err})."
-            }
-
-        fetchCompetitionH2h(this.apiEnv.value, comp.id)
-            .then { h2h -> this.h2hRounds.value = h2h }
-            .catch { err -> null }
-
-        fetchCompetitionPodiums(this.apiEnv.value, comp.id)
-            .then { pods -> this.compPodiums.value = pods }
-            .catch { err -> null }
-    }
-
-    fun selectRound(roundId: String) {
-        this.selectedRoundId.value = roundId
-        this.scoretakeRegId.value = 0
-        this.resetAttemptInputs()
-        val comp: Any = this.selectedCompetition.value
-        if (comp != null) {
-            this.setHash("/comp/${encodeURIComponent(comp.id)}/round/${encodeURIComponent(roundId)}")
-            this.loadRoundData(comp, roundId, false)
-        }
-    }
-
-    fun loadRoundData(comp: CompetitionSummary, roundId: String, silent: Boolean) {
-        if (!silent) {
-            this.isLoadingRound.value = true
-        }
-
-        if (comp.isDemo) {
-            val payload: RoundPayload = demoSandbox.getRound(roundId)
-            this.currentRoundPayload.value = payload
-            var linkedList: List<RoundPayload> = listOf(payload)
-            if (payload.linkedRounds.length > 1) {
-                linkedList = listOf()
-                for (lid in payload.linkedRounds) {
-                    linkedList = linkedList.concat(listOf(demoSandbox.getRound(lid)))
-                }
-            }
-            this.linkedPayloads.value = linkedList
-            this.lastUpdatedAt.value = Date().toISOString()
-            this.isLoadingRound.value = false
-            return
-        }
-
-        if (comp.source == "wca_live") {
-            var targetInfo: Any = null
-            for (ri in this.compRounds.value) {
-                if (ri.id == roundId) { targetInfo = ri }
-            }
-            if (targetInfo != null && targetInfo.externalRoundId.length > 0) {
-                fetchWcaLiveRoundResults(targetInfo.externalRoundId, targetInfo.id, targetInfo.eventId)
-                    .then { payload ->
-                        this.currentRoundPayload.value = payload
-                        this.linkedPayloads.value = listOf(payload)
-                        this.lastUpdatedAt.value = Date().toISOString()
-                        this.isLoadingRound.value = false
-                    }
-                    .catch { err ->
-                        this.isLoadingRound.value = false
-                        if (!silent) {
-                            this.compError.value = "Could not load WCA Live round (${err})."
-                        }
-                    }
-            } else {
-                this.isLoadingRound.value = false
-            }
-            return
-        }
-
-        if (comp.source == "cubingchina") {
-            val cached: Any = this.ccPayloadsCache[roundId]
-            if (cached != null) {
-                this.currentRoundPayload.value = cached
-                var linkedList: List<RoundPayload> = listOf(cached)
-                if (cached.linkedRounds.length > 1) {
-                    linkedList = listOf()
-                    for (lid in cached.linkedRounds) {
-                        val sib: Any = this.ccPayloadsCache[lid]
-                        if (sib != null) {
-                            linkedList = linkedList.concat(listOf(sib))
-                        }
-                    }
-                }
-                this.linkedPayloads.value = linkedList
-            }
-            this.lastUpdatedAt.value = Date().toISOString()
-            this.isLoadingRound.value = false
-            return
-        }
-
-        // Default: WCA ILR API
-        val g: Any = globalThis
-        val PromiseCtor: Any = g["Promise"]
-        fetchRoundResults(this.apiEnv.value, comp.id, roundId)
-            .then { payload ->
-                this.currentRoundPayload.value = payload
-                this.lastUpdatedAt.value = Date().toISOString()
-                if (payload.linkedRounds.length > 1) {
-                    var siblingPromises: List<Any> = listOf()
-                    for (lid in payload.linkedRounds) {
-                        if (lid == roundId) {
-                            siblingPromises = siblingPromises.concat(listOf(PromiseCtor.resolve(payload)))
-                        } else {
-                            siblingPromises = siblingPromises.concat(
-                                listOf(
-                                    fetchRoundResults(this.apiEnv.value, comp.id, lid).catch { err -> null }
-                                )
-                            )
-                        }
-                    }
-                    PromiseCtor.all(siblingPromises).then { allLoaded ->
-                        var cleanList: List<RoundPayload> = listOf()
-                        for (item in allLoaded) {
-                            if (item != null) {
-                                cleanList = cleanList.concat(listOf(item))
-                            }
-                        }
-                        this.linkedPayloads.value = cleanList
-                        this.isLoadingRound.value = false
-                    }
-                } else {
-                    this.linkedPayloads.value = listOf(payload)
-                    this.isLoadingRound.value = false
-                }
-            }
-            .catch { err ->
-                this.isLoadingRound.value = false
-                if (!silent) {
-                    this.compError.value = "Could not load round ${roundId} (${err})."
-                }
-            }
-    }
-
-    fun connectCubingChinaLiveWs() {
-        val rawId: String = this.cubingChinaManualId.value.trim()
-        val numId: Int = parseInt(rawId, 10)
-        if (isNaN(numId) || numId <= 0) {
-            this.compError.value = "Enter a valid numeric CubingChina Live Competition ID (found in data-c on cubing.com/live/...)."
-            return
-        }
-        this.isLoadingRound.value = true
-        this.compError.value = ""
-        fetchCubingChinaViaWebSocket(
-            this.cubingChinaWsUrl.value,
-            numId,
-            this.cubingChinaManualEvent.value,
-            this.cubingChinaManualRound.value
-        ).then { payload ->
-            this.currentRoundPayload.value = payload
-            this.linkedPayloads.value = listOf(payload)
-            this.isLoadingRound.value = false
-        }.catch { err ->
-            this.isLoadingRound.value = false
-            this.compError.value = "${err}"
-        }
-    }
-
-    // =========================================================================
-    // Competitor Live Profile
-    // =========================================================================
-
-    fun openPersonModal(registrationId: Int) {
-        val comp: Any = this.selectedCompetition.value
-        if (comp == null) {
-            return
-        }
-        this.isLoadingPerson.value = true
-        if (comp.isDemo) {
-            this.selectedPerson.value = demoSandbox.getPersonOverview(registrationId)
-            this.isLoadingPerson.value = false
-            return
-        }
-        if (comp.source == "ilr") {
-            fetchPersonLiveResults(this.apiEnv.value, comp.id, registrationId)
-                .then { person ->
-                    this.selectedPerson.value = person
-                    this.isLoadingPerson.value = false
-                }
-                .catch { err ->
-                    this.selectedPerson.value = null
-                    this.isLoadingPerson.value = false
-                }
-            return
-        }
-        // Build local overview for WCA Live / CubingChina from current round payload
-        val p: Any = this.currentRoundPayload.value
-        if (p != null) {
-            val personObj: Any = this.findCompInPayload(p, registrationId)
-            val personRes: List<LiveResultItem> = p.results.filter { r -> r.registrationId == registrationId }
-            if (personObj != null) {
-                this.selectedPerson.value = PersonLiveOverview(
-                    registrationId = personObj.id,
-                    registrantId = personObj.registrantId,
-                    name = personObj.name,
-                    wcaId = personObj.wcaId,
-                    countryIso2 = personObj.countryIso2,
-                    results = personRes
-                )
-            }
-        }
-        this.isLoadingPerson.value = false
-    }
-
-    fun closePersonModal() {
-        this.selectedPerson.value = null
-    }
-
-    // =========================================================================
-    // Scoretaking & Round Administration (via ILR Results API)
-    // =========================================================================
-
-    fun resetAttemptInputs() {
-        this.attemptInputs.value = listOf("", "", "", "", "")
-        this.mbldSolvedInputs.value = listOf("", "", "")
-        this.mbldAttemptedInputs.value = listOf("", "", "")
-        this.mbldTimeInputs.value = listOf("", "", "")
-    }
-
-    fun selectCompetitorForScoretaking(registrationId: Int) {
-        this.scoretakeRegId.value = registrationId
-        this.scoretakeFeedback.value = ""
-        this.scoretakeFeedbackIsError.value = false
-        this.resetAttemptInputs()
-
-        val payload: Any = this.currentRoundPayload.value
-        if (payload == null) {
-            return
-        }
-        var existing: Any = null
-        for (r in payload.results) {
-            if (r.registrationId == registrationId) {
-                existing = r
-            }
-        }
-        if (existing == null) {
-            return
-        }
-
-        if (payload.eventId == "333mbf") {
-            var sList: List<String> = listOf("", "", "")
-            var aList: List<String> = listOf("", "", "")
-            var tList: List<String> = listOf("", "", "")
-            for (att in existing.attempts) {
-                val idx: Int = att.attemptNumber - 1
-                if (idx >= 0 && idx < 3) {
-                    if (att.value == DNF_VALUE) {
-                        sList = this.replaceStringAt(sList, idx, "DNF")
-                    } else if (att.value == DNS_VALUE) {
-                        sList = this.replaceStringAt(sList, idx, "DNS")
-                    } else if (att.value > 0) {
-                        val d: Any = decodeMbld(att.value)
-                        sList = this.replaceStringAt(sList, idx, "${d.solved}")
-                        aList = this.replaceStringAt(aList, idx, "${d.attempted}")
-                        val mins: Int = Math.floor(d.timeSeconds / 60)
-                        val secs: Int = d.timeSeconds % 60
-                        tList = this.replaceStringAt(tList, idx, "${mins}:${padTwo(secs)}")
-                    }
-                }
-            }
-            this.mbldSolvedInputs.value = sList
-            this.mbldAttemptedInputs.value = aList
-            this.mbldTimeInputs.value = tList
-        } else {
-            var list5: List<String> = listOf("", "", "", "", "")
-            for (att in existing.attempts) {
-                val idx: Int = att.attemptNumber - 1
-                if (idx >= 0 && idx < 5) {
-                    list5 = this.replaceStringAt(list5, idx, formatAttemptValue(att.value, payload.eventId, false))
-                }
-            }
-            this.attemptInputs.value = list5
-        }
-    }
-
-    fun replaceStringAt(list: List<String>, index: Int, value: String): List<String> {
-        var out: List<String> = listOf()
-        var i: Int = 0
-        while (i < list.length) {
-            if (i == index) {
-                out = out.concat(listOf(value))
-            } else {
-                out = out.concat(listOf(list[i]))
-            }
-            i = i + 1
-        }
-        return out
-    }
-
-    fun updateAttemptInput(index: Int, value: String) {
-        this.attemptInputs.value = this.replaceStringAt(this.attemptInputs.value, index, value)
-    }
-
-    fun updateMbldField(field: String, index: Int, value: String) {
-        if (field == "solved") {
-            this.mbldSolvedInputs.value = this.replaceStringAt(this.mbldSolvedInputs.value, index, value)
-        } else if (field == "attempted") {
-            this.mbldAttemptedInputs.value = this.replaceStringAt(this.mbldAttemptedInputs.value, index, value)
-        } else {
-            this.mbldTimeInputs.value = this.replaceStringAt(this.mbldTimeInputs.value, index, value)
-        }
-    }
-
-    fun parsedCurrentAttemptValues(): List<Int> {
-        val payload: Any = this.currentRoundPayload.value
-        if (payload == null) {
-            return listOf()
-        }
-        val count: Int = expectedSolveCount(payload.format)
-        var out: List<Int> = listOf()
-        var i: Int = 0
-        while (i < count) {
-            if (payload.eventId == "333mbf") {
-                val sRaw: String = if (i < this.mbldSolvedInputs.value.length) this.mbldSolvedInputs.value[i].trim().toLowerCase() else ""
-                val aRaw: String = if (i < this.mbldAttemptedInputs.value.length) this.mbldAttemptedInputs.value[i].trim() else ""
-                val tRaw: String = if (i < this.mbldTimeInputs.value.length) this.mbldTimeInputs.value[i].trim() else ""
-                if (sRaw == "d" || sRaw == "dnf") {
-                    out = out.concat(listOf(DNF_VALUE))
-                } else if (sRaw == "s" || sRaw == "dns") {
-                    out = out.concat(listOf(DNS_VALUE))
-                } else if (sRaw.length == 0 && aRaw.length == 0) {
-                    out = out.concat(listOf(SKIPPED_VALUE))
-                } else {
-                    val sNum: Int = parseInt(sRaw, 10)
-                    val aNum: Int = parseInt(aRaw, 10)
-                    val tSec: Int = parseMbldTimeSeconds(tRaw)
-                    val encoded: Int = encodeMbld(if (isNaN(sNum)) 0 else sNum, if (isNaN(aNum)) 0 else aNum, tSec)
-                    out = out.concat(listOf(encoded))
-                }
-            } else if (payload.eventId == "333fm") {
-                val raw: String = if (i < this.attemptInputs.value.length) this.attemptInputs.value[i] else ""
-                out = out.concat(listOf(parseFmcInput(raw)))
-            } else {
-                val raw: String = if (i < this.attemptInputs.value.length) this.attemptInputs.value[i] else ""
-                out = out.concat(listOf(parseTimedInput(raw)))
-            }
-            i = i + 1
-        }
-        return out
-    }
-
-    fun buildLiveAttemptItems(values: List<Int>): List<LiveAttemptItem> {
-        var out: List<LiveAttemptItem> = listOf()
-        var i: Int = 0
-        while (i < values.length) {
-            if (values[i] != SKIPPED_VALUE) {
-                out = out.concat(listOf(LiveAttemptItem(attemptNumber = i + 1, value = values[i])))
-            }
-            i = i + 1
-        }
-        return out
-    }
-
-    fun submitCurrentResult() {
-        val comp: Any = this.selectedCompetition.value
-        val payload: Any = this.currentRoundPayload.value
-        val regId: Int = this.scoretakeRegId.value
-        if (comp == null || payload == null || regId <= 0) {
-            this.scoretakeFeedback.value = "Select a competitor first."
-            this.scoretakeFeedbackIsError.value = true
-            return
-        }
-        if (!comp.isDemo && comp.source != "ilr") {
-            this.scoretakeFeedback.value = "Result submission is available for WCA ILR competitions (and the Demo Sandbox)."
-            this.scoretakeFeedbackIsError.value = true
-            return
-        }
-
-        if (!this.canEditSelectedComp.value) {
-            this.scoretakeFeedback.value = "You must be signed in as a scoretaker, organizer, or delegate for this competition to submit results."
-            this.scoretakeFeedbackIsError.value = true
-            return
-        }
-
-        val values: List<Int> = this.parsedCurrentAttemptValues()
-        val items: List<LiveAttemptItem> = this.buildLiveAttemptItems(values)
-        if (items.length == 0) {
-            this.scoretakeFeedback.value = "Enter at least one attempt before submitting (or use Clear Competitor)."
-            this.scoretakeFeedbackIsError.value = true
-            return
-        }
-
-        if (!comp.isDemo && this.accessToken.value.length == 0) {
-            this.scoretakeFeedback.value = "Sign in with WCA OAuth to submit results."
-            this.scoretakeFeedbackIsError.value = true
-            this.authModalOpen.value = true
-            return
-        }
-
-        this.isSubmittingResult.value = true
-        this.scoretakeFeedback.value = "Submitting via ILR POST /live/rounds/${payload.id}..."
-        this.scoretakeFeedbackIsError.value = false
-
-        if (comp.isDemo) {
-            demoSandbox.updateDemoResult(payload.id, regId, items)
-            this.loadRoundData(comp, payload.id, true)
-            this.compPodiums.value = demoSandbox.getPodiums()
-            this.scoretakeFeedback.value = "Saved to Demo Sandbox! Leaderboard updated instantly."
-            this.scoretakeFeedbackIsError.value = false
-            this.isSubmittingResult.value = false
-            return
-        }
-
-        val g: Any = globalThis
-        submitLiveResult(this.apiEnv.value, this.accessToken.value, comp.id, payload.id, regId, items)
-            .then { ok ->
-                this.scoretakeFeedback.value = "Accepted (202) by ILR API! Refreshing live standings..."
-                this.scoretakeFeedbackIsError.value = false
-                this.isSubmittingResult.value = false
-                g.setTimeout({ this.loadRoundData(comp, payload.id, true) }, 900)
-            }
-            .catch { err ->
-                this.isSubmittingResult.value = false
-                this.scoretakeFeedback.value = "ILR API error: ${err}"
-                this.scoretakeFeedbackIsError.value = true
-            }
-    }
-
-    fun addCurrentToBatchQueue() {
-        val payload: Any = this.currentRoundPayload.value
-        val regId: Int = this.scoretakeRegId.value
-        if (!this.canEditSelectedComp.value) {
-            this.scoretakeFeedback.value = "You must be signed in as a scoretaker, organizer, or delegate for this competition."
-            this.scoretakeFeedbackIsError.value = true
-            return
-        }
-        if (payload == null || regId <= 0) {
-            this.scoretakeFeedback.value = "Select a competitor to queue."
-            this.scoretakeFeedbackIsError.value = true
-            return
-        }
-        val compObj: Any = this.findCompInPayload(payload, regId)
-        val values: List<Int> = this.parsedCurrentAttemptValues()
-        val items: List<LiveAttemptItem> = this.buildLiveAttemptItems(values)
-        if (items.length == 0 || compObj == null) {
-            this.scoretakeFeedback.value = "Enter at least one attempt to add to batch queue."
-            this.scoretakeFeedbackIsError.value = true
-            return
-        }
-        val bestStr: String = formatAttemptValue(computeBest(values), payload.eventId, false)
-        val avgStr: String = formatAttemptValue(computeAverage(values, payload.format, payload.eventId), payload.eventId, true)
-        val entry: QueuedSubmission = QueuedSubmission(
-            registrationId = regId,
-            competitorName = compObj.name,
-            registrantId = compObj.registrantId,
-            roundId = payload.id,
-            attempts = items,
-            bestPreview = bestStr,
-            averagePreview = avgStr
-        )
-        val filtered: List<QueuedSubmission> = this.batchQueue.value.filter { q ->
-            !(q.registrationId == regId && q.roundId == payload.id)
-        }
-        this.batchQueue.value = filtered.concat(listOf(entry))
-        this.scoretakeFeedback.value = "Added ${compObj.name} to batch queue (${this.batchQueue.value.length} queued)."
-        this.scoretakeFeedbackIsError.value = false
-    }
-
-    fun removeFromBatchQueue(regId: Int, roundId: String) {
-        this.batchQueue.value = this.batchQueue.value.filter { q ->
-            !(q.registrationId == regId && q.roundId == roundId)
-        }
-    }
-
-    fun flushBatchQueue() {
-        val comp: Any = this.selectedCompetition.value
-        val payload: Any = this.currentRoundPayload.value
-        if (comp == null || payload == null) {
-            return
-        }
-        if (!this.canEditSelectedComp.value) {
-            this.scoretakeFeedback.value = "You must be signed in as a scoretaker, organizer, or delegate for this competition."
-            this.scoretakeFeedbackIsError.value = true
-            return
-        }
-        val forRound: List<QueuedSubmission> = this.batchQueue.value.filter { q -> q.roundId == payload.id }
-        if (forRound.length == 0) {
-            this.scoretakeFeedback.value = "No queued results for ${payload.id}."
-            this.scoretakeFeedbackIsError.value = true
-            return
-        }
-        if (!comp.isDemo && this.accessToken.value.length == 0) {
-            this.scoretakeFeedback.value = "Sign in with WCA OAuth to submit batch results."
-            this.scoretakeFeedbackIsError.value = true
-            this.authModalOpen.value = true
-            return
-        }
-        this.isSubmittingResult.value = true
-
-        if (comp.isDemo) {
-            for (sub in forRound) {
-                demoSandbox.updateDemoResult(payload.id, sub.registrationId, sub.attempts)
-            }
-            this.loadRoundData(comp, payload.id, true)
-            this.compPodiums.value = demoSandbox.getPodiums()
-            this.batchQueue.value = this.batchQueue.value.filter { q -> q.roundId != payload.id }
-            this.scoretakeFeedback.value = "Batch submitted ${forRound.length} result(s) in Demo Sandbox!"
-            this.scoretakeFeedbackIsError.value = false
-            this.isSubmittingResult.value = false
-            return
-        }
-
-        val g: Any = globalThis
-        batchSubmitLiveResults(this.apiEnv.value, this.accessToken.value, comp.id, payload.id, forRound)
-            .then { ok ->
-                this.batchQueue.value = this.batchQueue.value.filter { q -> q.roundId != payload.id }
-                this.scoretakeFeedback.value = "Batch submitted ${forRound.length} result(s) via /batch!"
-                this.scoretakeFeedbackIsError.value = false
-                this.isSubmittingResult.value = false
-                g.setTimeout({ this.loadRoundData(comp, payload.id, true) }, 1000)
-            }
-            .catch { err ->
-                this.isSubmittingResult.value = false
-                this.scoretakeFeedback.value = "Batch submit error: ${err}"
-                this.scoretakeFeedbackIsError.value = true
-            }
-    }
-
-    fun clearSelectedCompetitor() {
-        val comp: Any = this.selectedCompetition.value
-        val payload: Any = this.currentRoundPayload.value
-        val regId: Int = this.scoretakeRegId.value
-        if (comp == null || payload == null || regId <= 0 || !this.canEditSelectedComp.value) {
-            return
-        }
-        if (!comp.isDemo && this.accessToken.value.length == 0) {
-            this.authModalOpen.value = true
-            return
-        }
-        if (comp.isDemo) {
-            demoSandbox.updateDemoResult(payload.id, regId, listOf())
-            this.loadRoundData(comp, payload.id, true)
-            this.resetAttemptInputs()
-            this.scoretakeFeedback.value = "Cleared competitor attempts in Demo Sandbox."
-            this.scoretakeFeedbackIsError.value = false
-            return
-        }
-
-        val g: Any = globalThis
-        clearCompetitorResult(this.apiEnv.value, this.accessToken.value, comp.id, payload.id, regId)
-            .then { ok ->
-                this.resetAttemptInputs()
-                this.scoretakeFeedback.value = "Cleared competitor via ILR API."
-                this.scoretakeFeedbackIsError.value = false
-                g.setTimeout({ this.loadRoundData(comp, payload.id, true) }, 700)
-            }
-            .catch { err ->
-                this.scoretakeFeedback.value = "Clear error: ${err}"
-                this.scoretakeFeedbackIsError.value = true
-            }
-    }
-
-    fun runRoundLifecycleAction(roundId: String, action: String) {
-        val comp: Any = this.selectedCompetition.value
-        if (comp == null || !this.canEditSelectedComp.value) {
-            this.adminActionStatus.value = "Only scoretakers, organizers, or delegates for this competition can manage rounds."
-            return
-        }
-        if (comp.isDemo) {
-            this.adminActionStatus.value = "Demo Sandbox: '${action}' simulated for ${roundId}."
-            return
-        }
-        if (this.accessToken.value.length == 0) {
-            this.adminActionStatus.value = "Sign in with WCA OAuth to manage rounds."
-            this.authModalOpen.value = true
-            return
-        }
-        this.adminActionStatus.value = "Running ${action} on ${roundId}..."
-        var p: Any = null
-        if (action == "open") {
-            p = openLiveRound(this.apiEnv.value, this.accessToken.value, comp.id, roundId)
-        } else if (action == "clear") {
-            p = clearLiveRound(this.apiEnv.value, this.accessToken.value, comp.id, roundId)
-        } else {
-            p = closeLiveRound(this.apiEnv.value, this.accessToken.value, comp.id, roundId)
-        }
-        p.then { ok ->
-            this.adminActionStatus.value = "Success: ${action} completed for ${roundId}."
-            this.loadCompetitionDetails(comp, roundId)
-        }.catch { err ->
-            this.adminActionStatus.value = "Action failed: ${err}"
-        }
-    }
-
-    fun loadAddableForCurrentRound() {
-        val comp: Any = this.selectedCompetition.value
-        val rId: String = this.selectedRoundId.value
-        if (comp == null || rId.length == 0 || comp.isDemo || comp.source != "ilr" || !this.canEditSelectedComp.value) {
-            return
-        }
-        if (this.accessToken.value.length == 0) {
-            this.adminActionStatus.value = "Sign in to view addable competitors."
-            return
-        }
-        fetchAddableCompetitors(this.apiEnv.value, this.accessToken.value, comp.id, rId)
-            .then { list -> this.addableCompetitors.value = list }
-            .catch { err -> this.adminActionStatus.value = "Could not load addable competitors: ${err}" }
-    }
-
-    fun addPersonToCurrentRound(regId: Int) {
-        val comp: Any = this.selectedCompetition.value
-        val rId: String = this.selectedRoundId.value
-        if (comp == null || rId.length == 0 || comp.isDemo || !this.canEditSelectedComp.value) {
-            return
-        }
-        addCompetitorToRound(this.apiEnv.value, this.accessToken.value, comp.id, rId, regId)
-            .then { ok ->
-                this.adminActionStatus.value = "Competitor #${regId} added to ${rId}."
-                this.loadRoundData(comp, rId, true)
-            }
-            .catch { err -> this.adminActionStatus.value = "Add failed: ${err}" }
-    }
-
-    fun quitPersonFromCurrentRound(regId: Int) {
-        val comp: Any = this.selectedCompetition.value
-        val rId: String = this.selectedRoundId.value
-        if (comp == null || rId.length == 0 || comp.isDemo || !this.canEditSelectedComp.value) {
-            return
-        }
-        quitCompetitorFromRound(this.apiEnv.value, this.accessToken.value, comp.id, rId, regId)
-            .then { ok ->
-                this.adminActionStatus.value = "Competitor #${regId} removed from ${rId}."
-                this.loadRoundData(comp, rId, true)
-            }
-            .catch { err -> this.adminActionStatus.value = "Quit failed: ${err}" }
-    }
+    fun removeFromBatchQueue(regId: Int, roundId: String) { this.scoretaker.removeFromBatchQueue(regId, roundId) }
+    fun flushBatchQueue() { this.scoretaker.flushBatchQueue() }
+    fun clearSelectedCompetitor() { this.scoretaker.clearSelectedCompetitor() }
+    fun getDoubleCheckEntriesForCurrentRound(): List<SubmissionHistoryEntry> { return this.scoretaker.getDoubleCheckEntriesForCurrentRound() }
+    fun enterDoubleCheck() { this.scoretaker.enterDoubleCheck() }
+    fun exitDoubleCheck() { this.scoretaker.exitDoubleCheck() }
+    fun doubleCheckStep(delta: Int) { this.scoretaker.doubleCheckStep(delta) }
+    fun markCurrentDoubleCheckVerified() { this.scoretaker.markCurrentDoubleCheckVerified() }
+    fun toggleDoubleCheckOrder() { this.scoretaker.toggleDoubleCheckOrder() }
+    fun runRoundLifecycleAction(roundId: String, action: String) { this.scoretaker.runRoundLifecycleAction(roundId, action) }
+    fun loadAddableForCurrentRound() { this.scoretaker.loadAddableForCurrentRound() }
+    fun addPersonToCurrentRound(regId: Int) { this.scoretaker.addPersonToCurrentRound(regId) }
+    fun quitPersonFromCurrentRound(regId: Int) { this.scoretaker.quitPersonFromCurrentRound(regId) }
+    fun quitAndReplacePerson(quitRegId: Int, replacementRegId: Int) { this.scoretaker.quitAndReplacePerson(quitRegId, replacementRegId) }
+    fun toggleQuitSelection(regId: Int) { this.scoretaker.toggleQuitSelection(regId) }
+    fun selectAllNoResultCompetitorsForQuit() { this.scoretaker.selectAllNoResultCompetitorsForQuit() }
+    fun clearQuitSelection() { this.scoretaker.clearQuitSelection() }
+    fun bulkQuitSelectedCompetitors(advanceReplacements: Boolean = false): Any { return this.scoretaker.bulkQuitSelectedCompetitors(advanceReplacements) }
+    fun loadScoretakersForCurrentComp() { this.scoretaker.loadScoretakersForCurrentComp() }
+    fun searchUsersForScoretaker(query: String) { this.scoretaker.searchUsersForScoretaker(query) }
+    fun addScoretakerToCurrentComp(userId: Int, displayName: String) { this.scoretaker.addScoretakerToCurrentComp(userId, displayName) }
+    fun removeScoretakerFromCurrentComp(userId: Int) { this.scoretaker.removeScoretakerFromCurrentComp(userId) }
 }
 
 val appViewModel = AppViewModel()

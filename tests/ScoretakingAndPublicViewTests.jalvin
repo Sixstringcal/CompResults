@@ -1,0 +1,443 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertOk
+import tests.TestHarness.assertEqual
+import tests.TestHarness.assertDeepEqual
+import tests.TestHarness.makeJsonResponse
+import tests.TestHarness.runSequential
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.LiveAttemptItem
+import src.models.WcaModels.LiveResultItem
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.AuthUser
+import src.utils.WcaEvents.eventName
+import src.utils.WcaEvents.eventShortName
+import src.utils.WcaFormat.DNF_VALUE
+import src.utils.WcaFormat.DNS_VALUE
+import src.utils.WcaFormat.parseTimedInput
+import src.utils.WcaFormat.parseFmcInput
+import src.utils.WcaFormat.filterAndRankCompetitors
+import src.utils.WcaFormat.resolveAttemptKeyAction
+import src.utils.WcaFormat.detectOutlierAttemptWarning
+import src.utils.WcaFormat.computeBpaAndWpa
+import src.utils.WcaFormat.computeProjectedPace
+import src.utils.WcaFormat.compareLiveResultsWithProjection
+import src.utils.WcaFormat.maxSubsequentRoundsForCompetitors
+import src.utils.WcaFormat.auditRoundAdvancement
+import src.utils.WcaFormat.computeAdvancementStatuses
+import src.utils.WcaFormat.hydrateDualRoundPayload
+import src.utils.WcaFormat.wcaPersonProfileUrl
+import src.services.WcaApiService.detectPotentialRecordsForSubmission
+import src.services.WcaApiService.wcaOnsiteRegistrationUrl
+import src.services.WcaApiService.addCompetitionScoretaker
+import src.services.WcaApiService.removeCompetitionScoretaker
+import src.services.WcaApiService.bulkQuitCompetitorsFromRound
+import src.services.WcaApiService.fetchNextIfQuit
+import src.services.DemoDataService.demoSandbox
+import src.services.DemoDataService.demoCompetitionSummary
+import src.viewmodels.AppViewModel.AppViewModel
+
+fun makeTestResult(
+    regId: Int,
+    pos: Int,
+    best: Int,
+    avg: Int,
+    attempts: List<LiveAttemptItem>,
+    advancing: Boolean = false,
+    questionable: Boolean = false
+): LiveResultItem {
+    return LiveResultItem(
+        globalPos = pos,
+        localPos = pos,
+        registrationId = regId,
+        best = best,
+        average = avg,
+        singleRecordTag = "",
+        averageRecordTag = "",
+        advancing = advancing,
+        advancingQuestionable = questionable,
+        lastAttemptEnteredAt = "2026-12-09T12:00:00Z",
+        eventId = "333",
+        roundWcifId = "333-r1",
+        attempts = attempts
+    )
+}
+
+fun runScoretakingAndPublicViewTests(runner: TestSuiteRunner): Any {
+    return runSequential(
+        listOf(
+            {
+                runner.testSync("Competitor search ranks exact registrant ID #1 ahead of #17 and substring matches") {
+                    val comps: List<LiveCompetitor> = listOf(
+                        LiveCompetitor(1017, 17, 17, "Aria Querubin", "US", "2022QUER01"),
+                        LiveCompetitor(1010, 10, 10, "Alex One", "US", "2020ALEX01"),
+                        LiveCompetitor(1001, 1, 1, "Calvin Nielson", "US", "2014NIEL03"),
+                        LiveCompetitor(1021, 21, 21, "Zoe Chen", "CA", "2021CHEN01")
+                    )
+                    val ranked1: List<LiveCompetitor> = filterAndRankCompetitors(comps, "1")
+                    assertEqual(ranked1[0].registrantId, 1)
+                    assertEqual(ranked1[0].name, "Calvin Nielson")
+                    assertEqual(ranked1[1].registrantId, 10)
+                    assertEqual(ranked1[2].registrantId, 17)
+
+                    val rankedName: List<LiveCompetitor> = filterAndRankCompetitors(comps, "quer")
+                    assertEqual(rankedName.length, 1)
+                    assertEqual(rankedName[0].registrantId, 17)
+
+                    val rankedWca: List<LiveCompetitor> = filterAndRankCompetitors(comps, "2014niel03")
+                    assertEqual(rankedWca[0].registrantId, 1)
+                }
+            },
+            {
+                runner.testSync("WCA Live attempt keybinds (-, +, Enter, d, /, *, s) and cutoff skip behave accurately") {
+                    assertEqual(parseTimedInput("/"), DNF_VALUE)
+                    assertEqual(parseTimedInput("*"), DNS_VALUE)
+                    assertEqual(parseFmcInput("/"), DNF_VALUE)
+                    assertEqual(parseFmcInput("*"), DNS_VALUE)
+
+                    val vals5: List<Int> = listOf(800, 900, 0, 0, 0)
+                    // '-' moves up a solve, and from Attempt 1 returns to competitor search
+                    val up1: Any = resolveAttemptKeyAction("-", 2, 5, vals5, 0, 0)
+                    assertEqual("${up1["action"]}", "prev")
+                    assertEqual("${up1["target"]}", "attempt")
+                    assertEqual(up1["index"], 1)
+
+                    val up0: Any = resolveAttemptKeyAction("-", 0, 5, vals5, 0, 0)
+                    assertEqual("${up0["target"]}", "search")
+
+                    // '+' moves down a solve; Enter on last solve submits
+                    val down1: Any = resolveAttemptKeyAction("+", 1, 5, vals5, 0, 0)
+                    assertEqual("${down1["action"]}", "next")
+                    assertEqual(down1["index"], 2)
+
+                    val enterLast: Any = resolveAttemptKeyAction("Enter", 4, 5, vals5, 0, 0)
+                    assertEqual("${enterLast["action"]}", "submit")
+                    assertEqual("${enterLast["target"]}", "submit")
+
+                    // 'd' / '/' -> DNF and advance; '*' / 's' -> DNS and advance
+                    val dnfKey: Any = resolveAttemptKeyAction("/", 0, 5, vals5, 0, 0)
+                    assertEqual("${dnfKey["action"]}", "dnf")
+                    assertEqual(dnfKey["index"], 1)
+
+                    val dnsKey: Any = resolveAttemptKeyAction("*", 1, 5, vals5, 0, 0)
+                    assertEqual("${dnsKey["action"]}", "dns")
+                    assertEqual(dnsKey["index"], 2)
+
+                    // Cutoff missed after 2 attempts -> jumps directly to submit!
+                    val missedCutoffVals: List<Int> = listOf(12000, 11500, 0, 0, 0)
+                    val afterCut: Any = resolveAttemptKeyAction("Enter", 1, 5, missedCutoffVals, 2, 10000)
+                    assertEqual("${afterCut["target"]}", "submit")
+                }
+            },
+            {
+                runner.testSync("Statistical outlier sanity check flags 2s solve in a 20s average and ignores DNF/DNS") {
+                    // User's exact scenario: 2.00s solve in a 20.00s average
+                    val outlierWarn: String = detectOutlierAttemptWarning(listOf(2010, 200, 1985, 2045, 1990), "333")
+                    assertOk(outlierWarn.length > 0, "Expected outlier warning for 2.00s solve in 20s average")
+                    assertOk(outlierWarn.includes("Attempt 2"), "Expected warning to identify Attempt 2")
+
+                    // Normal consistent solves -> no warning
+                    val normalWarn: String = detectOutlierAttemptWarning(listOf(1950, 2010, 2045, 1990, 2020), "333")
+                    assertEqual(normalWarn, "")
+
+                    // DNF / DNS should NEVER trigger false outlier warnings
+                    val dnfWarn: String = detectOutlierAttemptWarning(listOf(1950, DNF_VALUE, 2040, DNS_VALUE, 1980), "333")
+                    assertEqual(dnfWarn, "")
+
+                    // Massive slow typo (120.00s in a 12s average) -> flagged
+                    val slowTypo: String = detectOutlierAttemptWarning(listOf(1210, 1185, 12000, 1240, 1195), "333")
+                    assertOk(slowTypo.length > 0, "Expected warning for 120.00s typo in 12s average")
+                }
+            },
+            {
+                runner.testSync("Record check & outlier confirmation guard blocks submit until confirmed") {
+                    demoSandbox.reset()
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "333-r1", "scoretake")
+
+                    // Inject global records snapshot with 333 WR single = 305, WR avg = 400
+                    val snap: Any = JSON.parse("{\"records\":{\"world_records\":{\"333\":{\"single\":305,\"average\":400}},\"continental_records\":{\"_North America\":{\"333\":{\"single\":313,\"average\":450}}},\"national_records\":{\"USA\":{\"333\":{\"single\":313,\"average\":450}}}},\"isoMap\":{\"US\":{\"id\":\"USA\",\"continentId\":\"_North America\"}}}")
+                    vm.globalRecordsSnapshot = snap
+
+                    // Potential record detection helper
+                    val recWarnings: List<String> = detectPotentialRecordsForSubmission("333", "a", "US", 295, 420, snap)
+                    assertEqual(recWarnings.length, 2)
+                    assertOk(recWarnings[0].includes("WR Single"), "Expected WR Single warning")
+                    assertOk(recWarnings[1].includes("NAR Average"), "Expected NAR Average warning")
+
+                    // Keyboard search selection with Up/Down + Enter
+                    vm.handleCompSearchChange("4")
+                    val entered: Boolean = vm.handleCompSearchKeyDown("Enter")
+                    assertEqual(entered, true)
+                    assertEqual(vm.scoretakeRegId.value, 9004) // Luke Garrett (US, #4)
+
+                    // Enter a WR single (2.90) + 20s average -> triggers BOTH record & outlier confirmation!
+                    vm.updateAttemptInput(0, "2000")
+                    vm.updateAttemptInput(1, "290")
+                    vm.updateAttemptInput(2, "2010")
+                    vm.updateAttemptInput(3, "1995")
+                    vm.updateAttemptInput(4, "2005")
+                    vm.submitOrBatchCurrentResult(false)
+
+                    assertOk(vm.pendingConfirmPrompt.value != null, "Expected confirmation prompt before submitting WR/outlier")
+                    assertEqual(vm.pendingConfirmPrompt.value.isRecord, true)
+                    assertEqual(vm.pendingConfirmPrompt.value.isOutlier, true)
+
+                    // Confirming commits the result and clears prompt
+                    vm.confirmPendingSubmission()
+                    assertEqual(vm.pendingConfirmPrompt.value, null)
+                    assertEqual(vm.scoretakeFeedbackIsError.value, false)
+                }
+            },
+            {
+                runner.testSync("Double Check tracks submission stack in reverse order and Batch Mode queues & flushes") {
+                    demoSandbox.reset()
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "333-r1", "scoretake")
+
+                    // Submit #1, then #2, then #3 in order
+                    vm.selectCompetitorForScoretaking(9001, false)
+                    vm.updateAttemptInput(0, "510")
+                    vm.updateAttemptInput(1, "520")
+                    vm.updateAttemptInput(2, "530")
+                    vm.updateAttemptInput(3, "540")
+                    vm.updateAttemptInput(4, "550")
+                    vm.submitOrBatchCurrentResult(true)
+
+                    vm.selectCompetitorForScoretaking(9002, false)
+                    vm.updateAttemptInput(0, "610")
+                    vm.updateAttemptInput(1, "620")
+                    vm.updateAttemptInput(2, "630")
+                    vm.updateAttemptInput(3, "640")
+                    vm.updateAttemptInput(4, "650")
+                    vm.submitOrBatchCurrentResult(true)
+
+                    vm.selectCompetitorForScoretaking(9003, false)
+                    vm.updateAttemptInput(0, "710")
+                    vm.updateAttemptInput(1, "720")
+                    vm.updateAttemptInput(2, "730")
+                    vm.updateAttemptInput(3, "740")
+                    vm.updateAttemptInput(4, "750")
+                    vm.submitOrBatchCurrentResult(true)
+
+                    // Enter Double Check: newest-first stack order (#3 -> #2 -> #1)
+                    vm.enterDoubleCheck()
+                    assertEqual(vm.doubleCheckActive.value, true)
+                    assertEqual(vm.scoretakeRegId.value, 9003)
+
+                    vm.markCurrentDoubleCheckVerified()
+                    assertEqual(vm.scoretakeRegId.value, 9002)
+
+                    vm.doubleCheckStep(1)
+                    assertEqual(vm.scoretakeRegId.value, 9001)
+
+                    // Toggle to oldest-first order
+                    vm.toggleDoubleCheckOrder()
+                    assertEqual(vm.doubleCheckReverseOrder.value, false)
+                    vm.exitDoubleCheck()
+
+                    // Batch Mode: toggling batch mode queues results without immediately modifying round until flush
+                    vm.batchModeEnabled.value = true
+                    vm.selectCompetitorForScoretaking(9004, false)
+                    vm.updateAttemptInput(0, "810")
+                    vm.updateAttemptInput(1, "820")
+                    vm.updateAttemptInput(2, "830")
+                    vm.updateAttemptInput(3, "840")
+                    vm.updateAttemptInput(4, "850")
+                    vm.submitOrBatchCurrentResult(true)
+                    assertEqual(vm.batchQueue.value.length, 1)
+                    assertEqual(vm.scoretakeRegId.value, 0) // Cleared and ready for next scorecard!
+
+                    vm.flushBatchQueue()
+                    assertEqual(vm.batchQueue.value.length, 0)
+                }
+            },
+            {
+                runner.testSync("WCA advancement rules enforce Reg 9m, 9p1 (>=25% eliminated), 9p4 (no DNF/DNS), and Green vs Yellow highlighting") {
+                    // Reg 9m1-9m3 limits
+                    assertEqual(maxSubsequentRoundsForCompetitors(7), 0)
+                    assertEqual(maxSubsequentRoundsForCompetitors(15), 1)
+                    assertEqual(maxSubsequentRoundsForCompetitors(99), 2)
+                    assertEqual(maxSubsequentRoundsForCompetitors(100), 3)
+
+                    // Reg 9p1 audit warning when 12 of 14 advance (max allowed is floor(14 * 0.75) = 10)
+                    val badRound = RoundInfo("333-r1", "333", 1, "a", "open", 14, 14, 60000, listOf(), 0, 0, listOf(), "registrations", "ranking", 12, 0)
+                    val auditBad = auditRoundAdvancement(badRound, 2, 14)
+                    assertEqual(auditBad.valid, false)
+                    assertEqual(auditBad.maxAdvancingAllowed, 10)
+                    assertOk(auditBad.warnings.length >= 1, "Expected Reg 9p1 warning")
+
+                    // Guaranteed (Green) vs Likely (Yellow) on an open round of 16 advancing top 8, with 12 completed (4 remaining)
+                    val openRd = RoundInfo("333-r1", "333", 1, "a", "open", 16, 12, 60000, listOf(), 0, 0, listOf(), "registrations", "ranking", 8, 0)
+                    var results12: List<LiveResultItem> = listOf()
+                    var i: Int = 1
+                    while (i <= 11) {
+                        results12 = results12.concat(listOf(makeTestResult(100 + i, i, 500 + i * 10, 600 + i * 10, listOf(LiveAttemptItem(1, 500 + i * 10)), i <= 8, false)))
+                        i = i + 1
+                    }
+                    // #12 is all DNF (Reg 9p4: cannot advance even if inside spots!)
+                    results12 = results12.concat(listOf(makeTestResult(112, 12, DNF_VALUE, DNF_VALUE, listOf(LiveAttemptItem(1, DNF_VALUE)), false, false)))
+
+                    val statusMap: Any = computeAdvancementStatuses(results12, 16, openRd, false, "a")
+                    // With 4 remaining and top 8 advancing:
+                    // pos 1..4 -> pos + 4 <= 8 -> GUARANTEED GREEN!
+                    assertEqual(statusMap["101"].guaranteed, true)
+                    assertEqual(statusMap["104"].guaranteed, true)
+                    assertEqual(statusMap["104"].likely, false)
+                    // pos 5..8 -> pos + 4 > 8 -> LIKELY YELLOW!
+                    assertEqual(statusMap["105"].advancing, true)
+                    assertEqual(statusMap["105"].guaranteed, false)
+                    assertEqual(statusMap["105"].likely, true)
+                    assertEqual(statusMap["108"].likely, true)
+                    // pos 9..11 -> not advancing
+                    assertEqual(statusMap["109"].advancing, false)
+
+                    // Final round: top 3 with valid solve -> Green Podium; DNF in top 3 -> NOT podium (Reg 9p4)
+                    val finalRd = RoundInfo("333-r2", "333", 2, "a", "open", 4, 4, 60000, listOf(), 0, 0, listOf(), "round", "", 0, 0)
+                    val finalRes: List<LiveResultItem> = listOf(
+                        makeTestResult(201, 1, 500, 600, listOf(LiveAttemptItem(1, 500)), false, false),
+                        makeTestResult(202, 2, 550, 650, listOf(LiveAttemptItem(1, 550)), false, false),
+                        makeTestResult(203, 3, DNF_VALUE, DNF_VALUE, listOf(LiveAttemptItem(1, DNF_VALUE)), false, false)
+                    )
+                    val finalMap: Any = computeAdvancementStatuses(finalRes, 4, finalRd, true, "a")
+                    assertEqual(finalMap["201"].podium, true)
+                    assertEqual(finalMap["201"].guaranteed, true)
+                    assertEqual(finalMap["202"].podium, true)
+                    assertEqual(finalMap["203"].podium, false)
+                    assertEqual(finalMap["203"].advancing, false)
+                }
+            },
+            {
+                runner.testSync("Dual Round R2 inherits all competitors from linked R1 (Reg 9v5/9v5a) and BPA/WPA computes projected pace") {
+                    val c1 = LiveCompetitor(1, 11, 1, "Alice", "US", "2020ALIC01")
+                    val c2 = LiveCompetitor(2, 12, 2, "Bob", "US", "2020BOBB01")
+                    val r1 = RoundPayload("333-r1", 1, "a", "333", 60000, listOf(), 0, 0, listOf("333-r1", "333-r2"), 2, "h1", listOf(c1, c2), listOf(
+                        makeTestResult(1, 1, 700, 800, listOf(LiveAttemptItem(1, 700))),
+                        makeTestResult(2, 2, 900, 1000, listOf(LiveAttemptItem(1, 900)))
+                    ))
+                    // R2 currently empty on ILR before results entered
+                    val r2Empty = RoundPayload("333-r2", 2, "a", "333", 60000, listOf(), 0, 0, listOf("333-r1", "333-r2"), 0, "h2", listOf(), listOf())
+                    val hydratedR2: RoundPayload = hydrateDualRoundPayload(r2Empty, listOf(r1, r2Empty))
+                    assertEqual(hydratedR2.competitors.length, 2)
+                    assertEqual(hydratedR2.results.length, 2)
+
+                    // BPA/WPA projected pace for 4-solve competitor
+                    val fourSolves: List<Int> = listOf(800, 850, 900, 950, 0)
+                    val bw: List<Int> = computeBpaAndWpa(fourSolves, "a", "333")
+                    assertEqual(bw[0], 850) // BPA: (800+850+900)/3 = 850
+                    assertEqual(bw[1], 900) // WPA: (850+900+950)/3 = 900
+
+                    val standings: List<LiveResultItem> = listOf(
+                        makeTestResult(1, 1, 700, 820, listOf(LiveAttemptItem(1, 700))),
+                        makeTestResult(2, 2, 850, 880, listOf(LiveAttemptItem(1, 850))),
+                        makeTestResult(3, 3, 910, 960, listOf(LiveAttemptItem(1, 910)))
+                    )
+                    val pace = computeProjectedPace(bw[0], bw[1], standings, 99, "a", "333")
+                    // 850 beats #2 (880) -> bestPos = 2; 900 loses to #2 (880) -> worstPos = 3; projectedMid 875 beats #2 -> projectedPos = 2!
+                    assertEqual(pace.bestPos, 2)
+                    assertEqual(pace.worstPos, 3)
+                    assertEqual(pace.projectedPos, 2)
+
+                    val inProg = makeTestResult(99, 4, 800, 0, listOf(LiveAttemptItem(1, 800), LiveAttemptItem(2, 850), LiveAttemptItem(3, 900), LiveAttemptItem(4, 950)))
+                    val cmpProj: Int = compareLiveResultsWithProjection(inProg, standings[1], "a", "333", 5)
+                    assertOk(cmpProj < 0, "Expected 4-solve competitor on 8.75 pace to rank ahead of 8.80 completed average")
+                }
+            },
+            {
+                runner.testSync("Tab/Person hash routing, My Results detection, WCA profile URL, onsite link, and FTO uppercase work cleanly") {
+                    assertEqual(eventShortName("fto"), "FTO")
+                    assertEqual(eventName("fto"), "FTO")
+                    assertEqual(eventShortName("kilo"), "KILO")
+                    assertEqual(wcaPersonProfileUrl("2014NIEL03"), "https://www.worldcubeassociation.org/persons/2014NIEL03")
+                    assertEqual(wcaOnsiteRegistrationUrl("MyComp2026"), "https://www.worldcubeassociation.org/competitions/MyComp2026/registrations/add")
+
+                    demoSandbox.reset()
+                    val vm: AppViewModel = AppViewModel()
+                    assertEqual(vm.buildCompetitionHash("Comp2026", "scoretake", "333-r1", 0), "/comp/Comp2026/round/333-r1/scoretake")
+                    assertEqual(vm.buildCompetitionHash("Comp2026", "podiums", "333-r1", 0), "/comp/Comp2026/podiums")
+                    assertEqual(vm.buildCompetitionHash("Comp2026", "person", "333-r1", 9003), "/comp/Comp2026/person/9003")
+
+                    val parsedScore: Any = vm.parseHashRoute("#/comp/Comp2026/round/333-r2/scoretake")
+                    assertEqual("${parsedScore["tab"]}", "scoretake")
+                    assertEqual("${parsedScore["roundId"]}", "333-r2")
+
+                    val parsedPerson: Any = vm.parseHashRoute("#/comp/Comp2026/person/9003")
+                    assertEqual("${parsedPerson["tab"]}", "person")
+                    assertEqual(parsedPerson["personRegId"], 9003)
+
+                    // Logged-in user competing in Demo Sandbox gets automatic "My Results" shortcut
+                    vm.currentUser.value = AuthUser(id = 103, name = "Max Park", wcaId = "2012PARK03", avatarUrl = "", countryIso2 = "US")
+                    vm.openCompetition(demoCompetitionSummary(), "333-r1", "results")
+                    assertEqual(vm.myCompetitionRegId.value, 9003)
+
+                    vm.openMyResultsInCurrentComp()
+                    assertEqual(vm.competitionTab.value, "person")
+                    assertEqual(vm.selectedPerson.value.name, "Max Park")
+                    assertEqual(vm.selectedPerson.value.wcaId, "2012PARK03")
+                }
+            },
+            {
+                runner.testAsync("Bulk quit, Reg 9p3 replacement, and Scoretakers add/remove call exact WCA ILR endpoints") {
+                    demoSandbox.reset()
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "333-r2", "scoretake")
+                    // Competitor 9008 has 0 attempts in 333-r2 -> selectAllNoResultCompetitorsForQuit picks 9008
+                    vm.selectAllNoResultCompetitorsForQuit()
+                    assertDeepEqual(vm.selectedQuitRegIds.value, listOf(9008))
+                    vm.bulkQuitSelectedCompetitors(false)
+                    assertEqual(vm.currentRoundPayload.value.competitors.length, 7)
+
+                    // Re-add via Reg 9p3 addPersonToCurrentRound
+                    vm.addPersonToCurrentRound(9008)
+                    assertEqual(vm.currentRoundPayload.value.competitors.length, 8)
+
+                    // Verify live ILR HTTP calls for bulk_quit, next_if_quit, and scoretakers POST/DELETE
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+                    val calls: Any = JSON.parse("[]")
+                    g["fetch"] = { url, opts ->
+                        val method: String = if (opts != null && opts.method != null) "${opts.method}" else "GET"
+                        calls.push("${method} ${url}")
+                        if ("${url}".includes("/next_if_quit")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"status\":\"ok\",\"next_advancing\":[{\"id\":501,\"user_id\":51,\"registrant_id\":15,\"name\":\"Next Up\",\"country_iso2\":\"US\",\"wca_id\":\"\"}]}"), 200))
+                        }
+                        if ("${url}".includes("/scoretakers")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"user_id\":888,\"name\":\"Helper Scoretaker\"}"), 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"status\":\"ok\",\"quit\":2}"), 200))
+                    }
+
+                    return fetchNextIfQuit("production", "tok", "TestComp2026", "333-r2", listOf(10, 11))
+                        .then { nextList ->
+                            assertEqual(nextList.length, 1)
+                            assertEqual(nextList[0].name, "Next Up")
+                            return bulkQuitCompetitorsFromRound("production", "tok", "TestComp2026", "333-r2", listOf(10, 11), listOf(501))
+                        }
+                        .then { bq ->
+                            return addCompetitionScoretaker("production", "tok", "TestComp2026", 888)
+                        }
+                        .then { added ->
+                            assertEqual(added.userId, 888)
+                            assertEqual(added.name, "Helper Scoretaker")
+                            return removeCompetitionScoretaker("production", "tok", "TestComp2026", 888)
+                        }
+                        .then { removed ->
+                            g["fetch"] = origFetch
+                            assertOk("${calls[0]}".includes("GET ") && "${calls[0]}".includes("/live/rounds/333-r2/next_if_quit"), "Expected next_if_quit call")
+                            assertOk("${calls[1]}".includes("DELETE ") && "${calls[1]}".includes("/live/rounds/333-r2/bulk_quit") && "${calls[1]}".includes("advancing_ids[]=501"), "Expected bulk_quit call with advancing_ids")
+                            assertOk("${calls[2]}".includes("POST ") && "${calls[2]}".includes("/api/v1/competitions/TestComp2026/scoretakers"), "Expected POST scoretakers")
+                            assertOk("${calls[3]}".includes("DELETE ") && "${calls[3]}".includes("/api/v1/competitions/TestComp2026/scoretakers/888"), "Expected DELETE scoretakers/:user_id")
+                            return null
+                        }
+                        .catch { err ->
+                            g["fetch"] = origFetch
+                            throw err
+                        }
+                }
+            }
+        )
+    )
+}

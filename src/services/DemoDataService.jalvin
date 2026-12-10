@@ -639,6 +639,96 @@ class DemoSandboxStore {
             results = ranked
         )
     }
+
+    fun quitDemoCompetitor(roundId: String, registrationId: Int) {
+        val p: RoundPayload = this.getRound(roundId)
+        val remainingComps: List<LiveCompetitor> = p.competitors.filter { c -> c.id != registrationId }
+        val remainingRes: List<LiveResultItem> = p.results.filter { r -> r.registrationId != registrationId }
+        val completedCount: Int = remainingRes.filter { r -> r.attempts.length > 0 }.length
+        this.roundPayloads[roundId] = RoundPayload(
+            id = p.id,
+            roundId = p.roundId,
+            format = p.format,
+            eventId = p.eventId,
+            timeLimitCentiseconds = p.timeLimitCentiseconds,
+            cumulativeRoundIds = p.cumulativeRoundIds,
+            cutoffAttempts = p.cutoffAttempts,
+            cutoffResult = p.cutoffResult,
+            linkedRounds = p.linkedRounds,
+            completedCompetitors = completedCount,
+            stateHash = "demo-quit-${Date().toISOString()}",
+            competitors = remainingComps,
+            results = remainingRes
+        )
+    }
+
+    fun addDemoCompetitor(roundId: String, registrationId: Int) {
+        val p: RoundPayload = this.getRound(roundId)
+        for (existing in p.competitors) {
+            if (existing.id == registrationId) {
+                return
+            }
+        }
+        var found: Any = null
+        for (c in demoCompetitors()) {
+            if (c.id == registrationId) {
+                found = c
+            }
+        }
+        if (found == null) {
+            return
+        }
+        val nextComps: List<LiveCompetitor> = p.competitors.concat(listOf(found))
+        val nextRes: List<LiveResultItem> = p.results.concat(
+            listOf(
+                LiveResultItem(
+                    globalPos = 0,
+                    localPos = 0,
+                    registrationId = found.id,
+                    best = 0,
+                    average = 0,
+                    singleRecordTag = "",
+                    averageRecordTag = "",
+                    advancing = false,
+                    advancingQuestionable = false,
+                    lastAttemptEnteredAt = "",
+                    eventId = p.eventId,
+                    roundWcifId = p.id,
+                    attempts = listOf()
+                )
+            )
+        )
+        this.roundPayloads[roundId] = RoundPayload(
+            id = p.id,
+            roundId = p.roundId,
+            format = p.format,
+            eventId = p.eventId,
+            timeLimitCentiseconds = p.timeLimitCentiseconds,
+            cumulativeRoundIds = p.cumulativeRoundIds,
+            cutoffAttempts = p.cutoffAttempts,
+            cutoffResult = p.cutoffResult,
+            linkedRounds = p.linkedRounds,
+            completedCompetitors = p.completedCompetitors,
+            stateHash = "demo-add-${Date().toISOString()}",
+            competitors = nextComps,
+            results = nextRes
+        )
+    }
+
+    fun getDemoAddableCompetitors(roundId: String): List<LiveCompetitor> {
+        val p: RoundPayload = this.getRound(roundId)
+        val inRound: Any = JSON.parse("{}")
+        for (c in p.competitors) {
+            inRound["${c.id}"] = true
+        }
+        var addable: List<LiveCompetitor> = listOf()
+        for (c in demoCompetitors()) {
+            if (!inRound["${c.id}"]) {
+                addable = addable.concat(listOf(c))
+            }
+        }
+        return addable
+    }
 }
 
 val demoSandbox = DemoSandboxStore()

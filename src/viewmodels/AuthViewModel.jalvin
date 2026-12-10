@@ -1,0 +1,337 @@
+import @jalvin/runtime.ViewModel
+import @jalvin/runtime.MutableStateFlow
+import @jalvin/runtime.listOf
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.StaffedCompetition
+import src.services.WcaApiService.jsonStr
+import src.services.WcaApiService.buildOAuthImplicitUrl
+import src.services.WcaApiService.fetchMe
+import src.services.WcaApiService.fetchManagedCompetitions
+import src.services.WcaApiService.fetchUserUpcomingAndOngoingCompetitions
+import src.services.WcaApiService.fetchCompetitionScoretakerIds
+import src.services.WcaApiService.compareStaffedCompetitions
+import src.utils.I18n.detectBrowserLocale
+import src.utils.I18n.normalizeLocale
+
+class AuthViewModel : ViewModel() {
+    // Theme & Global Translations
+    val theme = MutableStateFlow("light") // "light" | "dark"
+    val locale = MutableStateFlow("en")
+    val langMenuOpen = MutableStateFlow(false)
+
+    // Environment, OAuth & User Profile
+    val apiEnv = MutableStateFlow("production")
+    val oauthClientId = MutableStateFlow("")
+    val oauthRedirectUri = MutableStateFlow("")
+    val accessToken = MutableStateFlow("")
+    val currentUser: Any = MutableStateFlow(null)
+    val authModalOpen = MutableStateFlow(false)
+    val legalModalOpen = MutableStateFlow(false)
+    val authStatusMessage = MutableStateFlow("")
+    val cubingChinaWsUrl = MutableStateFlow("wss://cubing.com/ws")
+
+    // User's Managed & Staffed Competitions
+    val managedCompetitionIds = MutableStateFlow(listOf<String>())
+    val staffedCompetitions = MutableStateFlow(listOf<StaffedCompetition>())
+    val isLoadingStaffedComps = MutableStateFlow(false)
+
+    var onAuthStateChanged: () -> Unit = {}
+
+    fun loadSavedSettings() {
+        try {
+            val gCfg: Any = globalThis
+            val buildCfg: Any = gCfg["__COMPRESULTS_CONFIG__"]
+            val cfgClient: String = jsonStr(buildCfg, "oauthClientId", "").trim()
+            if (cfgClient.length > 0) {
+                this.oauthClientId.value = cfgClient
+            }
+            val cfgRedirect: String = jsonStr(buildCfg, "oauthRedirectUri", "").trim()
+            if (cfgRedirect.length > 0) {
+                this.oauthRedirectUri.value = cfgRedirect
+            }
+        } catch (e: Error) {}
+        try {
+            val ls: Any = localStorage
+            val savedToken: Any = ls.getItem("wca_live_token")
+            if (savedToken != null) {
+                this.accessToken.value = "${savedToken}"
+            }
+            val savedWs: Any = ls.getItem("wca_live_cc_ws")
+            if (savedWs != null && "${savedWs}".length > 0) {
+                this.cubingChinaWsUrl.value = "${savedWs}"
+            }
+            val savedTheme: Any = ls.getItem("wca_live_theme")
+            if (savedTheme == "dark" || savedTheme == "light") {
+                this.theme.value = "${savedTheme}"
+            } else {
+                val g: Any = globalThis
+                val w: Any = g["window"]
+                if (w != null && w.matchMedia != null && w.matchMedia("(prefers-color-scheme: dark)").matches) {
+                    this.theme.value = "dark"
+                }
+            }
+            val savedLocale: Any = ls.getItem("wca_live_locale")
+            if (savedLocale != null && "${savedLocale}".length > 0) {
+                this.locale.value = normalizeLocale("${savedLocale}")
+            } else {
+                this.locale.value = detectBrowserLocale()
+            }
+        } catch (e: Error) {}
+        this.applyThemeToDom(this.theme.value)
+        this.applyLocaleToDom(this.locale.value)
+    }
+
+    fun saveSettings() {
+        try {
+            val ls: Any = localStorage
+            ls.setItem("wca_live_env", this.apiEnv.value)
+            ls.setItem("wca_live_client_id", this.oauthClientId.value)
+            ls.setItem("wca_live_cc_ws", this.cubingChinaWsUrl.value)
+            ls.setItem("wca_live_theme", this.theme.value)
+            ls.setItem("wca_live_locale", this.locale.value)
+            if (this.accessToken.value.length > 0) {
+                ls.setItem("wca_live_token", this.accessToken.value)
+            } else {
+                ls.removeItem("wca_live_token")
+            }
+        } catch (e: Error) {}
+    }
+
+    fun applyThemeToDom(mode: String) {
+        try {
+            val g: Any = globalThis
+            val doc: Any = g["document"]
+            if (doc != null && doc.documentElement != null) {
+                doc.documentElement.setAttribute("data-theme", mode)
+            }
+        } catch (e: Error) {}
+    }
+
+    fun applyLocaleToDom(code: String) {
+        try {
+            val g: Any = globalThis
+            val doc: Any = g["document"]
+            if (doc != null && doc.documentElement != null) {
+                doc.documentElement.lang = code
+            }
+        } catch (e: Error) {}
+    }
+
+    fun setTheme(mode: String) {
+        val next: String = if (mode == "dark") "dark" else "light"
+        this.theme.value = next
+        this.applyThemeToDom(next)
+        this.saveSettings()
+    }
+
+    fun toggleTheme() {
+        val next: String = if (this.theme.value == "dark") "light" else "dark"
+        this.setTheme(next)
+    }
+
+    fun setLocale(code: String) {
+        val norm: String = normalizeLocale(code)
+        this.locale.value = norm
+        this.applyLocaleToDom(norm)
+        this.saveSettings()
+    }
+
+    fun handleOAuthCallbackFromHash() {
+        try {
+            val loc: Any = window.location
+            val hash: String = "${loc.hash}"
+            if (hash.includes("access_token=")) {
+                val queryPart: String = if (hash.startsWith("#")) hash.substring(1) else hash
+                val pairs: Any = queryPart.split("&")
+                var i: Int = 0
+                while (i < pairs.length) {
+                    val kv: Any = "${pairs[i]}".split("=")
+                    if (kv.length >= 2 && "${kv[0]}" == "access_token") {
+                        val tok: String = decodeURIComponent("${kv[1]}")
+                        this.accessToken.value = tok
+                        this.saveSettings()
+                        this.authStatusMessage.value = "Signed in with WCA OAuth!"
+                    }
+                    i = i + 1
+                }
+                window.history.replaceState(null, "", "${loc.pathname}${loc.search}#/")
+            }
+        } catch (e: Error) {}
+    }
+
+    fun updateOauthClientId(cid: String) {
+        this.oauthClientId.value = cid
+        this.saveSettings()
+    }
+
+    fun updateCubingChinaWsUrl(url: String) {
+        this.cubingChinaWsUrl.value = url
+        this.saveSettings()
+    }
+
+    fun loginWithManualToken(token: String) {
+        val clean: String = token.trim()
+        if (clean.length == 0) {
+            this.authStatusMessage.value = "Please enter a valid WCA Bearer access token."
+            return
+        }
+        this.accessToken.value = clean
+        this.saveSettings()
+        this.refreshCurrentUser()
+    }
+
+    fun isManagedCompetition(compId: String): Boolean {
+        for (mid in this.managedCompetitionIds.value) {
+            if (mid == compId) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun discoverScoretakerCompetitions(userId: Int, existingStaffed: List<StaffedCompetition>) {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        if (userId <= 0 || this.accessToken.value.length == 0) {
+            this.isLoadingStaffedComps.value = false
+            return
+        }
+        val seenIds: Any = JSON.parse("{}")
+        for (sc in existingStaffed) {
+            seenIds[sc.competition.id] = true
+        }
+        val token: String = this.accessToken.value
+        val env: String = this.apiEnv.value
+
+        fetchUserUpcomingAndOngoingCompetitions(env, userId)
+            .catch { err -> listOf<CompetitionSummary>() }
+            .then { candidates ->
+                var toCheck: List<CompetitionSummary> = listOf()
+                for (c in candidates) {
+                    if (!seenIds[c.id] && toCheck.length < 5) {
+                        seenIds[c.id] = true
+                        toCheck = toCheck.concat(listOf(c))
+                    }
+                }
+                if (toCheck.length == 0) {
+                    this.isLoadingStaffedComps.value = false
+                    return null
+                }
+                var checks: List<Any> = listOf()
+                for (cand in toCheck) {
+                    val compItem: CompetitionSummary = cand
+                    val checkOne: Any = fetchCompetitionScoretakerIds(env, token, compItem.id)
+                        .then { sIds ->
+                            var isScore: Boolean = false
+                            for (sid in sIds) {
+                                if (sid == userId) { isScore = true }
+                            }
+                            if (isScore) {
+                                return StaffedCompetition(competition = compItem, roleLabel = "Scoretaker")
+                            }
+                            return null
+                        }
+                        .catch { err -> null }
+                    checks = checks.concat(listOf(checkOne))
+                }
+                return PromiseCtor.all(checks).then { extraList ->
+                    var merged: List<StaffedCompetition> = existingStaffed
+                    for (ex in extraList) {
+                        if (ex != null) {
+                            merged = merged.concat(listOf(ex))
+                        }
+                    }
+                    this.staffedCompetitions.value = merged.slice().sort { a, b -> compareStaffedCompetitions(a, b) }
+                    this.isLoadingStaffedComps.value = false
+                    return null
+                }
+            }
+            .catch { err ->
+                this.isLoadingStaffedComps.value = false
+                return null
+            }
+    }
+
+    fun refreshCurrentUser(): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        if (this.accessToken.value.length == 0) {
+            this.currentUser.value = null
+            this.managedCompetitionIds.value = listOf()
+            this.staffedCompetitions.value = listOf()
+            this.isLoadingStaffedComps.value = false
+            this.onAuthStateChanged()
+            return PromiseCtor.resolve(null)
+        }
+        this.isLoadingStaffedComps.value = true
+        return fetchMe(this.apiEnv.value, this.accessToken.value)
+            .then { user ->
+                this.currentUser.value = user
+                this.authStatusMessage.value = "Connected as ${user.name}"
+                this.onAuthStateChanged()
+                return fetchManagedCompetitions(this.apiEnv.value, this.accessToken.value, user.id)
+                    .catch { err -> listOf<StaffedCompetition>() }
+                    .then { staffed ->
+                        var ids: List<String> = listOf()
+                        for (sc in staffed) {
+                            ids = ids.concat(listOf(sc.competition.id))
+                        }
+                        this.managedCompetitionIds.value = ids
+                        this.staffedCompetitions.value = staffed
+                        this.onAuthStateChanged()
+                        this.discoverScoretakerCompetitions(user.id, staffed)
+                        return user
+                    }
+            }
+            .catch { err ->
+                this.currentUser.value = null
+                this.managedCompetitionIds.value = listOf()
+                this.staffedCompetitions.value = listOf()
+                this.isLoadingStaffedComps.value = false
+                this.onAuthStateChanged()
+                this.authStatusMessage.value = "Token saved, but could not verify profile (${err})"
+                return null
+            }
+    }
+
+    fun getWcaOAuthUrl(): String {
+        val cid: String = this.oauthClientId.value.trim()
+        if (cid.length == 0) {
+            return ""
+        }
+        try {
+            val loc: Any = window.location
+            val configuredRedirect: String = this.oauthRedirectUri.value.trim()
+            val rawRedirect: String = if (configuredRedirect.length > 0) configuredRedirect else "${loc.origin}${loc.pathname}"
+            val redirectUri: String = rawRedirect.replace("://127.0.0.1", "://localhost")
+            return buildOAuthImplicitUrl(this.apiEnv.value, cid, redirectUri)
+        } catch (e: Error) {
+            return ""
+        }
+    }
+
+    fun startWcaOAuthLogin() {
+        val url: String = this.getWcaOAuthUrl()
+        if (url.length == 0) {
+            this.authStatusMessage.value = "WCA OAuth is not configured for this deployment yet (missing VITE_WCA_OAUTH_CLIENT_ID)."
+            return
+        }
+        try {
+            val loc: Any = window.location
+            loc.assign(url)
+        } catch (e: Error) {
+            this.authStatusMessage.value = "Could not open OAuth redirect."
+        }
+    }
+
+    fun signOut() {
+        this.accessToken.value = ""
+        this.currentUser.value = null
+        this.managedCompetitionIds.value = listOf()
+        this.staffedCompetitions.value = listOf()
+        this.isLoadingStaffedComps.value = false
+        this.authStatusMessage.value = "Signed out."
+        this.saveSettings()
+        this.onAuthStateChanged()
+    }
+}

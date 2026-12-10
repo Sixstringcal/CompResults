@@ -1,27 +1,46 @@
 import @jalvin/runtime.listOf
+import @jalvin/runtime.jalvinCreateElement
+import @jalvin/runtime.viewModel
+import @jalvin/runtime.collectAsState
 import @jalvin/ui.Box
 import @jalvin/ui.Row
 import @jalvin/ui.Column
 import @jalvin/ui.Text
 import @jalvin/ui.Button
-import @jalvin/ui.Input
 import @jalvin/ui.Modifier
 import @jalvin/ui.TextStyle
 import src.models.WcaModels.CompetitionSummary
 import src.models.WcaModels.RoundInfo
 import src.models.WcaModels.RoundPayload
 import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.LiveResultItem
 import src.models.WcaModels.QueuedSubmission
+import src.models.WcaModels.SubmissionHistoryEntry
+import src.models.WcaModels.RoundAdvancementAudit
+import src.models.WcaModels.ScoretakerEntry
+import src.models.WcaModels.WcaUserSearchResult
+import src.services.WcaApiService.wcaOnsiteRegistrationUrl
+import src.viewmodels.AppViewModel.appViewModel
+import src.viewmodels.AuthViewModel.AuthViewModel
+import src.viewmodels.CompetitionViewModel.CompetitionViewModel
+import src.viewmodels.ScoretakerViewModel.ScoretakerViewModel
 import src.utils.WcaEvents.eventName
 import src.utils.WcaEvents.roundStateLabel
 import src.utils.WcaFormat.expectedSolveCount
 import src.utils.WcaFormat.formatName
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.formatShowsAverage
+import src.utils.WcaFormat.formatTimeLimitLabel
+import src.utils.WcaFormat.formatCutoffLabel
+import src.utils.WcaFormat.formatAdvancementCriteriaLabel
 import src.utils.WcaFormat.computeBest
 import src.utils.WcaFormat.computeAverage
 import src.utils.WcaFormat.computeBpaAndWpa
 import src.utils.WcaFormat.validateAttemptsWarning
+import src.utils.WcaFormat.filterAndRankCompetitors
+import src.utils.WcaFormat.compareLiveResults
+import src.utils.WcaFormat.computeAdvancementStatuses
+import src.utils.WcaFormat.auditRoundAdvancement
 
 fun findCompInRound(comps: List<LiveCompetitor>, regId: Int): Any {
     for (c in comps) {
@@ -32,55 +51,252 @@ fun findCompInRound(comps: List<LiveCompetitor>, regId: Int): Any {
     return null
 }
 
-component fun ScoretakerPanel(
-    comp: CompetitionSummary,
-    rounds: List<RoundInfo>,
-    payload: Any,
-    hasToken: Boolean,
-    scoretakeRegId: Int,
-    compFilter: String,
-    attemptInputs: List<String>,
-    mbldSolvedInputs: List<String>,
-    mbldAttemptedInputs: List<String>,
-    mbldTimeInputs: List<String>,
-    parsedValues: List<Int>,
-    isSubmitting: Boolean,
-    feedback: String,
-    feedbackIsError: Boolean,
-    batchQueue: List<QueuedSubmission>,
-    addableCompetitors: List<LiveCompetitor>,
-    adminStatus: String,
-    onSelectRound: (String) -> Unit,
-    onFilterChange: (String) -> Unit,
-    onSelectCompetitor: (Int) -> Unit,
-    onAttemptChange: (Int, String) -> Unit,
-    onMbldChange: (String, Int, String) -> Unit,
-    onSubmitSingle: () -> Unit,
-    onAddToBatch: () -> Unit,
-    onRemoveFromBatch: (Int, String) -> Unit,
-    onFlushBatch: () -> Unit,
-    onClearCompetitor: () -> Unit,
-    onOpenAuth: () -> Unit,
-    onRoundLifecycle: (String, String) -> Unit,
-    onLoadAddable: () -> Unit,
-    onAddPerson: (Int) -> Unit,
-    onQuitPerson: (Int) -> Unit
+fun findRoundInfoInList(rounds: List<RoundInfo>, roundId: String): Any {
+    for (r in rounds) {
+        if (r.id == roundId) {
+            return r
+        }
+    }
+    return null
+}
+
+fun countRoundsForEvent(rounds: List<RoundInfo>, eventId: String): Int {
+    var cnt: Int = 0
+    for (r in rounds) {
+        if (r.eventId == eventId) {
+            cnt = cnt + 1
+        }
+    }
+    return cnt
+}
+
+fun isIntInList(list: List<Int>, target: Int): Boolean {
+    for (v in list) {
+        if (v == target) {
+            return true
+        }
+    }
+    return false
+}
+
+fun hasAttemptsForComp(results: List<LiveResultItem>, regId: Int): Boolean {
+    for (r in results) {
+        if (r.registrationId == regId && r.attempts.length > 0) {
+            return true
+        }
+    }
+    return false
+}
+
+fun isVerifiedInHistory(history: List<SubmissionHistoryEntry>, roundId: String, regId: Int): Boolean {
+    for (h in history) {
+        if (h.roundId == roundId && h.registrationId == regId && h.verified) {
+            return true
+        }
+    }
+    return false
+}
+
+fun attemptValAt(res: LiveResultItem, num: Int): Int {
+    for (a in res.attempts) {
+        if (a.attemptNumber == num) {
+            return a.value
+        }
+    }
+    return 0
+}
+
+// Native keyboard-aware text input supporting id, onKeyDown (with preventDefault), onFocus, onBlur
+component fun KeyAwareInput(
+    id: String,
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    onKeyDownEvent: (Any) -> Unit,
+    onFocusEvent: () -> Unit,
+    onBlurEvent: () -> Unit,
+    disabled: Boolean = false
 ) {
+    val props: Any = JSON.parse("{}")
+    props["id"] = id
+    props["type"] = "text"
+    props["value"] = value
+    props["placeholder"] = placeholder
+    props["disabled"] = disabled
+    props["autoComplete"] = "off"
+    props["spellCheck"] = false
+    props["onInput"] = { e -> onValueChange("${e.target.value}") }
+    props["onKeyDown"] = { e -> onKeyDownEvent(e) }
+    props["onFocus"] = { e -> onFocusEvent() }
+    props["onBlur"] = { e -> onBlurEvent() }
+    val st: Any = JSON.parse("{}")
+    st["width"] = "100%"
+    st["padding"] = "10px 12px"
+    st["fontSize"] = "14px"
+    st["borderRadius"] = "4px"
+    st["boxSizing"] = "border-box"
+    props["style"] = st
+    return jalvinCreateElement("input", props)
+}
+
+component fun NativeCheckbox(
+    id: String,
+    checked: Boolean,
+    label: String,
+    onToggle: () -> Unit
+) {
+    val cbProps: Any = JSON.parse("{}")
+    cbProps["id"] = id
+    cbProps["type"] = "checkbox"
+    cbProps["checked"] = checked
+    cbProps["onChange"] = { e -> onToggle() }
+    val cbStyle: Any = JSON.parse("{}")
+    cbStyle["width"] = "17px"
+    cbStyle["height"] = "17px"
+    cbStyle["cursor"] = "pointer"
+    cbStyle["accentColor"] = "#1565C0"
+    cbStyle["margin"] = "0"
+    cbProps["style"] = cbStyle
+    val cbNode: Any = jalvinCreateElement("input", cbProps)
+
+    val lblProps: Any = JSON.parse("{}")
+    lblProps["htmlFor"] = id
+    val lblStyle: Any = JSON.parse("{}")
+    lblStyle["display"] = "inline-flex"
+    lblStyle["alignItems"] = "center"
+    lblStyle["gap"] = "8px"
+    lblStyle["cursor"] = "pointer"
+    lblStyle["fontSize"] = "14px"
+    lblStyle["fontWeight"] = "500"
+    lblStyle["color"] = "var(--text, #212121)"
+    lblStyle["margin"] = "0"
+    lblProps["style"] = lblStyle
+    return jalvinCreateElement("label", lblProps, cbNode, label)
+}
+
+component fun SubmitPrimaryButton(
+    id: String,
+    label: String,
+    disabled: Boolean,
+    onClick: () -> Unit
+) {
+    val btnProps: Any = JSON.parse("{}")
+    btnProps["id"] = id
+    btnProps["type"] = "button"
+    btnProps["disabled"] = disabled
+    btnProps["onClick"] = { e -> onClick() }
+    val bStyle: Any = JSON.parse("{}")
+    bStyle["width"] = "100%"
+    bStyle["padding"] = "11px 16px"
+    bStyle["borderRadius"] = "6px"
+    bStyle["backgroundColor"] = if (disabled) "#BDBDBD" else "#1565C0"
+    bStyle["color"] = "#FFFFFF"
+    bStyle["fontSize"] = "14px"
+    bStyle["fontWeight"] = "700"
+    bStyle["cursor"] = if (disabled) "default" else "pointer"
+    bStyle["textAlign"] = "center"
+    btnProps["style"] = bStyle
+    return jalvinCreateElement("button", btnProps, label)
+}
+
+component fun ScoretakerPanel() {
+    val authVm: AuthViewModel = viewModel("auth") { appViewModel.auth }
+    val compVm: CompetitionViewModel = viewModel("competition") { appViewModel.competition }
+    val vm: ScoretakerViewModel = viewModel("scoretaker") { appViewModel.scoretaker }
+
+    val comp: Any = collectAsState(compVm.selectedCompetition)
+    if (comp == null) {
+        return Box(modifier = Modifier.Default) {}
+    }
+    val rounds: List<RoundInfo> = collectAsState(compVm.compRounds)
+    val payload: Any = collectAsState(compVm.currentRoundPayload)
+    val accessToken: String = collectAsState(authVm.accessToken)
+    val hasToken: Boolean = accessToken.length > 0
+    val onSelectRound: (String) -> Unit = { rid -> compVm.selectRound(rid) }
+    val onOpenAuth: () -> Unit = { authVm.authModalOpen.value = true }
+    val scoretakeRegId: Int = collectAsState(vm.scoretakeRegId)
+    val compFilter: String = collectAsState(vm.scoretakeCompFilter)
+    val competitorDropdownOpen: Boolean = collectAsState(vm.competitorDropdownOpen)
+    val highlightedCompIndex: Int = collectAsState(vm.highlightedCompIndex)
+    val attemptInputs: List<String> = collectAsState(vm.attemptInputs)
+    val mbldSolvedInputs: List<String> = collectAsState(vm.mbldSolvedInputs)
+    val mbldAttemptedInputs: List<String> = collectAsState(vm.mbldAttemptedInputs)
+    val mbldTimeInputs: List<String> = collectAsState(vm.mbldTimeInputs)
+    val isSubmitting: Boolean = collectAsState(vm.isSubmittingResult)
+    val feedback: String = collectAsState(vm.scoretakeFeedback)
+    val feedbackIsError: Boolean = collectAsState(vm.scoretakeFeedbackIsError)
+    val batchModeEnabled: Boolean = collectAsState(vm.batchModeEnabled)
+    val batchQueue: List<QueuedSubmission> = collectAsState(vm.batchQueue)
+    val pendingConfirmPrompt: Any = collectAsState(vm.pendingConfirmPrompt)
+    val doubleCheckActive: Boolean = collectAsState(vm.doubleCheckActive)
+    val doubleCheckIndex: Int = collectAsState(vm.doubleCheckIndex)
+    val doubleCheckReverseOrder: Boolean = collectAsState(vm.doubleCheckReverseOrder)
+    val submissionHistory: List<SubmissionHistoryEntry> = collectAsState(vm.submissionHistory)
+    val selectedQuitRegIds: List<Int> = collectAsState(vm.selectedQuitRegIds)
+    val addableCompetitors: List<LiveCompetitor> = collectAsState(vm.addableCompetitors)
+    val addableSearch: String = collectAsState(vm.addableSearch)
+    val compScoretakers: List<ScoretakerEntry> = collectAsState(vm.compScoretakers)
+    val scoretakerSearchQuery: String = collectAsState(vm.scoretakerSearchQuery)
+    val scoretakerSearchResults: List<WcaUserSearchResult> = collectAsState(vm.scoretakerSearchResults)
+    val isSearchingUsers: Boolean = collectAsState(vm.isSearchingUsers)
+    val adminStatus: String = collectAsState(vm.adminActionStatus)
+
+    val parsedValues: List<Int> = vm.parsedCurrentAttemptValues()
+    val doubleCheckEntries: List<SubmissionHistoryEntry> = vm.getDoubleCheckEntriesForCurrentRound()
+
+    val onFilterChange: (String) -> Unit = { q -> vm.handleCompSearchChange(q) }
+    val onSearchKeyDown: (String) -> Boolean = { k -> vm.handleCompSearchKeyDown(k) }
+    val onSearchFocus: () -> Unit = { vm.competitorDropdownOpen.value = true }
+    val onSearchBlur: () -> Unit = {
+        val g: Any = globalThis
+        if (g.setTimeout != null) {
+            g.setTimeout({ vm.competitorDropdownOpen.value = false }, 180)
+        }
+    }
+    val onSelectCompetitor: (Int) -> Unit = { regId -> vm.selectCompetitorForScoretaking(regId, true) }
+    val onAttemptChange: (Int, String) -> Unit = { idx, v -> vm.updateAttemptInput(idx, v) }
+    val onAttemptKeyDown: (Int, String) -> Boolean = { idx, k -> vm.handleAttemptKeyDown(idx, k) }
+    val onMbldChange: (String, Int, String) -> Unit = { field, idx, v -> vm.updateMbldField(field, idx, v) }
+    val onSubmitPrimary: () -> Unit = { vm.submitOrBatchCurrentResult(false) }
+    val onConfirmPending: () -> Unit = { vm.confirmPendingSubmission() }
+    val onCancelPending: () -> Unit = { vm.cancelPendingSubmission() }
+    val onToggleBatchMode: () -> Unit = { vm.batchModeEnabled.value = !vm.batchModeEnabled.value }
+    val onRemoveFromBatch: (Int, String) -> Unit = { regId, rid -> vm.removeFromBatchQueue(regId, rid) }
+    val onFlushBatch: () -> Unit = { vm.flushBatchQueue() }
+    val onClearCompetitor: () -> Unit = { vm.clearSelectedCompetitor() }
+    val onEnterDoubleCheck: () -> Unit = { vm.enterDoubleCheck() }
+    val onExitDoubleCheck: () -> Unit = { vm.exitDoubleCheck() }
+    val onDoubleCheckStep: (Int) -> Unit = { delta -> vm.doubleCheckStep(delta) }
+    val onDoubleCheckVerifyNext: () -> Unit = { vm.markCurrentDoubleCheckVerified() }
+    val onToggleDoubleCheckOrder: () -> Unit = { vm.toggleDoubleCheckOrder() }
+    val onRoundLifecycle: (String, String) -> Unit = { rid, act -> vm.runRoundLifecycleAction(rid, act) }
+    val onLoadAddable: () -> Unit = { vm.loadAddableForCurrentRound() }
+    val onAddableSearchChange: (String) -> Unit = { q -> vm.addableSearch.value = q }
+    val onAddPerson: (Int) -> Unit = { regId -> vm.addPersonToCurrentRound(regId) }
+    val onQuitPerson: (Int) -> Unit = { regId -> vm.quitPersonFromCurrentRound(regId) }
+    val onQuitAndReplace: (Int, Int) -> Unit = { qId, rId -> vm.quitAndReplacePerson(qId, rId) }
+    val onToggleQuitSelect: (Int) -> Unit = { regId -> vm.toggleQuitSelection(regId) }
+    val onSelectNoResultsQuit: () -> Unit = { vm.selectAllNoResultCompetitorsForQuit() }
+    val onClearQuitSelection: () -> Unit = { vm.clearQuitSelection() }
+    val onBulkQuit: (Boolean) -> Unit = { adv -> vm.bulkQuitSelectedCompetitors(adv) }
+    val onSearchScoretakerUsers: (String) -> Unit = { q -> vm.searchUsersForScoretaker(q) }
+    val onAddScoretaker: (Int, String) -> Unit = { uid, nm -> vm.addScoretakerToCurrentComp(uid, nm) }
+    val onRemoveScoretaker: (Int) -> Unit = { uid -> vm.removeScoretakerFromCurrentComp(uid) }
     if (!comp.isDemo && comp.source != "ilr") {
         return Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(20)
-                .background("#FFFFFF")
-                .border("1px solid #E0E0E0")
+                .background("var(--surface, #FFFFFF)")
+                .border("1px solid var(--border, #E0E0E0)")
                 .borderRadius(4)
         ) {
             Column(spacing = 6) {
-                Text(text = "Read-only platform", style = TextStyle.titleSmall, color = "#212121", modifier = Modifier.Default.fontWeight(500).fontSize(15))
+                Text(text = "Read-only platform", style = TextStyle.titleSmall, color = "var(--text, #212121)", modifier = Modifier.Default.fontWeight(500).fontSize(15))
                 Text(
                     text = "This competition is hosted on ${comp.source}. Live scoretaking uses WCA's ILR Results API (/api/v1/competitions/:id/live/rounds) and is only available for competitions hosted on ILR.",
                     style = TextStyle.bodySmall,
-                    color = "#616161",
+                    color = "var(--text-secondary, #616161)",
                     modifier = Modifier.Default.fontSize(13)
                 )
             }
@@ -88,6 +304,9 @@ component fun ScoretakerPanel(
     }
 
     val selectedComp: Any = if (payload != null) findCompInRound(payload.competitors, scoretakeRegId) else null
+    val roundInfo: Any = if (payload != null) findRoundInfoInList(rounds, payload.id) else null
+    val totalEvRounds: Int = if (payload != null) countRoundsForEvent(rounds, payload.eventId) else 1
+    val isFinalRound: Boolean = roundInfo != null && roundInfo.roundNumber == totalEvRounds
     val solveCount: Int = if (payload != null) expectedSolveCount(payload.format) else 5
     val isMbld: Boolean = payload != null && payload.eventId == "333mbf"
     val isFmc: Boolean = payload != null && payload.eventId == "333fm"
@@ -108,23 +327,37 @@ component fun ScoretakerPanel(
         )
     }
 
-    val q: String = compFilter.trim().toLowerCase()
-    var filteredComps: List<LiveCompetitor> = listOf()
+    val filteredComps: List<LiveCompetitor> = if (payload != null) filterAndRankCompetitors(payload.competitors, compFilter) else listOf()
+    val roundQueue: List<QueuedSubmission> = if (payload != null) batchQueue.filter { b -> b.roundId == payload.id } else listOf()
+    val advAudit: RoundAdvancementAudit = if (payload != null && roundInfo != null) auditRoundAdvancement(roundInfo, totalEvRounds, payload.competitors.length) else RoundAdvancementAudit(valid = true, maxAdvancingAllowed = 0, targetAdvancing = 0, minEliminatedRequired = 0, maxSubsequentRounds = 0, warnings = listOf())
+    val advMap: Any = if (payload != null) computeAdvancementStatuses(payload.results, payload.competitors.length, roundInfo, isFinalRound, payload.format) else JSON.parse("{}")
+    val cutoffText: String = if (payload != null) formatCutoffLabel(payload.cutoffAttempts, payload.cutoffResult, payload.eventId) else ""
+    val timeLimitText: String = if (payload != null) formatTimeLimitLabel(payload.timeLimitCentiseconds, payload.cumulativeRoundIds, payload.eventId) else ""
+    val advCriteriaText: String = if (roundInfo != null && !isFinalRound) formatAdvancementCriteriaLabel(roundInfo.advancementType, roundInfo.advancementLevel, roundInfo.eventId, roundInfo.format) else ""
+    val sortedRoundResults: List<LiveResultItem> = if (payload != null) payload.results.slice().sort { a, b -> compareLiveResults(a, b, payload.format) } else listOf()
+    // Exclude competitors already in this round from addable list, then apply search filter
+    var notInRoundAddable: List<LiveCompetitor> = listOf()
     if (payload != null) {
-        for (c in payload.competitors) {
-            val match: Boolean = q.length == 0 ||
-                c.name.toLowerCase().includes(q) ||
-                "${c.registrantId}" == q ||
-                c.wcaId.toLowerCase().includes(q)
-            if (match) {
-                filteredComps = filteredComps.concat(listOf(c))
+        val existingMap: Any = JSON.parse("{}")
+        for (ec in payload.competitors) {
+            existingMap["${ec.id}"] = true
+        }
+        for (ac in addableCompetitors) {
+            if (!existingMap["${ac.id}"]) {
+                notInRoundAddable = notInRoundAddable.concat(listOf(ac))
             }
         }
+    } else {
+        notInRoundAddable = addableCompetitors
     }
+    val filteredAddable: List<LiveCompetitor> = filterAndRankCompetitors(notInRoundAddable, addableSearch)
+    val firstReplacement: Any = if (notInRoundAddable.length > 0) notInRoundAddable[0] else null
+    val isFirstRoundOfEvent: Boolean = roundInfo == null || roundInfo.roundNumber == 1
+    val onsiteAddUrl: String = if (!comp.isDemo && comp.id.length > 0) wcaOnsiteRegistrationUrl(comp.id) else ""
 
-    val roundQueue: List<QueuedSubmission> = if (payload != null) batchQueue.filter { b -> b.roundId == payload.id } else listOf()
+    val submitBtnLabel: String = if (isSubmitting) "Submitting..." else if (batchModeEnabled) "Queue to Batch" else if (doubleCheckActive) "Save Changes" else "Submit Results"
 
-    return Column(modifier = Modifier.fillMaxWidth(), spacing = 16) {
+    return Column(modifier = Modifier.fillMaxWidth(), spacing = 18) {
         if (!comp.isDemo && !hasToken) {
             Box(
                 modifier = Modifier
@@ -156,48 +389,68 @@ component fun ScoretakerPanel(
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), spacing = 18, wrap = true, verticalAlignment = "top") {
+        // Quick Round Switcher + Instant Open/Close/Clear Controls (never need to open ILR!)
+        if (rounds.length > 0) {
             Box(
                 modifier = Modifier
-                    .width("260px")
-                    .flex(1)
-                    .minWidth("230px")
-                    .background("#FFFFFF")
-                    .border("1px solid #E0E0E0")
-                    .borderRadius(4)
-                    .overflow("hidden")
+                    .fillMaxWidth()
+                    .padding("10px 14px")
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
             ) {
-                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding("9px 14px").background("#F5F5F5").boxShadow("0 1px 0 #E0E0E0")
-                    ) {
-                        Text(text = "Competitors", style = TextStyle.labelMedium, color = "#616161", modifier = Modifier.Default.fontWeight(500).fontSize(13))
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().padding("10px 10px 6px 10px")) {
-                        Input(value = compFilter, onValueChange = onFilterChange, placeholder = "Search ID, name, WCA ID...", modifier = Modifier.fillMaxWidth())
-                    }
-                    Column(modifier = Modifier.fillMaxWidth().height("340px").overflowY("auto"), spacing = 0) {
-                        for (c in filteredComps) {
-                            val isSel: Boolean = c.id == scoretakeRegId
-                            Button(
-                                onClick = { onSelectCompetitor(c.id) },
-                                variant = "text",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding("9px 14px")
-                                    .background(if (isSel) "#E3F2FD" else "#FFFFFF")
-                                    .boxShadow("0 1px 0 #EEEEEE")
-                                    .cursor("pointer")
-                            ) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 10) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center", wrap = true, spacing = 8) {
+                        Row(spacing = 6, wrap = true, verticalAlignment = "center") {
+                            for (rd in rounds) {
+                                val isActiveRd: Boolean = payload != null && rd.id == payload.id
+                                Button(
+                                    onClick = { onSelectRound(rd.id) },
+                                    variant = "text",
+                                    modifier = Modifier
+                                        .padding("5px 10px")
+                                        .borderRadius(4)
+                                        .background(if (isActiveRd) "#1565C0" else "var(--surface-alt, #F5F5F5)")
+                                        .border(if (isActiveRd) "1px solid #1565C0" else "1px solid var(--border, #E0E0E0)")
+                                        .cursor("pointer")
+                                ) {
                                     Text(
-                                        text = "#${c.registrantId}  ${c.name}",
-                                        style = TextStyle.bodySmall,
-                                        color = if (isSel) "#1565C0" else "#212121",
-                                        modifier = Modifier.Default.fontWeight(if (isSel) 500 else 400).fontSize(13)
+                                        text = "${rd.id} · ${roundStateLabel(rd.state)}",
+                                        style = TextStyle.labelSmall,
+                                        color = if (isActiveRd) "#FFFFFF" else "var(--text-secondary, #424242)",
+                                        modifier = Modifier.Default.fontSize(12).fontWeight(if (isActiveRd) 700 else 500)
                                     )
-                                    if (c.countryIso2.length > 0) {
-                                        Text(text = c.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(11))
+                                }
+                            }
+                        }
+
+                        if (roundInfo != null) {
+                            Row(spacing = 6, verticalAlignment = "center", wrap = true) {
+                                if (roundInfo.state == "ready") {
+                                    Button(
+                                        onClick = { onRoundLifecycle(roundInfo.id, "open") },
+                                        variant = "text",
+                                        modifier = Modifier.padding("6px 12px").borderRadius(4).background("#2E7D32").cursor("pointer")
+                                    ) {
+                                        Text(text = "Open ${roundInfo.id}", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(12).fontWeight(700))
+                                    }
+                                }
+                                if (roundInfo.state == "open") {
+                                    Button(
+                                        onClick = { onRoundLifecycle(roundInfo.id, "clear") },
+                                        variant = "text",
+                                        modifier = Modifier.padding("6px 10px").borderRadius(4).background("#FFF8E1").border("1px solid #FFE082").cursor("pointer")
+                                    ) {
+                                        Text(text = "Clear Round", style = TextStyle.labelSmall, color = "#E65100", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                    }
+                                    if (roundInfo.completedCompetitors == 0) {
+                                        Button(
+                                            onClick = { onRoundLifecycle(roundInfo.id, "close") },
+                                            variant = "text",
+                                            modifier = Modifier.padding("6px 10px").borderRadius(4).background("#C62828").cursor("pointer")
+                                        ) {
+                                            Text(text = "Close Round", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(12).fontWeight(700))
+                                        }
                                     }
                                 }
                             }
@@ -205,59 +458,238 @@ component fun ScoretakerPanel(
                     }
                 }
             }
+        }
 
+        // Main 2-Column WCA Live Layout: Vertical Stacked Add Result on Left + Live Standings on Right
+        Row(modifier = Modifier.fillMaxWidth(), spacing = 18, wrap = true, verticalAlignment = "top") {
+            // LEFT COLUMN: Vertical Stacked WCA Live Entry Card
             Box(
                 modifier = Modifier
-                    .flex(2)
-                    .minWidth("320px")
-                    .background("#FFFFFF")
-                    .border("1px solid #E0E0E0")
-                    .borderRadius(4)
+                    .width("340px")
+                    .minWidth("300px")
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
                     .padding(18)
             ) {
                 if (payload == null) {
-                    Text(text = "Select a round first.", style = TextStyle.bodySmall, color = "#757575")
+                    Text(text = "Select a round above to enter results.", style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
                 } else {
-                    Column(modifier = Modifier.fillMaxWidth(), spacing = 14) {
+                    Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
+                        // Round Info + Cutoff Header
+                        Column(spacing = 2) {
+                            Text(
+                                text = "${eventName(payload.eventId)} (${payload.id}) · ${formatName(payload.format)}",
+                                style = TextStyle.bodySmall,
+                                color = "var(--text-muted, #757575)",
+                                modifier = Modifier.Default.fontSize(12)
+                            )
+                            Text(
+                                text = "Time limit: ${timeLimitText} · Cutoff: ${if (cutoffText.length > 0) cutoffText else "None"}",
+                                style = TextStyle.bodySmall,
+                                color = if (cutoffText.length > 0) "#E65100" else "var(--text-muted, #757575)",
+                                modifier = Modifier.Default.fontSize(12)
+                            )
+                        }
+
+                        // Header Row: "Add Result" (or "Double Check") + Double Check Toggle
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = "spaceBetween",
                             verticalAlignment = "center",
-                            wrap = true,
                             spacing = 8
                         ) {
-                            Column(spacing = 2) {
-                                Text(
-                                    text = "${eventName(payload.eventId)} (${payload.id}) · ${formatName(payload.format)}",
-                                    style = TextStyle.bodySmall,
-                                    color = "#757575",
-                                    modifier = Modifier.Default.fontSize(12)
-                                )
-                                Text(
-                                    text = if (selectedComp != null) "#${selectedComp.registrantId} ${selectedComp.name}" else "Select a competitor to enter solves",
-                                    style = TextStyle.titleMedium,
-                                    color = "#212121",
-                                    modifier = Modifier.Default.fontWeight(500).fontSize(18)
-                                )
-                            }
-                            if (selectedComp != null) {
+                            Text(
+                                text = if (doubleCheckActive) "Double Check" else "Add Result",
+                                style = TextStyle.titleMedium,
+                                color = "var(--text, #212121)",
+                                modifier = Modifier.Default.fontWeight(700).fontSize(20)
+                            )
+                            if (!doubleCheckActive) {
                                 Button(
-                                    onClick = onClearCompetitor,
+                                    onClick = onEnterDoubleCheck,
                                     variant = "text",
-                                    modifier = Modifier.padding("5px 10px").borderRadius(4).cursor("pointer")
+                                    modifier = Modifier
+                                        .padding("4px 10px")
+                                        .borderRadius(4)
+                                        .background("var(--accent-soft, #E3F2FD)")
+                                        .cursor("pointer")
                                 ) {
-                                    Text(text = "Clear attempts", style = TextStyle.labelSmall, color = "#C62828", modifier = Modifier.Default.fontWeight(500).fontSize(12))
+                                    Text(
+                                        text = "Double Check (${doubleCheckEntries.length})",
+                                        style = TextStyle.labelSmall,
+                                        color = "var(--accent, #1565C0)",
+                                        modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = onExitDoubleCheck,
+                                    variant = "text",
+                                    modifier = Modifier
+                                        .padding("4px 10px")
+                                        .borderRadius(4)
+                                        .background("var(--surface-alt, #EEEEEE)")
+                                        .cursor("pointer")
+                                ) {
+                                    Text(
+                                        text = "Exit",
+                                        style = TextStyle.labelSmall,
+                                        color = "var(--text-secondary, #424242)",
+                                        modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                    )
                                 }
                             }
                         }
 
-                        Text(
-                            text = if (isMbld) "Multi-Blind (0DDTTTTTMM): enter Solved, Attempted, and Time (MM:SS) — or DNF / DNS in Solved." else if (isFmc) "Fewest Moves: integer move counts (e.g. 24). Values > 80 auto-mark DNF (Reg E2d1). d = DNF, s = DNS." else "Type digits directly (e.g. 1234 → 12.34, 12345 → 1:23.45), d = DNF, s = DNS.",
-                            style = TextStyle.bodySmall,
-                            color = "#757575",
-                            modifier = Modifier.Default.fontSize(12)
-                        )
+                        // Double Check Stepper Controls
+                        if (doubleCheckActive) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding("10px 12px")
+                                    .background("var(--accent-soft, #E3F2FD)")
+                                    .border("1px solid var(--border, #BBDEFB)")
+                                    .borderRadius(4)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                                        Text(
+                                            text = "Card ${if (doubleCheckEntries.length > 0) doubleCheckIndex + 1 else 0} of ${doubleCheckEntries.length}",
+                                            style = TextStyle.labelSmall,
+                                            color = "var(--accent, #1565C0)",
+                                            modifier = Modifier.Default.fontWeight(700).fontSize(12)
+                                        )
+                                        Button(
+                                            onClick = onToggleDoubleCheckOrder,
+                                            variant = "text",
+                                            modifier = Modifier.padding("2px 6px").borderRadius(3).background("var(--surface, #FFFFFF)").cursor("pointer")
+                                        ) {
+                                            Text(
+                                                text = if (doubleCheckReverseOrder) "Order: Stack (Newest)" else "Order: Oldest first",
+                                                style = TextStyle.labelSmall,
+                                                color = "var(--text-secondary, #424242)",
+                                                modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                                            )
+                                        }
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), spacing = 6, verticalAlignment = "center") {
+                                        Button(
+                                            onClick = { onDoubleCheckStep(-1) },
+                                            variant = "text",
+                                            modifier = Modifier.padding("5px 10px").borderRadius(4).background("var(--surface, #FFFFFF)").cursor("pointer")
+                                        ) {
+                                            Text(text = "← Prev", style = TextStyle.labelSmall, color = "var(--text, #212121)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                        }
+                                        Button(
+                                            onClick = onDoubleCheckVerifyNext,
+                                            variant = "text",
+                                            modifier = Modifier.flex(1).padding("5px 10px").borderRadius(4).background("#2E7D32").cursor("pointer")
+                                        ) {
+                                            Text(text = "✓ Verified & Next →", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(12).fontWeight(700))
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
+                        // Type-to-search Competitor Combobox (Exact ID first, Up/Down + Enter/Tab)
+                        Box(modifier = Modifier.fillMaxWidth().position("relative")) {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                                KeyAwareInput(
+                                    id = "scoretake-comp-search",
+                                    value = compFilter,
+                                    placeholder = "Type to search (#ID or name)",
+                                    onValueChange = onFilterChange,
+                                    onKeyDownEvent = { e ->
+                                        val k: String = "${e.key}"
+                                        if (k == "ArrowDown" || k == "ArrowUp" || k == "Enter" || k == "Tab" || k == "Escape") {
+                                            val handled: Boolean = onSearchKeyDown(k)
+                                            if (handled) {
+                                                e.preventDefault()
+                                            }
+                                        }
+                                    },
+                                    onFocusEvent = onSearchFocus,
+                                    onBlurEvent = onSearchBlur
+                                )
+
+                                if (competitorDropdownOpen && filteredComps.length > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .marginTop(2)
+                                            .background("var(--surface, #FFFFFF)")
+                                            .border("1px solid var(--border, #CFD8DC)")
+                                            .borderRadius(4)
+                                            .boxShadow("0 6px 18px rgba(0,0,0,0.18)")
+                                            .overflowY("auto")
+                                            .height(if (filteredComps.length > 6) "220px" else "auto")
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                                            var fi: Int = 0
+                                            while (fi < filteredComps.length && fi < 30) {
+                                                val c: LiveCompetitor = filteredComps[fi]
+                                                val isHi: Boolean = fi == highlightedCompIndex
+                                                val isSel: Boolean = c.id == scoretakeRegId
+                                                Button(
+                                                    onClick = { onSelectCompetitor(c.id) },
+                                                    variant = "text",
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding("8px 12px")
+                                                        .background(if (isHi) "#1565C0" else if (isSel) "var(--accent-soft, #E3F2FD)" else "var(--surface, #FFFFFF)")
+                                                        .boxShadow("0 1px 0 var(--divider, #EEEEEE)")
+                                                        .cursor("pointer")
+                                                ) {
+                                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                                                        Text(
+                                                            text = "#${c.registrantId}  ${c.name}",
+                                                            style = TextStyle.bodySmall,
+                                                            color = if (isHi) "#FFFFFF" else "var(--text, #212121)",
+                                                            modifier = Modifier.Default.fontSize(13).fontWeight(if (isHi || isSel) 700 else 400).textAlign("left")
+                                                        )
+                                                        if (c.countryIso2.length > 0) {
+                                                            Text(
+                                                                text = c.countryIso2.toUpperCase(),
+                                                                style = TextStyle.bodySmall,
+                                                                color = if (isHi) "#E3F2FD" else "var(--text-faint, #9E9E9E)",
+                                                                modifier = Modifier.Default.fontSize(11)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                fi = fi + 1
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (selectedComp != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = "spaceBetween",
+                                verticalAlignment = "center"
+                            ) {
+                                Text(
+                                    text = "#${selectedComp.registrantId} ${selectedComp.name}${if (selectedComp.countryIso2.length > 0) " (${selectedComp.countryIso2.toUpperCase()})" else ""}",
+                                    style = TextStyle.labelSmall,
+                                    color = "var(--accent, #1565C0)",
+                                    modifier = Modifier.Default.fontSize(12).fontWeight(700)
+                                )
+                                Button(
+                                    onClick = onClearCompetitor,
+                                    variant = "text",
+                                    modifier = Modifier.padding("2px 6px").cursor("pointer")
+                                ) {
+                                    Text(text = "Clear", style = TextStyle.labelSmall, color = "var(--danger, #C62828)", modifier = Modifier.Default.fontSize(11).fontWeight(500))
+                                }
+                            }
+                        }
+
+                        // VERTICALLY STACKED ATTEMPT INPUTS (matching WCA Live screenshot!)
                         if (isMbld) {
                             Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
                                 var mIdx: Int = 0
@@ -267,65 +699,90 @@ component fun ScoretakerPanel(
                                     val aVal: String = if (idxCopy < mbldAttemptedInputs.length) mbldAttemptedInputs[idxCopy] else ""
                                     val tVal: String = if (idxCopy < mbldTimeInputs.length) mbldTimeInputs[idxCopy] else ""
                                     val parsedV: Int = if (idxCopy < parsedValues.length) parsedValues[idxCopy] else 0
-                                    Row(modifier = Modifier.fillMaxWidth(), spacing = 8, verticalAlignment = "center", wrap = true) {
-                                        Text(text = "Attempt ${idxCopy + 1}", style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.width(66).fontWeight(500))
-                                        Box(modifier = Modifier.width(82)) {
-                                            Input(value = sVal, onValueChange = { v -> onMbldChange("solved", idxCopy, v) }, placeholder = "Solved", modifier = Modifier.fillMaxWidth())
+                                    Column(modifier = Modifier.fillMaxWidth(), spacing = 4) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                                            Text(text = "Attempt ${idxCopy + 1}", style = TextStyle.labelSmall, color = "var(--text-secondary, #616161)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                            Text(
+                                                text = if (parsedV != 0) formatAttemptValue(parsedV, "333mbf", false) else "",
+                                                style = TextStyle.labelSmall,
+                                                color = if (parsedV == -1) "#D32F2F" else "var(--accent, #1565C0)",
+                                                modifier = Modifier.Default.fontSize(12).fontWeight(700)
+                                            )
                                         }
-                                        Box(modifier = Modifier.width(82)) {
-                                            Input(value = aVal, onValueChange = { v -> onMbldChange("attempted", idxCopy, v) }, placeholder = "Att", modifier = Modifier.fillMaxWidth())
+                                        Row(modifier = Modifier.fillMaxWidth(), spacing = 6, verticalAlignment = "center") {
+                                            Box(modifier = Modifier.flex(1)) {
+                                                KeyAwareInput(
+                                                    id = "scoretake-mbld-solved-${idxCopy}",
+                                                    value = sVal,
+                                                    placeholder = "Solved",
+                                                    onValueChange = { v -> onMbldChange("solved", idxCopy, v) },
+                                                    onKeyDownEvent = { e -> },
+                                                    onFocusEvent = {},
+                                                    onBlurEvent = {}
+                                                )
+                                            }
+                                            Box(modifier = Modifier.flex(1)) {
+                                                KeyAwareInput(
+                                                    id = "scoretake-mbld-att-${idxCopy}",
+                                                    value = aVal,
+                                                    placeholder = "Att",
+                                                    onValueChange = { v -> onMbldChange("attempted", idxCopy, v) },
+                                                    onKeyDownEvent = { e -> },
+                                                    onFocusEvent = {},
+                                                    onBlurEvent = {}
+                                                )
+                                            }
+                                            Box(modifier = Modifier.flex(1)) {
+                                                KeyAwareInput(
+                                                    id = "scoretake-mbld-time-${idxCopy}",
+                                                    value = tVal,
+                                                    placeholder = "MM:SS",
+                                                    onValueChange = { v -> onMbldChange("time", idxCopy, v) },
+                                                    onKeyDownEvent = { e -> },
+                                                    onFocusEvent = {},
+                                                    onBlurEvent = {}
+                                                )
+                                            }
                                         }
-                                        Box(modifier = Modifier.width(92)) {
-                                            Input(value = tVal, onValueChange = { v -> onMbldChange("time", idxCopy, v) }, placeholder = "MM:SS", modifier = Modifier.fillMaxWidth())
-                                        }
-                                        Text(
-                                            text = if (parsedV != 0) formatAttemptValue(parsedV, "333mbf", false) else "—",
-                                            style = TextStyle.bodySmall,
-                                            color = if (parsedV == -1) "#D32F2F" else "#212121",
-                                            modifier = Modifier.Default.fontWeight(700).fontSize(13)
-                                        )
                                     }
                                     mIdx = mIdx + 1
                                 }
                             }
                         } else {
-                            Row(modifier = Modifier.fillMaxWidth(), spacing = 10, wrap = true) {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
                                 var aIdx: Int = 0
                                 while (aIdx < solveCount) {
                                     val idxCopy: Int = aIdx
                                     val rawVal: String = if (idxCopy < attemptInputs.length) attemptInputs[idxCopy] else ""
                                     val parsedV: Int = if (idxCopy < parsedValues.length) parsedValues[idxCopy] else 0
-                                    Column(modifier = Modifier.width(120), spacing = 4) {
-                                        Input(
-                                            value = rawVal,
-                                            onValueChange = { v -> onAttemptChange(idxCopy, v) },
-                                            label = "Attempt ${idxCopy + 1}",
-                                            placeholder = if (isFmc) "24" else "845",
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
-                                            Text(
-                                                text = if (parsedV != 0) formatAttemptValue(parsedV, payload.eventId, false) else "—",
-                                                style = TextStyle.bodySmall,
-                                                color = if (parsedV == -1) "#D32F2F" else "#1565C0",
-                                                modifier = Modifier.Default.fontWeight(500).fontSize(12)
+                                    val formattedPreview: String = if (parsedV != 0) formatAttemptValue(parsedV, payload.eventId, false) else ""
+                                    Row(modifier = Modifier.fillMaxWidth(), spacing = 8, verticalAlignment = "center") {
+                                        Box(modifier = Modifier.flex(1)) {
+                                            KeyAwareInput(
+                                                id = "scoretake-attempt-${idxCopy}",
+                                                value = rawVal,
+                                                placeholder = "Attempt ${idxCopy + 1}",
+                                                onValueChange = { v -> onAttemptChange(idxCopy, v) },
+                                                onKeyDownEvent = { e ->
+                                                    val k: String = "${e.key}"
+                                                    if (k == "-" || k == "+" || k == "Enter" || k == "ArrowUp" || k == "ArrowDown" || k == "d" || k == "D" || k == "/" || k == "s" || k == "S" || k == "*") {
+                                                        val handled: Boolean = onAttemptKeyDown(idxCopy, k)
+                                                        if (handled) {
+                                                            e.preventDefault()
+                                                        }
+                                                    }
+                                                },
+                                                onFocusEvent = {},
+                                                onBlurEvent = {}
                                             )
-                                            Row(spacing = 4) {
-                                                Button(
-                                                    onClick = { onAttemptChange(idxCopy, "DNF") },
-                                                    variant = "text",
-                                                    modifier = Modifier.padding("1px 5px").borderRadius(3).background("#FFEBEE").cursor("pointer")
-                                                ) {
-                                                    Text(text = "DNF", style = TextStyle.labelSmall, color = "#C62828", modifier = Modifier.Default.fontSize(10).fontWeight(500))
-                                                }
-                                                Button(
-                                                    onClick = { onAttemptChange(idxCopy, "DNS") },
-                                                    variant = "text",
-                                                    modifier = Modifier.padding("1px 5px").borderRadius(3).background("#EEEEEE").cursor("pointer")
-                                                ) {
-                                                    Text(text = "DNS", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.fontSize(10).fontWeight(500))
-                                                }
-                                            }
+                                        }
+                                        Box(modifier = Modifier.width(66), contentAlignment = "centerEnd") {
+                                            Text(
+                                                text = if (formattedPreview.length > 0) formattedPreview else "—",
+                                                style = TextStyle.bodySmall,
+                                                color = if (parsedV == -1) "#D32F2F" else if (parsedV == -2) "#9E9E9E" else "var(--accent, #1565C0)",
+                                                modifier = Modifier.Default.fontSize(13).fontWeight(700).textAlign("right")
+                                            )
                                         }
                                     }
                                     aIdx = aIdx + 1
@@ -333,90 +790,137 @@ component fun ScoretakerPanel(
                             }
                         }
 
+                        // Compact Live Preview (Best / Average / BPA-WPA)
                         Box(
-                            modifier = Modifier.fillMaxWidth().padding("12px 14px").background("#F5F5F5").borderRadius(4)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("8px 12px")
+                                .background("var(--surface-alt, #F5F5F5)")
+                                .borderRadius(4)
                         ) {
-                            Row(spacing = 28, wrap = true, verticalAlignment = "center") {
-                                Column(spacing = 1) {
-                                    Text(text = "Best", style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
-                                    Text(
-                                        text = if (previewBest != 0) formatAttemptValue(previewBest, payload.eventId, false) else "—",
-                                        style = TextStyle.titleMedium,
-                                        color = "#212121",
-                                        modifier = Modifier.Default.fontWeight(700).fontSize(16)
-                                    )
-                                }
-                                if (formatShowsAverage(payload.format, payload.eventId)) {
-                                    Column(spacing = 1) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center", wrap = true, spacing = 8) {
+                                Row(spacing = 16, verticalAlignment = "center") {
+                                    Column(spacing = 0) {
+                                        Text(text = "Best", style = TextStyle.bodySmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(11))
                                         Text(
-                                            text = if (payload.format == "m" || payload.format == "3") "Mean" else "Average",
-                                            style = TextStyle.bodySmall,
-                                            color = "#757575",
-                                            modifier = Modifier.Default.fontSize(12)
-                                        )
-                                        Text(
-                                            text = if (previewAvg != 0) formatAttemptValue(previewAvg, payload.eventId, true) else "—",
-                                            style = TextStyle.titleMedium,
-                                            color = "#1565C0",
-                                            modifier = Modifier.Default.fontWeight(700).fontSize(16)
+                                            text = if (previewBest != 0) formatAttemptValue(previewBest, payload.eventId, false) else "—",
+                                            style = TextStyle.bodyMedium,
+                                            color = "var(--text, #212121)",
+                                            modifier = Modifier.Default.fontWeight(700).fontSize(14)
                                         )
                                     }
-                                    if (previewAvg == 0 && previewBpaWpa.length >= 2 && (previewBpaWpa[0] != 0 || previewBpaWpa[1] != 0)) {
-                                        Column(spacing = 1) {
-                                            Text(text = "BPA / WPA", style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
+                                    if (formatShowsAverage(payload.format, payload.eventId)) {
+                                        Column(spacing = 0) {
+                                            Text(text = if (payload.format == "m" || payload.format == "3") "Mean" else "Average", style = TextStyle.bodySmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(11))
                                             Text(
-                                                text = "${formatAttemptValue(previewBpaWpa[0], payload.eventId, true)} / ${formatAttemptValue(previewBpaWpa[1], payload.eventId, true)}",
+                                                text = if (previewAvg != 0) formatAttemptValue(previewAvg, payload.eventId, true) else "—",
                                                 style = TextStyle.bodyMedium,
-                                                color = "#424242",
-                                                modifier = Modifier.Default.fontWeight(500).fontSize(14)
+                                                color = "var(--accent, #1565C0)",
+                                                modifier = Modifier.Default.fontWeight(700).fontSize(14)
                                             )
+                                        }
+                                    }
+                                }
+                                if (previewAvg == 0 && previewBpaWpa.length >= 2 && (previewBpaWpa[0] != 0 || previewBpaWpa[1] != 0)) {
+                                    Text(
+                                        text = "BPA ${formatAttemptValue(previewBpaWpa[0], payload.eventId, true)} · WPA ${formatAttemptValue(previewBpaWpa[1], payload.eventId, true)}",
+                                        style = TextStyle.bodySmall,
+                                        color = "var(--text-secondary, #616161)",
+                                        modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Validation Warning Banner
+                        if (warningMsg.length > 0 && pendingConfirmPrompt == null) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding("9px 12px").background("#FFF8E1").border("1px solid #FFE082").borderRadius(4)
+                            ) {
+                                Text(text = warningMsg, style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(12).lineHeight("1.4"))
+                            }
+                        }
+
+                        // Record / Outlier Confirmation Guard Banner
+                        if (pendingConfirmPrompt != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding("12px 14px")
+                                    .background(if (pendingConfirmPrompt.isRecord) "#FFEBEE" else "#FFF8E1")
+                                    .border(if (pendingConfirmPrompt.isRecord) "2px solid #D32F2F" else "2px solid #FBC02D")
+                                    .borderRadius(6)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                                    Text(
+                                        text = pendingConfirmPrompt.title,
+                                        style = TextStyle.labelMedium,
+                                        color = if (pendingConfirmPrompt.isRecord) "#C62828" else "#E65100",
+                                        modifier = Modifier.Default.fontWeight(700).fontSize(14)
+                                    )
+                                    for (reason in pendingConfirmPrompt.reasons) {
+                                        Text(
+                                            text = "• ${reason}",
+                                            style = TextStyle.bodySmall,
+                                            color = "#212121",
+                                            modifier = Modifier.Default.fontSize(12).lineHeight("1.4")
+                                        )
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                                        Button(
+                                            onClick = onConfirmPending,
+                                            variant = "text",
+                                            modifier = Modifier
+                                                .flex(1)
+                                                .padding("8px 12px")
+                                                .borderRadius(4)
+                                                .background(if (pendingConfirmPrompt.isRecord) "#C62828" else "#E65100")
+                                                .cursor("pointer")
+                                        ) {
+                                            Text(text = "Confirm & Submit", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontWeight(700).fontSize(13))
+                                        }
+                                        Button(
+                                            onClick = onCancelPending,
+                                            variant = "text",
+                                            modifier = Modifier
+                                                .padding("8px 12px")
+                                                .borderRadius(4)
+                                                .background("#FFFFFF")
+                                                .border("1px solid #CFD8DC")
+                                                .cursor("pointer")
+                                        ) {
+                                            Text(text = "Edit", style = TextStyle.labelSmall, color = "#424242", modifier = Modifier.Default.fontWeight(500).fontSize(13))
                                         }
                                     }
                                 }
                             }
                         }
 
-                        if (warningMsg.length > 0) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding("9px 12px").background("#FFF8E1").border("1px solid #FFE082").borderRadius(4)
-                            ) {
-                                Text(text = warningMsg, style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(13))
-                            }
+                        // Primary Full-Width Submit Results Button (matching screenshot!)
+                        SubmitPrimaryButton(
+                            id = "scoretake-submit-btn",
+                            label = submitBtnLabel,
+                            disabled = isSubmitting,
+                            onClick = onSubmitPrimary
+                        )
+
+                        // Batch Mode Checkbox directly below Submit Results (exact screenshot layout!)
+                        Column(modifier = Modifier.fillMaxWidth(), spacing = 4) {
+                            NativeCheckbox(
+                                id = "scoretake-batch-mode",
+                                checked = batchModeEnabled,
+                                label = "Batch Mode",
+                                onToggle = onToggleBatchMode
+                            )
+                            Text(
+                                text = "Keys: ↑/↓ + Tab/Enter select · - prev · + / Enter next · d or / DNF · s or * DNS",
+                                style = TextStyle.bodySmall,
+                                color = "var(--text-faint, #9E9E9E)",
+                                modifier = Modifier.Default.fontSize(11).lineHeight("1.4")
+                            )
                         }
 
-                        Row(spacing = 10, wrap = true, verticalAlignment = "center") {
-                            Button(
-                                onClick = onSubmitSingle,
-                                variant = "text",
-                                enabled = !isSubmitting,
-                                modifier = Modifier
-                                    .padding("8px 18px")
-                                    .borderRadius(4)
-                                    .background(if (isSubmitting) "#BDBDBD" else "#1565C0")
-                                    .cursor("pointer")
-                            ) {
-                                Text(
-                                    text = if (isSubmitting) "Submitting..." else "Submit Result",
-                                    style = TextStyle.labelMedium,
-                                    color = "#FFFFFF",
-                                    modifier = Modifier.Default.fontWeight(500).fontSize(13)
-                                )
-                            }
-
-                            Button(
-                                onClick = onAddToBatch,
-                                variant = "text",
-                                modifier = Modifier
-                                    .padding("8px 14px")
-                                    .borderRadius(4)
-                                    .background("#FFFFFF")
-                                    .border("1px solid #CFD8DC")
-                                    .cursor("pointer")
-                            ) {
-                                Text(text = "Queue for batch", style = TextStyle.labelMedium, color = "#424242", modifier = Modifier.Default.fontWeight(500).fontSize(13))
-                            }
-                        }
-
+                        // Feedback Banner
                         if (feedback.length > 0) {
                             Box(
                                 modifier = Modifier
@@ -430,48 +934,165 @@ component fun ScoretakerPanel(
                                     text = feedback,
                                     style = TextStyle.bodySmall,
                                     color = if (feedbackIsError) "#C62828" else "#2E7D32",
-                                    modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                                    modifier = Modifier.Default.fontWeight(500).fontSize(12)
                                 )
                             }
                         }
+
+                        // Batch Queue Card when items are staged
+                        if (roundQueue.length > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background("var(--surface-alt, #F5F5F5)")
+                                    .border("1px solid #BBDEFB")
+                                    .borderRadius(4)
+                                    .padding(10)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth(), spacing = 6) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                                        Text(text = "Batch queue (${roundQueue.length})", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontWeight(700).fontSize(13))
+                                        Button(
+                                            onClick = onFlushBatch,
+                                            variant = "text",
+                                            modifier = Modifier.padding("5px 12px").borderRadius(4).background("#2E7D32").cursor("pointer")
+                                        ) {
+                                            Text(text = "Submit All (${roundQueue.length})", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontWeight(700).fontSize(12))
+                                        }
+                                    }
+                                    for (qItem in roundQueue) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding("5px 8px").background("var(--surface, #FFFFFF)").borderRadius(4),
+                                            horizontalArrangement = "spaceBetween",
+                                            verticalAlignment = "center"
+                                        ) {
+                                            Text(
+                                                text = "#${qItem.registrantId} ${qItem.competitorName} · ${if (qItem.averagePreview.length > 0) qItem.averagePreview else qItem.bestPreview}",
+                                                style = TextStyle.bodySmall,
+                                                color = "var(--text, #212121)",
+                                                modifier = Modifier.Default.fontSize(12)
+                                            )
+                                            Button(
+                                                onClick = { onRemoveFromBatch(qItem.registrationId, qItem.roundId) },
+                                                variant = "text",
+                                                modifier = Modifier.padding("2px 6px").cursor("pointer")
+                                            ) {
+                                                Text(text = "×", style = TextStyle.labelSmall, color = "#C62828", modifier = Modifier.Default.fontSize(14).fontWeight(700))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        if (roundQueue.length > 0) {
+            // RIGHT COLUMN: Live Round Standings (click any row to edit!)
             Box(
-                modifier = Modifier.fillMaxWidth().background("#FFFFFF").border("1px solid #BBDEFB").borderRadius(4).padding(14)
+                modifier = Modifier
+                    .flex(1)
+                    .minWidth("340px")
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
+                    .overflow("hidden")
             ) {
-                Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
-                        Text(text = "Batch queue (${roundQueue.length})", style = TextStyle.labelMedium, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(14))
-                        Button(
-                            onClick = onFlushBatch,
-                            variant = "text",
-                            modifier = Modifier.padding("6px 14px").borderRadius(4).background("#2E7D32").cursor("pointer")
-                        ) {
-                            Text(text = "Submit batch (${roundQueue.length})", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontWeight(500).fontSize(13))
-                        }
+                if (payload == null) {
+                    Box(modifier = Modifier.padding(18)) {
+                        Text(text = "No round loaded.", style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
                     }
-                    for (qItem in roundQueue) {
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding("6px 10px").background("#FAFAFA").borderRadius(4),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("10px 14px")
+                                .background("var(--surface-alt, #F5F5F5)")
+                                .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
                             horizontalArrangement = "spaceBetween",
-                            verticalAlignment = "center"
+                            verticalAlignment = "center",
+                            wrap = true,
+                            spacing = 8
                         ) {
                             Text(
-                                text = "#${qItem.registrantId} ${qItem.competitorName}  ·  Avg ${if (qItem.averagePreview.length > 0) qItem.averagePreview else "—"}  ·  Best ${qItem.bestPreview}",
-                                style = TextStyle.bodySmall,
-                                color = "#212121",
-                                modifier = Modifier.Default.fontSize(13)
+                                text = "Round Results · ${payload.completedCompetitors}/${payload.competitors.length} entered",
+                                style = TextStyle.labelMedium,
+                                color = "var(--text-secondary, #616161)",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
                             )
-                            Button(
-                                onClick = { onRemoveFromBatch(qItem.registrationId, qItem.roundId) },
-                                variant = "text",
-                                modifier = Modifier.padding("2px 6px").cursor("pointer")
-                            ) {
-                                Text(text = "Remove", style = TextStyle.labelSmall, color = "#C62828", modifier = Modifier.Default.fontSize(12))
+                            Row(spacing = 10, verticalAlignment = "center") {
+                                Row(spacing = 4, verticalAlignment = "center") {
+                                    Box(modifier = Modifier.width(9).height(9).borderRadius(2).background("#4CAF50")) {}
+                                    Text(text = if (isFinalRound) "Podium" else "Guaranteed", style = TextStyle.bodySmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(11))
+                                }
+                                if (!isFinalRound) {
+                                    Row(spacing = 4, verticalAlignment = "center") {
+                                        Box(modifier = Modifier.width(9).height(9).borderRadius(2).background("#FBC02D")) {}
+                                        Text(text = "Likely", style = TextStyle.bodySmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(11))
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(modifier = Modifier.fillMaxWidth().height("480px").overflowY("auto"), spacing = 0) {
+                            for (res in sortedRoundResults) {
+                                val cObj: Any = findCompInRound(payload.competitors, res.registrationId)
+                                if (cObj != null) {
+                                    val isSelRow: Boolean = cObj.id == scoretakeRegId
+                                    val stObj: Any = advMap["${res.registrationId}"]
+                                    val isAdv: Boolean = if (stObj != null) stObj.advancing else res.advancing
+                                    val isLikely: Boolean = if (stObj != null) stObj.likely else res.advancingQuestionable
+                                    val rankBg: String = if (isAdv && isLikely) "#FBC02D" else if (isAdv) "#4CAF50" else "transparent"
+                                    val rankFg: String = if (isAdv && isLikely) "#1A1A1A" else if (isAdv) "#FFFFFF" else "var(--text-muted, #757575)"
+                                    val isChecked: Boolean = isVerifiedInHistory(submissionHistory, payload.id, cObj.id)
+                                    val displayPos: Int = if (res.globalPos > 0) res.globalPos else res.localPos
+
+                                    Button(
+                                        onClick = { onSelectCompetitor(cObj.id) },
+                                        variant = "text",
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding("8px 12px")
+                                            .background(if (isSelRow) "var(--accent-soft, #E3F2FD)" else "var(--surface, #FFFFFF)")
+                                            .boxShadow("0 1px 0 var(--divider, #EEEEEE)")
+                                            .cursor("pointer")
+                                    ) {
+                                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = "center", spacing = 8) {
+                                            Box(
+                                                modifier = Modifier.width(26).height(22).borderRadius(4).background(rankBg),
+                                                contentAlignment = "center"
+                                            ) {
+                                                Text(
+                                                    text = if (displayPos > 0) "${displayPos}" else "—",
+                                                    style = TextStyle.labelSmall,
+                                                    color = rankFg,
+                                                    modifier = Modifier.Default.fontSize(12).fontWeight(if (isAdv) 700 else 500)
+                                                )
+                                            }
+                                            Text(
+                                                text = "#${cObj.registrantId} ${cObj.name}${if (isChecked) " ✓" else ""}",
+                                                style = TextStyle.bodySmall,
+                                                color = if (isSelRow) "var(--accent, #1565C0)" else "var(--text, #212121)",
+                                                modifier = Modifier.Default.flex(2).fontSize(13).fontWeight(if (isSelRow) 700 else 400).textAlign("left")
+                                            )
+                                            if (formatShowsAverage(payload.format, payload.eventId)) {
+                                                Text(
+                                                    text = if (res.average != 0) formatAttemptValue(res.average, payload.eventId, true) else "",
+                                                    style = TextStyle.bodySmall,
+                                                    color = if (res.average == -1) "#D32F2F" else "var(--text, #212121)",
+                                                    modifier = Modifier.Default.width(68).textAlign("right").fontSize(13).fontWeight(700)
+                                                )
+                                            }
+                                            Text(
+                                                text = if (res.best != 0) formatAttemptValue(res.best, payload.eventId, false) else "—",
+                                                style = TextStyle.bodySmall,
+                                                color = if (res.best == -1) "#D32F2F" else "var(--text-secondary, #616161)",
+                                                modifier = Modifier.Default.width(64).textAlign("right").fontSize(13)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -479,51 +1100,353 @@ component fun ScoretakerPanel(
             }
         }
 
-        Box(
-            modifier = Modifier.fillMaxWidth().background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4).overflow("hidden")
-        ) {
-            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding("10px 14px").background("#F5F5F5").boxShadow("0 1px 0 #E0E0E0"),
-                    horizontalArrangement = "spaceBetween",
-                    verticalAlignment = "center",
-                    wrap = true,
-                    spacing = 8
-                ) {
-                    Text(text = "Round management", style = TextStyle.labelMedium, color = "#616161", modifier = Modifier.Default.fontWeight(500).fontSize(13))
-                    if (!comp.isDemo) {
-                        Button(
-                            onClick = onLoadAddable,
-                            variant = "text",
-                            modifier = Modifier.padding("4px 10px").borderRadius(4).cursor("pointer")
-                        ) {
-                            Text(text = "Load addable competitors", style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(12))
+        // WCA Advancement Rules Audit Banner (Reg 9m, 9p1, 9p4, 9v5)
+        if (payload != null && roundInfo != null && (advCriteriaText.length > 0 || advAudit.warnings.length > 0)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("12px 16px")
+                    .background(if (advAudit.valid) "var(--surface, #FFFFFF)" else "#FFF8E1")
+                    .border(if (advAudit.valid) "1px solid var(--border, #E0E0E0)" else "1px solid #FFE082")
+                    .borderRadius(6)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 4) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center", wrap = true, spacing = 8) {
+                        Text(
+                            text = "WCA Advancement Rules · ${if (advCriteriaText.length > 0) advCriteriaText else if (isFinalRound) "Final Round (Top 3 Podium)" else "Open Round"}",
+                            style = TextStyle.labelMedium,
+                            color = "var(--text, #212121)",
+                            modifier = Modifier.Default.fontWeight(700).fontSize(13)
+                        )
+                        if (!isFinalRound && advAudit.maxAdvancingAllowed > 0) {
+                            Text(
+                                text = "Reg 9p1 max advancing: ${advAudit.maxAdvancingAllowed}/${payload.competitors.length} (≥25% eliminated) · Reg 9p4: no DNF/DNS-only",
+                                style = TextStyle.bodySmall,
+                                color = "var(--text-muted, #757575)",
+                                modifier = Modifier.Default.fontSize(12)
+                            )
                         }
                     }
-                }
-
-                if (adminStatus.length > 0) {
-                    Box(modifier = Modifier.fillMaxWidth().padding("8px 14px").background("#E3F2FD").boxShadow("0 1px 0 #E0E0E0")) {
-                        Text(text = adminStatus, style = TextStyle.bodySmall, color = "#1565C0", modifier = Modifier.Default.fontSize(13))
+                    for (aw in advAudit.warnings) {
+                        Text(text = "⚠ ${aw}", style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(12).fontWeight(500))
                     }
                 }
+            }
+        }
 
-                for (rd in rounds) {
+        // Roster Bulk Quit & Replacement Advancement (Reg 9p3)
+        if (payload != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
+                    .overflow("hidden")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding("9px 14px").boxShadow("0 1px 0 #EEEEEE"),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding("10px 14px")
+                            .background("var(--surface-alt, #F5F5F5)")
+                            .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
                         horizontalArrangement = "spaceBetween",
                         verticalAlignment = "center",
                         wrap = true,
                         spacing = 8
                     ) {
-                        Row(spacing = 10, verticalAlignment = "center") {
-                            Text(text = "${eventName(rd.eventId)} (${rd.id})", style = TextStyle.bodySmall, color = "#212121", modifier = Modifier.Default.fontWeight(400).fontSize(13))
-                            Text(text = roundStateLabel(rd.state), style = TextStyle.bodySmall, color = if (rd.state == "open") "#2E7D32" else "#757575", modifier = Modifier.Default.fontSize(12).fontWeight(500))
-                            if (rd.linkedRounds.length > 1) {
-                                Text(text = "Dual", style = TextStyle.bodySmall, color = "#1565C0", modifier = Modifier.Default.fontSize(12))
+                        Text(
+                            text = "Quit / Bulk Quit & Advance Replacements (Reg 9p3)",
+                            style = TextStyle.labelMedium,
+                            color = "var(--text-secondary, #616161)",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                        )
+                        Row(spacing = 6, wrap = true, verticalAlignment = "center") {
+                            Button(
+                                onClick = onSelectNoResultsQuit,
+                                variant = "text",
+                                modifier = Modifier.padding("4px 9px").borderRadius(4).background("var(--surface, #FFFFFF)").border("1px solid var(--border, #CFD8DC)").cursor("pointer")
+                            ) {
+                                Text(text = "Select no-results", style = TextStyle.labelSmall, color = "var(--text, #424242)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
                             }
-                            if (rd.format == "h") {
-                                Text(text = "H2H", style = TextStyle.bodySmall, color = "#C62828", modifier = Modifier.Default.fontSize(12))
+                            if (selectedQuitRegIds.length > 0) {
+                                Button(
+                                    onClick = onClearQuitSelection,
+                                    variant = "text",
+                                    modifier = Modifier.padding("4px 8px").borderRadius(4).cursor("pointer")
+                                ) {
+                                    Text(text = "Clear (${selectedQuitRegIds.length})", style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(12))
+                                }
+                                Button(
+                                    onClick = { onBulkQuit(false) },
+                                    variant = "text",
+                                    modifier = Modifier.padding("4px 10px").borderRadius(4).background("#C62828").cursor("pointer")
+                                ) {
+                                    Text(text = "Bulk Quit (${selectedQuitRegIds.length})", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(12).fontWeight(700))
+                                }
+                                if (!isFirstRoundOfEvent) {
+                                    Button(
+                                        onClick = { onBulkQuit(true) },
+                                        variant = "text",
+                                        modifier = Modifier.padding("4px 10px").borderRadius(4).background("#E65100").cursor("pointer")
+                                    ) {
+                                        Text(text = "Bulk Quit & Replace", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(12).fontWeight(700))
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = onLoadAddable,
+                                variant = "text",
+                                modifier = Modifier.padding("4px 10px").borderRadius(4).background("var(--accent-soft, #E3F2FD)").cursor("pointer")
+                            ) {
+                                Text(text = "Add competitors / replacements", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                            }
+                            if (onsiteAddUrl.length > 0) {
+                                Button(
+                                    onClick = {
+                                        try {
+                                            window.open(onsiteAddUrl, "_blank")
+                                        } catch (e: Error) {}
+                                    },
+                                    variant = "text",
+                                    modifier = Modifier.padding("4px 10px").borderRadius(4).background("var(--surface, #FFFFFF)").border("1px solid var(--border, #CFD8DC)").cursor("pointer")
+                                ) {
+                                    Text(text = "Add onsite competitor on WCA ↗", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                }
+                            }
+                        }
+                    }
+
+                    if (adminStatus.length > 0) {
+                        Box(modifier = Modifier.fillMaxWidth().padding("8px 14px").background("var(--accent-soft, #E3F2FD)").boxShadow("0 1px 0 var(--border, #E0E0E0)")) {
+                            Text(text = adminStatus, style = TextStyle.bodySmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                        }
+                    }
+
+                    // Addable Competitors (Round 1: ANY comp registrant even if not registered for this event! Round 2+: Reg 9p3 replacements)
+                    if (notInRoundAddable.length > 0) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding("10px 14px").boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
+                            spacing = 8
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center", wrap = true, spacing = 8) {
+                                Text(
+                                    text = if (isFirstRoundOfEvent) "Add any competition competitor to ${payload.id} (${notInRoundAddable.length} available — including unregistered for this event):" else "Eligible Reg 9p3 replacements / addable competitors (${notInRoundAddable.length}):",
+                                    style = TextStyle.bodySmall,
+                                    color = "#2E7D32",
+                                    modifier = Modifier.Default.fontWeight(500).fontSize(12)
+                                )
+                                Box(modifier = Modifier.width(220)) {
+                                    KeyAwareInput(
+                                        id = "scoretake-addable-search",
+                                        value = addableSearch,
+                                        placeholder = "Search #ID or name to add...",
+                                        onValueChange = onAddableSearchChange,
+                                        onKeyDownEvent = { e -> },
+                                        onFocusEvent = {},
+                                        onBlurEvent = {}
+                                    )
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), spacing = 6, wrap = true) {
+                                var ai: Int = 0
+                                while (ai < filteredAddable.length && ai < 24) {
+                                    val ac: LiveCompetitor = filteredAddable[ai]
+                                    Button(
+                                        onClick = { onAddPerson(ac.id) },
+                                        variant = "text",
+                                        modifier = Modifier.padding("5px 10px").borderRadius(4).background("#E8F5E9").border("1px solid #C8E6C9").cursor("pointer")
+                                    ) {
+                                        Text(text = "+ Add #${ac.registrantId} ${ac.name}", style = TextStyle.labelSmall, color = "#2E7D32", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                    }
+                                    ai = ai + 1
+                                }
+                            }
+                        }
+                    }
+
+                    // Roster Multi-Select for Quit / Bulk Quit / Quit & Replace
+                    Column(modifier = Modifier.fillMaxWidth().height("200px").overflowY("auto"), spacing = 0) {
+                        for (c in payload.competitors) {
+                            val checkedQuit: Boolean = isIntInList(selectedQuitRegIds, c.id)
+                            val hasRes: Boolean = hasAttemptsForComp(payload.results, c.id)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding("7px 14px")
+                                    .background(if (checkedQuit) "#FFEBEE" else "var(--surface, #FFFFFF)")
+                                    .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
+                                horizontalArrangement = "spaceBetween",
+                                verticalAlignment = "center",
+                                spacing = 8
+                            ) {
+                                Row(spacing = 10, verticalAlignment = "center") {
+                                    NativeCheckbox(
+                                        id = "quit-cb-${c.id}",
+                                        checked = checkedQuit,
+                                        label = "#${c.registrantId} ${c.name}",
+                                        onToggle = { onToggleQuitSelect(c.id) }
+                                    )
+                                    if (!hasRes) {
+                                        Text(text = "No results", style = TextStyle.bodySmall, color = "var(--text-faint, #9E9E9E)", modifier = Modifier.Default.fontSize(11))
+                                    }
+                                }
+                                Row(spacing = 6, verticalAlignment = "center") {
+                                    if (firstReplacement != null) {
+                                        Button(
+                                            onClick = { onQuitAndReplace(c.id, firstReplacement.id) },
+                                            variant = "text",
+                                            modifier = Modifier.padding("3px 8px").borderRadius(4).background("var(--accent-soft, #E3F2FD)").cursor("pointer")
+                                        ) {
+                                            Text(text = "Quit & Replace", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(11).fontWeight(500))
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { onQuitPerson(c.id) },
+                                        variant = "text",
+                                        modifier = Modifier.padding("3px 8px").borderRadius(4).cursor("pointer")
+                                    ) {
+                                        Text(text = "Quit", style = TextStyle.labelSmall, color = "#C62828", modifier = Modifier.Default.fontSize(11).fontWeight(500))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Scoretakers Management (Add/Remove scoretakers directly without opening ILR!)
+        Box(
+            modifier = Modifier.fillMaxWidth().background("var(--surface, #FFFFFF)").border("1px solid var(--border, #E0E0E0)").borderRadius(6).overflow("hidden")
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding("10px 14px").background("var(--surface-alt, #F5F5F5)").boxShadow("0 1px 0 var(--border, #E0E0E0)"),
+                    horizontalArrangement = "spaceBetween",
+                    verticalAlignment = "center",
+                    wrap = true,
+                    spacing = 8
+                ) {
+                    Text(
+                        text = "Competition Scoretakers (${compScoretakers.length})",
+                        style = TextStyle.labelMedium,
+                        color = "var(--text-secondary, #616161)",
+                        modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                    )
+                    Text(
+                        text = "Delegates & organizers can add/remove scoretakers directly",
+                        style = TextStyle.bodySmall,
+                        color = "var(--text-faint, #9E9E9E)",
+                        modifier = Modifier.Default.fontSize(11)
+                    )
+                }
+
+                Column(modifier = Modifier.fillMaxWidth().padding("12px 14px"), spacing = 10) {
+                    if (compScoretakers.length == 0) {
+                        Text(text = "No scoretakers assigned yet.", style = TextStyle.bodySmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(12))
+                    } else {
+                        Row(modifier = Modifier.fillMaxWidth(), spacing = 8, wrap = true) {
+                            for (st in compScoretakers) {
+                                Row(
+                                    modifier = Modifier
+                                        .padding("4px 10px")
+                                        .borderRadius(999)
+                                        .background("var(--accent-soft, #E3F2FD)")
+                                        .border("1px solid var(--border, #BBDEFB)"),
+                                    spacing = 6,
+                                    verticalAlignment = "center"
+                                ) {
+                                    Text(text = st.name, style = TextStyle.bodySmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                    Button(
+                                        onClick = { onRemoveScoretaker(st.userId) },
+                                        variant = "text",
+                                        modifier = Modifier.padding("0 2px").cursor("pointer")
+                                    ) {
+                                        Text(text = "×", style = TextStyle.labelSmall, color = "#C62828", modifier = Modifier.Default.fontSize(14).fontWeight(700))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.fillMaxWidth().maxWidth(360)) {
+                        KeyAwareInput(
+                            id = "scoretaker-user-search",
+                            value = scoretakerSearchQuery,
+                            placeholder = "Search WCA user by name or WCA ID to add scoretaker...",
+                            onValueChange = onSearchScoretakerUsers,
+                            onKeyDownEvent = { e -> },
+                            onFocusEvent = {},
+                            onBlurEvent = {}
+                        )
+                    }
+
+                    if (isSearchingUsers) {
+                        Text(text = "Searching WCA users...", style = TextStyle.bodySmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(12))
+                    } else if (scoretakerSearchResults.length > 0) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().maxWidth(420).border("1px solid var(--border, #E0E0E0)").borderRadius(4).overflow("hidden"),
+                            spacing = 0
+                        ) {
+                            for (u in scoretakerSearchResults) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding("7px 10px")
+                                        .background("var(--surface, #FFFFFF)")
+                                        .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
+                                    horizontalArrangement = "spaceBetween",
+                                    verticalAlignment = "center",
+                                    spacing = 8
+                                ) {
+                                    Text(
+                                        text = "${u.name}${if (u.wcaId.length > 0) " (${u.wcaId})" else ""}",
+                                        style = TextStyle.bodySmall,
+                                        color = "var(--text, #212121)",
+                                        modifier = Modifier.Default.fontSize(12)
+                                    )
+                                    Button(
+                                        onClick = { onAddScoretaker(u.id, u.name) },
+                                        variant = "text",
+                                        modifier = Modifier.padding("3px 9px").borderRadius(4).background("#2E7D32").cursor("pointer")
+                                    ) {
+                                        Text(text = "+ Add", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(11).fontWeight(700))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Round Lifecycle Management (Open / Clear / Close)
+        Box(
+            modifier = Modifier.fillMaxWidth().background("var(--surface, #FFFFFF)").border("1px solid var(--border, #E0E0E0)").borderRadius(6).overflow("hidden")
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding("10px 14px").background("var(--surface-alt, #F5F5F5)").boxShadow("0 1px 0 var(--border, #E0E0E0)")
+                ) {
+                    Text(text = "Round lifecycle", style = TextStyle.labelMedium, color = "var(--text-secondary, #616161)", modifier = Modifier.Default.fontWeight(500).fontSize(13))
+                }
+                for (rd in rounds) {
+                    val evRoundCnt: Int = countRoundsForEvent(rounds, rd.eventId)
+                    val rdAudit: RoundAdvancementAudit = auditRoundAdvancement(rd, evRoundCnt, rd.totalCompetitors)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding("9px 14px").boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
+                        horizontalArrangement = "spaceBetween",
+                        verticalAlignment = "center",
+                        wrap = true,
+                        spacing = 8
+                    ) {
+                        Row(spacing = 10, verticalAlignment = "center", wrap = true) {
+                            Text(text = "${eventName(rd.eventId)} (${rd.id})", style = TextStyle.bodySmall, color = "var(--text, #212121)", modifier = Modifier.Default.fontWeight(400).fontSize(13))
+                            Text(text = roundStateLabel(rd.state), style = TextStyle.bodySmall, color = if (rd.state == "open") "#2E7D32" else "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                            if (!rdAudit.valid) {
+                                Text(text = "Reg 9m/9p warning", style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(11).fontWeight(500))
                             }
                         }
 
@@ -533,7 +1456,7 @@ component fun ScoretakerPanel(
                                 variant = "text",
                                 modifier = Modifier.padding("4px 9px").borderRadius(4).cursor("pointer")
                             ) {
-                                Text(text = "Select", style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                Text(text = "Select", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
                             }
                             if (rd.state == "ready") {
                                 Button(
@@ -562,39 +1485,6 @@ component fun ScoretakerPanel(
                                     }
                                 }
                             }
-                        }
-                    }
-                }
-
-                if (addableCompetitors.length > 0) {
-                    Column(modifier = Modifier.fillMaxWidth().padding("10px 14px"), spacing = 6) {
-                        Text(text = "Addable competitors (${addableCompetitors.length})", style = TextStyle.bodySmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(12))
-                        Row(modifier = Modifier.fillMaxWidth(), spacing = 6, wrap = true) {
-                            var ai: Int = 0
-                            while (ai < addableCompetitors.length && ai < 18) {
-                                val ac: LiveCompetitor = addableCompetitors[ai]
-                                Button(
-                                    onClick = { onAddPerson(ac.id) },
-                                    variant = "text",
-                                    modifier = Modifier.padding("4px 9px").borderRadius(4).background("#E3F2FD").cursor("pointer")
-                                ) {
-                                    Text(text = "+ ${ac.name}", style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontSize(12).fontWeight(500))
-                                }
-                                ai = ai + 1
-                            }
-                        }
-                    }
-                }
-
-                if (selectedComp != null && !comp.isDemo) {
-                    Row(modifier = Modifier.fillMaxWidth().padding("10px 14px"), spacing = 8, verticalAlignment = "center") {
-                        Text(text = "Roster action for ${selectedComp.name}:", style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.fontSize(12))
-                        Button(
-                            onClick = { onQuitPerson(selectedComp.id) },
-                            variant = "text",
-                            modifier = Modifier.padding("4px 9px").borderRadius(4).cursor("pointer")
-                        ) {
-                            Text(text = "Quit from round", style = TextStyle.labelSmall, color = "#C62828", modifier = Modifier.Default.fontSize(12).fontWeight(500))
                         }
                     }
                 }

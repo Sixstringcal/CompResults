@@ -17,11 +17,15 @@ import src.models.WcaModels.QueuedSubmission
 import src.models.WcaModels.PodiumRoundSummary
 import src.models.WcaModels.PersonLiveOverview
 import src.models.WcaModels.AuthUser
+import src.models.WcaModels.StaffedCompetition
 import src.models.WcaModels.NewResultHighlight
+import src.models.WcaModels.ScoretakerEntry
+import src.models.WcaModels.WcaUserSearchResult
 import src.utils.WcaEvents.parseRoundEventId
 import src.utils.WcaEvents.parseRoundNumber
 import src.utils.WcaEvents.isOfficialRecordTag
 import src.utils.WcaFormat.compareSingles
+import src.utils.WcaFormat.formatAttemptValue
 
 const val WCA_PROD_ORIGIN: String = "https://www.worldcubeassociation.org"
 const val WCA_STAGING_ORIGIN: String = "https://staging.worldcubeassociation.org"
@@ -885,6 +889,33 @@ fun detectLiveOfficialRecordTag(
     return ""
 }
 
+fun detectPotentialRecordsForSubmission(
+    eventId: String,
+    formatId: String,
+    countryIso2: String,
+    best: Int,
+    average: Int,
+    snapshot: Any
+): List<String> {
+    var out: List<String> = listOf()
+    if (!isTruthy(snapshot)) {
+        return out
+    }
+    if (best > 0) {
+        val sTag: String = detectLiveOfficialRecordTag(eventId, countryIso2, best, false, snapshot)
+        if (sTag.length > 0) {
+            out = out.concat(listOf("Potential ${sTag} Single: ${formatAttemptValue(best, eventId, false)}"))
+        }
+    }
+    if (average > 0 && formatId != "h" && eventId != "333mbf") {
+        val aTag: String = detectLiveOfficialRecordTag(eventId, countryIso2, average, true, snapshot)
+        if (aTag.length > 0) {
+            out = out.concat(listOf("Potential ${aTag} Average: ${formatAttemptValue(average, eventId, true)}"))
+        }
+    }
+    return out
+}
+
 // =========================================================================
 // Authenticated User & ILR Write / Scoretaking Endpoints (NO WCIF WRITES!)
 // =========================================================================
@@ -956,9 +987,184 @@ fun parseUserRolesFromPublicWcif(rawWcif: Any, userId: Int): List<String> {
     return listOf()
 }
 
+fun findMyRegistrationIdInRoundPayloads(payloads: List<RoundPayload>, user: Any): Int {
+    if (user == null) {
+        return 0
+    }
+    val uid: Int = if (isDef(user.id)) user.id else 0
+    val wcaId: String = if (isTruthy(user.wcaId)) "${user.wcaId}".trim().toUpperCase() else ""
+    for (p in payloads) {
+        for (c in p.competitors) {
+            if (uid > 0 && c.userId == uid) {
+                return c.id
+            }
+            if (wcaId.length > 0 && c.wcaId.trim().toUpperCase() == wcaId) {
+                return c.id
+            }
+        }
+    }
+    return 0
+}
+
+fun inferCompStatusFromDates(startDate: String, endDate: String, today: String): String {
+    if (startDate.length == 0) {
+        return "past"
+    }
+    val effectiveEnd: String = if (endDate.length > 0) endDate else startDate
+    if (startDate <= today && effectiveEnd >= today) {
+        return "in_progress"
+    }
+    if (startDate > today) {
+        return "upcoming"
+    }
+    return "past"
+}
+
+fun hasUserIdInPersonArray(arr: Any, userId: Int): Boolean {
+    if (arr == null || !isDef(arr.length) || userId <= 0) {
+        return false
+    }
+    var i: Int = 0
+    while (i < arr.length) {
+        if (jsonInt(arr[i], "id", 0) == userId) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fun roleLabelForManagedComp(raw: Any, userId: Int): String {
+    val isDel: Boolean = hasUserIdInPersonArray(jsonArr(raw, "delegates"), userId)
+    val isOrg: Boolean = hasUserIdInPersonArray(jsonArr(raw, "organizers"), userId)
+    if (isDel && isOrg) {
+        return "Delegate · Organizer"
+    }
+    if (isDel) {
+        return "Delegate"
+    }
+    if (isOrg) {
+        return "Organizer"
+    }
+    return "Staff"
+}
+
+fun statusSortRank(status: String): Int {
+    return when (status) {
+        "in_progress" -> 0
+        "upcoming" -> 1
+        else -> 2
+    }
+}
+
+fun compareStaffedCompetitions(a: StaffedCompetition, b: StaffedCompetition): Int {
+    val ra: Int = statusSortRank(a.competition.status)
+    val rb: Int = statusSortRank(b.competition.status)
+    if (ra != rb) {
+        return ra - rb
+    }
+    if (a.competition.status == "upcoming") {
+        return a.competition.startDate.localeCompare(b.competition.startDate)
+    }
+    return b.competition.startDate.localeCompare(a.competition.startDate)
+}
+
+fun parseManagedCompetitions(rawList: Any, userId: Int, today: String): List<StaffedCompetition> {
+    var out: List<StaffedCompetition> = listOf()
+    if (isTruthy(rawList) && isDef(rawList.length)) {
+        var i: Int = 0
+        while (i < rawList.length) {
+            val raw: Any = rawList[i]
+            val cid: String = jsonStr(raw, "id", "")
+            if (cid.length > 0) {
+                val sDate: String = jsonStr(raw, "start_date", "")
+                val eDate: String = jsonStr(raw, "end_date", sDate)
+                val status: String = inferCompStatusFromDates(sDate, eDate, today)
+                val summary: CompetitionSummary = parseCompetitionItem(raw, status)
+                val roleLbl: String = roleLabelForManagedComp(raw, userId)
+                out = out.concat(listOf(StaffedCompetition(competition = summary, roleLabel = roleLbl)))
+            }
+            i = i + 1
+        }
+    }
+    return out.slice().sort { a, b -> compareStaffedCompetitions(a, b) }
+}
+
+fun fetchManagedCompetitions(env: String, accessToken: String, userId: Int): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val today: String = Date().toISOString().substring(0, 10)
+    val client: Any = createClient(env, accessToken)
+    val pUpcoming: Any = client.get("/api/v0/competitions?managed_by_me=true&ongoing_and_future=${today}&sort=start_date&include_cancelled=false&per_page=100")
+        .then { res -> res.body() }
+        .catch { err -> listOf<Any>() }
+    val pRecent: Any = client.get("/api/v0/competitions?managed_by_me=true&sort=-start_date&include_cancelled=false&per_page=100")
+        .then { res -> res.body() }
+        .catch { err -> listOf<Any>() }
+
+    return PromiseCtor.all(listOf(pUpcoming, pRecent)).then { pair ->
+        val upList: List<StaffedCompetition> = parseManagedCompetitions(pair[0], userId, today)
+        val recList: List<StaffedCompetition> = parseManagedCompetitions(pair[1], userId, today)
+        val seen: Any = JSON.parse("{}")
+        var merged: List<StaffedCompetition> = listOf()
+        for (sc in upList) {
+            if (!seen[sc.competition.id]) {
+                seen[sc.competition.id] = true
+                merged = merged.concat(listOf(sc))
+            }
+        }
+        for (sc in recList) {
+            if (!seen[sc.competition.id]) {
+                seen[sc.competition.id] = true
+                merged = merged.concat(listOf(sc))
+            }
+        }
+        return merged.slice().sort { a, b -> compareStaffedCompetitions(a, b) }
+    }
+}
+
+fun fetchUserUpcomingAndOngoingCompetitions(env: String, userId: Int): Any {
+    val today: String = Date().toISOString().substring(0, 10)
+    val client: Any = createClient(env, "")
+    return client.get("/api/v0/users/${userId}?upcoming_competitions=true&ongoing_competitions=true")
+        .then { res -> res.body() }
+        .then { respData ->
+            var out: List<CompetitionSummary> = listOf()
+            val seen: Any = JSON.parse("{}")
+            val ongoing: Any = jsonArr(respData, "ongoing_competitions")
+            if (ongoing != null) {
+                var i: Int = 0
+                while (i < ongoing.length) {
+                    val c: CompetitionSummary = parseCompetitionItem(ongoing[i], "in_progress")
+                    if (c.id.length > 0 && !seen[c.id]) {
+                        seen[c.id] = true
+                        out = out.concat(listOf(c))
+                    }
+                    i = i + 1
+                }
+            }
+            val upcoming: Any = jsonArr(respData, "upcoming_competitions")
+            if (upcoming != null) {
+                var j: Int = 0
+                while (j < upcoming.length) {
+                    val rawU: Any = upcoming[j]
+                    val sDate: String = jsonStr(rawU, "start_date", "")
+                    val eDate: String = jsonStr(rawU, "end_date", sDate)
+                    val c: CompetitionSummary = parseCompetitionItem(rawU, inferCompStatusFromDates(sDate, eDate, today))
+                    if (c.id.length > 0 && !seen[c.id]) {
+                        seen[c.id] = true
+                        out = out.concat(listOf(c))
+                    }
+                    j = j + 1
+                }
+            }
+            return out
+        }
+}
+
 fun fetchManagedCompetitionIds(env: String, accessToken: String): Any {
     val client: Any = createClient(env, accessToken)
-    return client.get("/api/v0/competitions?managed_by_me=true&per_page=100")
+    return client.get("/api/v0/competitions?managed_by_me=true&sort=-start_date&per_page=100")
         .then { res -> res.body() }
         .then { respData ->
             var ids: List<String> = listOf()
@@ -991,11 +1197,95 @@ fun parseScoretakerUserIds(rawScoretakers: Any): List<Int> {
     return out
 }
 
+fun parseScoretakerEntries(rawScoretakers: Any): List<ScoretakerEntry> {
+    var out: List<ScoretakerEntry> = listOf()
+    if (isTruthy(rawScoretakers) && isDef(rawScoretakers.length)) {
+        var i: Int = 0
+        while (i < rawScoretakers.length) {
+            val uid: Int = jsonInt(rawScoretakers[i], "user_id", 0)
+            if (uid > 0) {
+                out = out.concat(
+                    listOf(
+                        ScoretakerEntry(
+                            userId = uid,
+                            name = jsonStr(rawScoretakers[i], "name", "User #${uid}")
+                        )
+                    )
+                )
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
 fun fetchCompetitionScoretakerIds(env: String, accessToken: String, competitionId: String): Any {
     val client: Any = createClient(env, accessToken)
     return client.get("/api/v1/competitions/${encodeURIComponent(competitionId)}/scoretakers")
         .then { res -> res.body() }
         .then { respData -> parseScoretakerUserIds(respData) }
+}
+
+fun fetchCompetitionScoretakers(env: String, accessToken: String, competitionId: String): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.get("/api/v1/competitions/${encodeURIComponent(competitionId)}/scoretakers")
+        .then { res -> res.body() }
+        .then { respData -> parseScoretakerEntries(respData) }
+}
+
+fun addCompetitionScoretaker(env: String, accessToken: String, competitionId: String, userId: Int): Any {
+    val client: Any = createClient(env, accessToken)
+    val body: Any = JSON.parse("{}")
+    body["user_id"] = userId
+    return client.post("/api/v1/competitions/${encodeURIComponent(competitionId)}/scoretakers", body)
+        .then { res -> res.body() }
+        .then { respData ->
+            ScoretakerEntry(
+                userId = jsonInt(respData, "user_id", userId),
+                name = jsonStr(respData, "name", "User #${userId}")
+            )
+        }
+}
+
+fun removeCompetitionScoretaker(env: String, accessToken: String, competitionId: String, userId: Int): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.delete("/api/v1/competitions/${encodeURIComponent(competitionId)}/scoretakers/${userId}")
+        .then { res -> res.body() }
+}
+
+fun searchWcaUsers(env: String, query: String): Any {
+    val client: Any = createClient(env, "")
+    return client.get("/api/v0/search/users?q=${encodeURIComponent(query)}")
+        .then { res -> res.body() }
+        .then { respData ->
+            val rawArr: Any = jsonArr(respData, "result")
+            var out: List<WcaUserSearchResult> = listOf()
+            if (rawArr != null) {
+                var i: Int = 0
+                while (i < rawArr.length && i < 15) {
+                    val u: Any = rawArr[i]
+                    val uid: Int = jsonInt(u, "id", 0)
+                    if (uid > 0) {
+                        out = out.concat(
+                            listOf(
+                                WcaUserSearchResult(
+                                    id = uid,
+                                    name = jsonStr(u, "name", "User #${uid}"),
+                                    wcaId = jsonStr(u, "wca_id", ""),
+                                    countryIso2 = jsonStr(u, "country_iso2", "")
+                                )
+                            )
+                        )
+                    }
+                    i = i + 1
+                }
+            }
+            return out
+        }
+}
+
+fun wcaOnsiteRegistrationUrl(competitionId: String): String {
+    return "https://www.worldcubeassociation.org/competitions/${encodeURIComponent(competitionId)}/registrations/add"
 }
 
 fun fetchUserRolesForCompetition(env: String, competitionId: String, userId: Int): Any {
@@ -1102,12 +1392,83 @@ fun quitCompetitorFromRound(
     accessToken: String,
     competitionId: String,
     roundId: String,
-    registrationId: Int
+    registrationId: Int,
+    advancingIds: List<Int> = listOf()
 ): Any {
     val client: Any = createClient(env, accessToken)
-    return client.delete(
-        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/${registrationId}"
-    ).then { res -> res.body() }
+    var url: String = "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/${registrationId}"
+    if (advancingIds.length > 0) {
+        var qs: String = ""
+        for (aid in advancingIds) {
+            qs = if (qs.length == 0) "advancing_ids[]=${aid}" else "${qs}&advancing_ids[]=${aid}"
+        }
+        url = "${url}?${qs}"
+    }
+    return client.delete(url).then { res -> res.body() }
+}
+
+fun bulkQuitCompetitorsFromRound(
+    env: String,
+    accessToken: String,
+    competitionId: String,
+    roundId: String,
+    registrationIds: List<Int>,
+    advancingIds: List<Int> = listOf()
+): Any {
+    val client: Any = createClient(env, accessToken)
+    var qs: String = ""
+    for (rid in registrationIds) {
+        qs = if (qs.length == 0) "registration_ids[]=${rid}" else "${qs}&registration_ids[]=${rid}"
+    }
+    for (aid in advancingIds) {
+        qs = "${qs}&advancing_ids[]=${aid}"
+    }
+    val url: String = "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/bulk_quit?${qs}"
+    return client.delete(url).then { res -> res.body() }
+}
+
+fun fetchNextIfQuit(
+    env: String,
+    accessToken: String,
+    competitionId: String,
+    roundId: String,
+    registrationIds: List<Int>
+): Any {
+    val client: Any = createClient(env, accessToken)
+    var qs: String = ""
+    if (registrationIds.length == 1) {
+        qs = "registration_id=${registrationIds[0]}"
+    } else {
+        for (rid in registrationIds) {
+            qs = if (qs.length == 0) "registration_id[]=${rid}" else "${qs}&registration_id[]=${rid}"
+        }
+    }
+    return client.get(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/next_if_quit?${qs}"
+    ).then { res -> res.body() }.then { respData ->
+        val rawNext: Any = jsonArr(respData, "next_advancing")
+        var out: List<LiveCompetitor> = listOf()
+        if (rawNext != null) {
+            var i: Int = 0
+            while (i < rawNext.length) {
+                val r: Any = rawNext[i]
+                out = out.concat(
+                    listOf(
+                        LiveCompetitor(
+                            id = jsonInt(r, "id", 0),
+                            userId = jsonInt(r, "user_id", 0),
+                            registrantId = jsonInt(r, "registrant_id", 0),
+                            name = jsonStr(r, "name", "Unknown"),
+                            countryIso2 = jsonStr(r, "country_iso2", ""),
+                            wcaId = jsonStr(r, "wca_id", "")
+                        )
+                    )
+                )
+                i = i + 1
+            }
+        }
+        return out
+    }
 }
 
 fun addCompetitorToRound(

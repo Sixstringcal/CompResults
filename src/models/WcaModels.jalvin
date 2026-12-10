@@ -202,3 +202,65 @@ data class AuthUser(
     val avatarUrl: String,
     val countryIso2: String
 )
+
+data class StaffedCompetition(
+    val competition: CompetitionSummary,
+    val roleLabel: String
+)
+
+data class SubmissionHistoryEntry(
+    val roundId: String,
+    val registrationId: Int,
+    val registrantId: Int,
+    val competitorName: String,
+    val attempts: List<LiveAttemptItem>,
+    val best: Int,
+    val average: Int,
+    val submittedAt: String,
+    val verified: Boolean = false
+)
+
+data class AdvancementStatus(
+    val registrationId: Int,
+    val advancing: Boolean,
+    val guaranteed: Boolean,
+    val likely: Boolean,
+    val podium: Boolean,
+    val reason: String
+)
+
+data class RoundAdvancementAudit(
+    val valid: Boolean,
+    val maxAdvancingAllowed: Int,
+    val targetAdvancing: Int,
+    val minEliminatedRequired: Int,
+    val maxSubsequentRounds: Int,
+    val warnings: List<String>
+)
+
+data class ProjectedPace(
+    val bestPos: Int,
+    val worstPos: Int,
+    val projectedAvg: Int,
+    val projectedPos: Int
+)
+
+data class ConfirmPromptInfo(
+    val title: String,
+    val reasons: List<String>,
+    val isRecord: Boolean,
+    val isOutlier: Boolean,
+    val forBatch: Boolean = false
+)
+
+data class ScoretakerEntry(
+    val userId: Int,
+    val name: String
+)
+
+data class WcaUserSearchResult(
+    val id: Int,
+    val name: String,
+    val wcaId: String,
+    val countryIso2: String
+)

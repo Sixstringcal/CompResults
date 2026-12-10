@@ -19,6 +19,7 @@ import src.services.WcaApiService.isEditableStaffRole
 import src.services.WcaApiService.hasAnyEditableStaffRole
 import src.services.WcaApiService.parseUserRolesFromPublicWcif
 import src.services.WcaApiService.fetchManagedCompetitionIds
+import src.services.WcaApiService.parseManagedCompetitions
 import src.services.WcaApiService.fetchCompetitionScoretakerIds
 import src.services.WcaApiService.fetchUserRolesForCompetition
 
@@ -161,6 +162,16 @@ fun runIlrApiServiceTests(runner: TestSuiteRunner): Any {
                     assertDeepEqual(parseUserRolesFromPublicWcif(publicWcif, 102), listOf("staff-dataentry", "staff-judge"))
                     assertDeepEqual(parseUserRolesFromPublicWcif(publicWcif, 103), listOf("staff-scrambler"))
                     assertDeepEqual(parseUserRolesFromPublicWcif(publicWcif, 999), listOf<String>())
+
+                    val rawManaged: Any = JSON.parse("[{\"id\":\"PastDel2026\",\"name\":\"Past Delegate Comp\",\"start_date\":\"2026-11-01\",\"end_date\":\"2026-11-01\",\"city\":\"Boston\",\"country_iso2\":\"US\",\"delegates\":[{\"id\":101}],\"organizers\":[]},{\"id\":\"UpOrg2026\",\"name\":\"Upcoming Org Comp\",\"start_date\":\"2026-12-20\",\"end_date\":\"2026-12-20\",\"city\":\"Seattle\",\"country_iso2\":\"US\",\"delegates\":[],\"organizers\":[{\"id\":101}]},{\"id\":\"LiveBoth2026\",\"name\":\"Live Both Comp\",\"start_date\":\"2026-12-09\",\"end_date\":\"2026-12-09\",\"city\":\"Denver\",\"country_iso2\":\"US\",\"delegates\":[{\"id\":101}],\"organizers\":[{\"id\":101}]}]")
+                    val parsedStaffed: Any = parseManagedCompetitions(rawManaged, 101, "2026-12-09")
+                    assertEqual(parsedStaffed.length, 3)
+                    assertEqual(parsedStaffed[0].competition.id, "LiveBoth2026")
+                    assertEqual(parsedStaffed[0].roleLabel, "Delegate · Organizer")
+                    assertEqual(parsedStaffed[1].competition.id, "UpOrg2026")
+                    assertEqual(parsedStaffed[1].roleLabel, "Organizer")
+                    assertEqual(parsedStaffed[2].competition.id, "PastDel2026")
+                    assertEqual(parsedStaffed[2].roleLabel, "Delegate")
 
                     val g: Any = globalThis
                     val PromiseCtor: Any = g["Promise"]

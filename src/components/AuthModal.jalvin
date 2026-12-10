@@ -1,3 +1,6 @@
+import @jalvin/runtime.jalvinCreateElement
+import @jalvin/runtime.viewModel
+import @jalvin/runtime.collectAsState
 import @jalvin/ui.Box
 import @jalvin/ui.Row
 import @jalvin/ui.Column
@@ -6,26 +9,82 @@ import @jalvin/ui.Button
 import @jalvin/ui.Image
 import @jalvin/ui.Modifier
 import @jalvin/ui.TextStyle
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.StaffedCompetition
+import src.utils.WcaEvents.formatDateRange
+import src.utils.WcaFormat.wcaPersonProfileUrl
 import src.utils.I18n.tr
+import src.viewmodels.AppViewModel.appViewModel
+import src.viewmodels.AuthViewModel.AuthViewModel
+import src.viewmodels.CompetitionViewModel.CompetitionViewModel
 
-component fun AuthModal(
-    isOpen: Boolean,
-    locale: String,
-    currentUser: Any,
-    hasToken: Boolean,
-    statusMessage: String,
-    onClose: () -> Unit,
-    onStartOAuth: () -> Unit,
-    onSignOut: () -> Unit
-) {
+component fun WcaSignInAnchor(oauthUrl: String, onFallbackClick: () -> Unit) {
+    if (oauthUrl.length == 0) {
+        return Button(
+            onClick = onFallbackClick,
+            variant = "text",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("10px 16px")
+                .borderRadius(4)
+                .background("#1565C0")
+                .cursor("pointer")
+        ) {
+            Text(
+                text = "Sign in with WCA",
+                style = TextStyle.labelMedium,
+                color = "#FFFFFF",
+                modifier = Modifier.Default.fontWeight(500).fontSize(14)
+            )
+        }
+    }
+    val props: Any = JSON.parse("{}")
+    props["href"] = oauthUrl
+    props["rel"] = "noopener"
+    val st: Any = JSON.parse("{}")
+    st["display"] = "block"
+    st["width"] = "100%"
+    st["textAlign"] = "center"
+    st["padding"] = "10px 16px"
+    st["borderRadius"] = "4px"
+    st["backgroundColor"] = "#1565C0"
+    st["color"] = "#FFFFFF"
+    st["fontSize"] = "14px"
+    st["fontWeight"] = "500"
+    st["textDecoration"] = "none"
+    st["cursor"] = "pointer"
+    props["style"] = st
+    return jalvinCreateElement("a", props, "Sign in with WCA")
+}
+
+component fun AuthModal() {
+    val authVm: AuthViewModel = viewModel("auth") { appViewModel.auth }
+    val compVm: CompetitionViewModel = viewModel("competition") { appViewModel.competition }
+
+    val isOpen: Boolean = collectAsState(authVm.authModalOpen)
     if (!isOpen) {
         return Box(modifier = Modifier.Default) {}
     }
+
+    val locale: String = collectAsState(authVm.locale)
+    val currentUser: Any = collectAsState(authVm.currentUser)
+    val accessToken: String = collectAsState(authVm.accessToken)
+    val hasToken: Boolean = accessToken.length > 0
+    val statusMessage: String = collectAsState(authVm.authStatusMessage)
+    val staffedCompetitions: List<StaffedCompetition> = collectAsState(authVm.staffedCompetitions)
+    val isLoadingStaffedComps: Boolean = collectAsState(authVm.isLoadingStaffedComps)
+    val oauthUrl: String = authVm.getWcaOAuthUrl()
+
+    val onClose: () -> Unit = { authVm.authModalOpen.value = false }
+    val onStartOAuth: () -> Unit = { authVm.startWcaOAuthLogin() }
+    val onSignOut: () -> Unit = { authVm.signOut() }
+    val onOpenComp: (CompetitionSummary) -> Unit = { c -> compVm.openCompetition(c, "", "results") }
 
     val hasAvatar: Boolean = currentUser != null && currentUser.avatarUrl != null && "${currentUser.avatarUrl}".length > 0
     val avatarSrc: String = if (hasAvatar) "${currentUser.avatarUrl}" else ""
     val displayName: String = if (currentUser != null) "${currentUser.name}" else tr(locale, "connected")
     val wcaIdText: String = if (currentUser != null && currentUser.wcaId.length > 0) "${currentUser.wcaId}" else ""
+    val needsScroll: Boolean = staffedCompetitions.length > 4
 
     return Box(
         modifier = Modifier.Default
@@ -43,18 +102,28 @@ component fun AuthModal(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .maxWidth(440)
-                .background("#FFFFFF")
-                .border("1px solid #E0E0E0")
-                .borderRadius(4)
+                .maxWidth(if (hasToken) 520 else 440)
+                .background("var(--surface, #FFFFFF)")
+                .border("1px solid var(--border, #E0E0E0)")
+                .borderRadius(6)
                 .boxShadow("0 8px 28px rgba(0, 0, 0, 0.22)")
                 .padding(22)
         ) {
             Column(modifier = Modifier.fillMaxWidth(), spacing = 16) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "start") {
                     Column(spacing = 2) {
-                        Text(text = tr(locale, "staff_sign_in"), style = TextStyle.titleMedium, color = "#212121", modifier = Modifier.Default.fontWeight(500).fontSize(18))
-                        Text(text = tr(locale, "staff_sign_in_desc"), style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
+                        Text(
+                            text = if (hasToken) "Profile" else tr(locale, "staff_sign_in"),
+                            style = TextStyle.titleMedium,
+                            color = "var(--text, #212121)",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(18)
+                        )
+                        Text(
+                            text = tr(locale, "staff_sign_in_desc"),
+                            style = TextStyle.bodySmall,
+                            color = "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(12)
+                        )
                     }
                     Button(
                         onClick = onClose,
@@ -67,7 +136,7 @@ component fun AuthModal(
                             .background("transparent")
                             .cursor("pointer")
                     ) {
-                        Text(text = "×", style = TextStyle.titleMedium, color = "#757575", modifier = Modifier.Default.fontSize(20).lineHeight("1"))
+                        Text(text = "×", style = TextStyle.titleMedium, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(20).lineHeight("1"))
                     }
                 }
 
@@ -110,12 +179,30 @@ component fun AuthModal(
                                         modifier = Modifier.Default.fontWeight(500).fontSize(14)
                                     )
                                     if (wcaIdText.length > 0) {
-                                        Text(
-                                            text = wcaIdText,
-                                            style = TextStyle.bodySmall,
-                                            color = "var(--text-muted, #757575)",
-                                            modifier = Modifier.Default.fontSize(12)
-                                        )
+                                        Row(spacing = 8, verticalAlignment = "center") {
+                                            Text(
+                                                text = wcaIdText,
+                                                style = TextStyle.bodySmall,
+                                                color = "var(--text-muted, #757575)",
+                                                modifier = Modifier.Default.fontSize(12)
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    try {
+                                                        window.open(wcaPersonProfileUrl(wcaIdText), "_blank")
+                                                    } catch (e: Error) {}
+                                                },
+                                                variant = "text",
+                                                modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                                            ) {
+                                                Text(
+                                                    text = "WCA Profile ↗",
+                                                    style = TextStyle.bodySmall,
+                                                    color = "var(--accent, #1565C0)",
+                                                    modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -138,24 +225,124 @@ component fun AuthModal(
                             }
                         }
                     }
-                } else {
-                    Button(
-                        onClick = onStartOAuth,
-                        variant = "text",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding("10px 16px")
-                            .borderRadius(4)
-                            .background("#1565C0")
-                            .cursor("pointer")
-                    ) {
+
+                    Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
                         Text(
-                            text = "Sign in with WCA",
+                            text = "Your staffed competitions (${staffedCompetitions.length})",
                             style = TextStyle.labelMedium,
-                            color = "#FFFFFF",
-                            modifier = Modifier.Default.fontWeight(500).fontSize(14)
+                            color = "var(--text-secondary, #616161)",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
                         )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background("var(--surface-alt, #F5F5F5)")
+                                .border("1px solid var(--border, #E0E0E0)")
+                                .borderRadius(6)
+                                .overflow("hidden")
+                        ) {
+                            if (isLoadingStaffedComps && staffedCompetitions.length == 0) {
+                                Box(modifier = Modifier.fillMaxWidth().padding("16px 14px")) {
+                                    Text(
+                                        text = "Loading your competitions...",
+                                        style = TextStyle.bodySmall,
+                                        color = "var(--text-muted, #757575)",
+                                        modifier = Modifier.Default.fontSize(12)
+                                    )
+                                }
+                            } else if (staffedCompetitions.length == 0) {
+                                Box(modifier = Modifier.fillMaxWidth().padding("16px 14px")) {
+                                    Text(
+                                        text = "No competitions found where you are a delegate, organizer, or scoretaker.",
+                                        style = TextStyle.bodySmall,
+                                        color = "var(--text-muted, #757575)",
+                                        modifier = Modifier.Default.fontSize(12)
+                                    )
+                                }
+                            } else {
+                                Column(
+                                    modifier = if (needsScroll) Modifier.fillMaxWidth().height("260px").overflowY("auto") else Modifier.fillMaxWidth(),
+                                    spacing = 0
+                                ) {
+                                    for (item in staffedCompetitions) {
+                                        val c: CompetitionSummary = item.competition
+                                        val dateStr: String = formatDateRange(c.startDate, c.endDate)
+                                        val locStr: String = if (c.city.length > 0 && c.countryIso2.length > 0) "${c.city}, ${c.countryIso2.toUpperCase()}" else if (c.city.length > 0) c.city else c.countryIso2.toUpperCase()
+                                        Button(
+                                            onClick = {
+                                                onClose()
+                                                onOpenComp(c)
+                                            },
+                                            variant = "text",
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding("10px 14px")
+                                                .background("var(--surface, #FFFFFF)")
+                                                .boxShadow("0 1px 0 var(--divider, #EEEEEE)")
+                                                .cursor("pointer")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = "spaceBetween",
+                                                verticalAlignment = "center",
+                                                spacing = 10
+                                            ) {
+                                                Column(modifier = Modifier.flex(1), spacing = 2) {
+                                                    Row(spacing = 6, verticalAlignment = "center") {
+                                                        if (c.status == "in_progress") {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(7)
+                                                                    .height(7)
+                                                                    .borderRadius(999)
+                                                                    .background("#4CAF50")
+                                                            ) {}
+                                                        } else if (c.status == "upcoming") {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(7)
+                                                                    .height(7)
+                                                                    .borderRadius(999)
+                                                                    .background("var(--accent, #1565C0)")
+                                                            ) {}
+                                                        }
+                                                        Text(
+                                                            text = c.name,
+                                                            style = TextStyle.bodySmall,
+                                                            color = "var(--text, #212121)",
+                                                            modifier = Modifier.Default.fontWeight(500).fontSize(13).textAlign("left")
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = if (locStr.length > 0) "${dateStr} · ${locStr}" else dateStr,
+                                                        style = TextStyle.bodySmall,
+                                                        color = "var(--text-muted, #757575)",
+                                                        modifier = Modifier.Default.fontSize(11).textAlign("left")
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding("2px 7px")
+                                                        .borderRadius(4)
+                                                        .background("var(--accent-soft, #E3F2FD)")
+                                                ) {
+                                                    Text(
+                                                        text = item.roleLabel,
+                                                        style = TextStyle.labelSmall,
+                                                        color = "var(--accent, #1565C0)",
+                                                        modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
+                } else {
+                    WcaSignInAnchor(oauthUrl = oauthUrl, onFallbackClick = onStartOAuth)
                 }
 
                 if (!hasToken && statusMessage.length > 0) {
@@ -165,7 +352,7 @@ component fun AuthModal(
                 Text(
                     text = "CompResults is an independent, unofficial app (not affiliated with the WCA). Your OAuth token stays in your browser and is only sent directly to worldcubeassociation.org.",
                     style = TextStyle.bodySmall,
-                    color = "#757575",
+                    color = "var(--text-muted, #757575)",
                     modifier = Modifier.Default.fontSize(11).lineHeight("1.4")
                 )
             }

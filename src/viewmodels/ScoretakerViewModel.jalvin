@@ -1,0 +1,1263 @@
+import @jalvin/runtime.ViewModel
+import @jalvin/runtime.MutableStateFlow
+import @jalvin/runtime.listOf
+import src.models.WcaModels.LiveAttemptItem
+import src.models.WcaModels.LiveResultItem
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.QueuedSubmission
+import src.models.WcaModels.SubmissionHistoryEntry
+import src.models.WcaModels.ConfirmPromptInfo
+import src.models.WcaModels.ScoretakerEntry
+import src.models.WcaModels.WcaUserSearchResult
+import src.utils.WcaFormat.DNF_VALUE
+import src.utils.WcaFormat.DNS_VALUE
+import src.utils.WcaFormat.SKIPPED_VALUE
+import src.utils.WcaFormat.expectedSolveCount
+import src.utils.WcaFormat.decodeMbld
+import src.utils.WcaFormat.encodeMbld
+import src.utils.WcaFormat.padTwo
+import src.utils.WcaFormat.formatAttemptValue
+import src.utils.WcaFormat.parseTimedInput
+import src.utils.WcaFormat.parseFmcInput
+import src.utils.WcaFormat.parseMbldTimeSeconds
+import src.utils.WcaFormat.computeBest
+import src.utils.WcaFormat.computeAverage
+import src.utils.WcaFormat.filterAndRankCompetitors
+import src.utils.WcaFormat.resolveAttemptKeyAction
+import src.utils.WcaFormat.detectOutlierAttemptWarning
+import src.services.WcaApiService.fetchGlobalRecordsSnapshot
+import src.services.WcaApiService.detectPotentialRecordsForSubmission
+import src.services.WcaApiService.submitLiveResult
+import src.services.WcaApiService.batchSubmitLiveResults
+import src.services.WcaApiService.openLiveRound
+import src.services.WcaApiService.clearLiveRound
+import src.services.WcaApiService.closeLiveRound
+import src.services.WcaApiService.clearCompetitorResult
+import src.services.WcaApiService.quitCompetitorFromRound
+import src.services.WcaApiService.bulkQuitCompetitorsFromRound
+import src.services.WcaApiService.fetchNextIfQuit
+import src.services.WcaApiService.addCompetitorToRound
+import src.services.WcaApiService.fetchAddableCompetitors
+import src.services.WcaApiService.fetchCompetitionScoretakers
+import src.services.WcaApiService.addCompetitionScoretaker
+import src.services.WcaApiService.removeCompetitionScoretaker
+import src.services.WcaApiService.searchWcaUsers
+import src.services.DemoDataService.demoSandbox
+import src.viewmodels.AuthViewModel.AuthViewModel
+import src.viewmodels.CompetitionViewModel.CompetitionViewModel
+
+class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewModel) : ViewModel() {
+    val scoretakeRegId = MutableStateFlow(0)
+    val scoretakeCompFilter = MutableStateFlow("")
+    val competitorDropdownOpen = MutableStateFlow(false)
+    val highlightedCompIndex = MutableStateFlow(0)
+    val attemptInputs = MutableStateFlow(listOf("", "", "", "", ""))
+    val mbldSolvedInputs = MutableStateFlow(listOf("", "", ""))
+    val mbldAttemptedInputs = MutableStateFlow(listOf("", "", ""))
+    val mbldTimeInputs = MutableStateFlow(listOf("", "", ""))
+    val isSubmittingResult = MutableStateFlow(false)
+    val scoretakeFeedback = MutableStateFlow("")
+    val scoretakeFeedbackIsError = MutableStateFlow(false)
+    val batchModeEnabled = MutableStateFlow(false)
+    val batchQueue = MutableStateFlow(listOf<QueuedSubmission>())
+    val pendingConfirmPrompt: Any = MutableStateFlow(null)
+    val doubleCheckActive = MutableStateFlow(false)
+    val doubleCheckIndex = MutableStateFlow(0)
+    val doubleCheckReverseOrder = MutableStateFlow(true)
+    val submissionHistory = MutableStateFlow(listOf<SubmissionHistoryEntry>())
+    val selectedQuitRegIds = MutableStateFlow(listOf<Int>())
+    val addableCompetitors = MutableStateFlow(listOf<LiveCompetitor>())
+    val addableSearch = MutableStateFlow("")
+    val nextIfQuitPreview = MutableStateFlow(listOf<LiveCompetitor>())
+    val compScoretakers = MutableStateFlow(listOf<ScoretakerEntry>())
+    val scoretakerSearchQuery = MutableStateFlow("")
+    val scoretakerSearchResults = MutableStateFlow(listOf<WcaUserSearchResult>())
+    val isSearchingUsers = MutableStateFlow(false)
+    val adminActionStatus = MutableStateFlow("")
+
+    var globalRecordsSnapshot: Any = null
+    private var loadingGlobalRecords: Boolean = false
+
+    fun resetForCompetitionChange() {
+        this.batchQueue.value = listOf()
+        this.scoretakeFeedback.value = ""
+        this.pendingConfirmPrompt.value = null
+        this.doubleCheckActive.value = false
+        this.doubleCheckIndex.value = 0
+        this.selectedQuitRegIds.value = listOf()
+        this.addableCompetitors.value = listOf()
+        this.addableSearch.value = ""
+        this.nextIfQuitPreview.value = listOf()
+        this.compScoretakers.value = listOf()
+        this.scoretakerSearchQuery.value = ""
+        this.scoretakerSearchResults.value = listOf()
+        this.adminActionStatus.value = ""
+    }
+
+    fun resetForRoundChange() {
+        this.scoretakeRegId.value = 0
+        this.scoretakeCompFilter.value = ""
+        this.competitorDropdownOpen.value = false
+        this.highlightedCompIndex.value = 0
+        this.pendingConfirmPrompt.value = null
+        this.doubleCheckActive.value = false
+        this.doubleCheckIndex.value = 0
+        this.selectedQuitRegIds.value = listOf()
+        this.addableCompetitors.value = listOf()
+        this.addableSearch.value = ""
+        this.nextIfQuitPreview.value = listOf()
+        this.resetAttemptInputs()
+    }
+
+    fun ensureGlobalRecordsLoaded() {
+        if (this.globalRecordsSnapshot != null || this.loadingGlobalRecords) {
+            return
+        }
+        this.loadingGlobalRecords = true
+        fetchGlobalRecordsSnapshot(this.auth.apiEnv.value)
+            .then { snap ->
+                this.globalRecordsSnapshot = snap
+                this.loadingGlobalRecords = false
+            }
+            .catch { err ->
+                this.loadingGlobalRecords = false
+            }
+    }
+
+    fun focusElementById(elId: String) {
+        try {
+            val g: Any = globalThis
+            val doc: Any = g["document"]
+            if (doc == null) {
+                return
+            }
+            val doFocus: () -> Unit = {
+                try {
+                    val el: Any = doc.getElementById(elId)
+                    if (el != null) {
+                        el.focus()
+                        if (el.select != null && el.tagName == "INPUT") {
+                            el.select()
+                        }
+                    }
+                } catch (e: Error) {}
+            }
+            if (g.setTimeout != null) {
+                g.setTimeout(doFocus, 18)
+            } else {
+                doFocus()
+            }
+        } catch (e: Error) {}
+    }
+
+    fun resetAttemptInputs() {
+        this.attemptInputs.value = listOf("", "", "", "", "")
+        this.mbldSolvedInputs.value = listOf("", "", "")
+        this.mbldAttemptedInputs.value = listOf("", "", "")
+        this.mbldTimeInputs.value = listOf("", "", "")
+    }
+
+    fun getRankedFilteredCompetitors(): List<LiveCompetitor> {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (payload == null) {
+            return listOf()
+        }
+        return filterAndRankCompetitors(payload.competitors, this.scoretakeCompFilter.value)
+    }
+
+    fun handleCompSearchChange(query: String) {
+        this.scoretakeCompFilter.value = query
+        this.competitorDropdownOpen.value = true
+        this.highlightedCompIndex.value = 0
+        this.pendingConfirmPrompt.value = null
+    }
+
+    fun handleCompSearchKeyDown(key: String): Boolean {
+        val matches: List<LiveCompetitor> = this.getRankedFilteredCompetitors()
+        if (key == "ArrowDown") {
+            this.competitorDropdownOpen.value = true
+            if (matches.length > 0) {
+                val next: Int = this.highlightedCompIndex.value + 1
+                this.highlightedCompIndex.value = if (next >= matches.length) 0 else next
+            }
+            return true
+        }
+        if (key == "ArrowUp") {
+            this.competitorDropdownOpen.value = true
+            if (matches.length > 0) {
+                val prev: Int = this.highlightedCompIndex.value - 1
+                this.highlightedCompIndex.value = if (prev < 0) matches.length - 1 else prev
+            }
+            return true
+        }
+        if (key == "Enter" || key == "Tab") {
+            if (matches.length > 0) {
+                var idx: Int = this.highlightedCompIndex.value
+                if (idx < 0 || idx >= matches.length) {
+                    idx = 0
+                }
+                val chosen: LiveCompetitor = matches[idx]
+                this.selectCompetitorForScoretaking(chosen.id, true)
+                return true
+            }
+            return false
+        }
+        if (key == "Escape") {
+            this.competitorDropdownOpen.value = false
+            return true
+        }
+        return false
+    }
+
+    fun selectCompetitorForScoretaking(registrationId: Int, autoFocusAttempt1: Boolean = true) {
+        this.scoretakeRegId.value = registrationId
+        this.competitorDropdownOpen.value = false
+        this.highlightedCompIndex.value = 0
+        this.scoretakeFeedback.value = ""
+        this.scoretakeFeedbackIsError.value = false
+        this.pendingConfirmPrompt.value = null
+        this.resetAttemptInputs()
+
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (payload == null) {
+            return
+        }
+        val compObj: Any = this.compVm.findCompInPayload(payload, registrationId)
+        if (compObj != null) {
+            this.scoretakeCompFilter.value = "#${compObj.registrantId} ${compObj.name}"
+        }
+        var existing: Any = null
+        for (r in payload.results) {
+            if (r.registrationId == registrationId) {
+                existing = r
+            }
+        }
+        if (existing != null) {
+            if (payload.eventId == "333mbf") {
+                var sList: List<String> = listOf("", "", "")
+                var aList: List<String> = listOf("", "", "")
+                var tList: List<String> = listOf("", "", "")
+                for (att in existing.attempts) {
+                    val idx: Int = att.attemptNumber - 1
+                    if (idx >= 0 && idx < 3) {
+                        if (att.value == DNF_VALUE) {
+                            sList = this.replaceStringAt(sList, idx, "DNF")
+                        } else if (att.value == DNS_VALUE) {
+                            sList = this.replaceStringAt(sList, idx, "DNS")
+                        } else if (att.value > 0) {
+                            val d: Any = decodeMbld(att.value)
+                            sList = this.replaceStringAt(sList, idx, "${d.solved}")
+                            aList = this.replaceStringAt(aList, idx, "${d.attempted}")
+                            val mins: Int = Math.floor(d.timeSeconds / 60)
+                            val secs: Int = d.timeSeconds % 60
+                            tList = this.replaceStringAt(tList, idx, "${mins}:${padTwo(secs)}")
+                        }
+                    }
+                }
+                this.mbldSolvedInputs.value = sList
+                this.mbldAttemptedInputs.value = aList
+                this.mbldTimeInputs.value = tList
+            } else {
+                var list5: List<String> = listOf("", "", "", "", "")
+                for (att in existing.attempts) {
+                    val idx: Int = att.attemptNumber - 1
+                    if (idx >= 0 && idx < 5) {
+                        list5 = this.replaceStringAt(list5, idx, formatAttemptValue(att.value, payload.eventId, false))
+                    }
+                }
+                this.attemptInputs.value = list5
+            }
+        }
+        if (autoFocusAttempt1) {
+            val firstId: String = if (payload.eventId == "333mbf") "scoretake-mbld-solved-0" else "scoretake-attempt-0"
+            this.focusElementById(firstId)
+        }
+    }
+
+    fun replaceStringAt(list: List<String>, index: Int, value: String): List<String> {
+        var out: List<String> = listOf()
+        var i: Int = 0
+        while (i < list.length) {
+            if (i == index) {
+                out = out.concat(listOf(value))
+            } else {
+                out = out.concat(listOf(list[i]))
+            }
+            i = i + 1
+        }
+        return out
+    }
+
+    fun updateAttemptInput(index: Int, value: String) {
+        this.attemptInputs.value = this.replaceStringAt(this.attemptInputs.value, index, value)
+    }
+
+    fun updateMbldField(field: String, index: Int, value: String) {
+        if (field == "solved") {
+            this.mbldSolvedInputs.value = this.replaceStringAt(this.mbldSolvedInputs.value, index, value)
+        } else if (field == "attempted") {
+            this.mbldAttemptedInputs.value = this.replaceStringAt(this.mbldAttemptedInputs.value, index, value)
+        } else {
+            this.mbldTimeInputs.value = this.replaceStringAt(this.mbldTimeInputs.value, index, value)
+        }
+    }
+
+    fun handleAttemptKeyDown(index: Int, key: String): Boolean {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (payload == null) {
+            return false
+        }
+        val solveCount: Int = expectedSolveCount(payload.format)
+        val vals: List<Int> = this.parsedCurrentAttemptValues()
+        val actObj: Any = resolveAttemptKeyAction(
+            key,
+            index,
+            solveCount,
+            vals,
+            payload.cutoffAttempts,
+            payload.cutoffResult
+        )
+        val action: String = "${actObj["action"]}"
+        if (action == "none") {
+            return false
+        }
+        val target: String = "${actObj["target"]}"
+        val nextIdx: Int = actObj["index"]
+
+        if (action == "dnf") {
+            this.updateAttemptInput(index, "DNF")
+            this.focusAttemptTarget(target, nextIdx)
+            return true
+        }
+        if (action == "dns") {
+            this.updateAttemptInput(index, "DNS")
+            this.focusAttemptTarget(target, nextIdx)
+            return true
+        }
+        if (action == "submit") {
+            this.submitOrBatchCurrentResult(false)
+            return true
+        }
+        if (action == "prev" || action == "next") {
+            this.focusAttemptTarget(target, nextIdx)
+            return true
+        }
+        return false
+    }
+
+    fun focusAttemptTarget(target: String, idx: Int) {
+        if (target == "search") {
+            this.focusElementById("scoretake-comp-search")
+        } else if (target == "submit") {
+            this.focusElementById("scoretake-submit-btn")
+        } else {
+            this.focusElementById("scoretake-attempt-${idx}")
+        }
+    }
+
+    fun parsedCurrentAttemptValues(): List<Int> {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (payload == null) {
+            return listOf()
+        }
+        val count: Int = expectedSolveCount(payload.format)
+        var out: List<Int> = listOf()
+        var i: Int = 0
+        while (i < count) {
+            if (payload.eventId == "333mbf") {
+                val sRaw: String = if (i < this.mbldSolvedInputs.value.length) this.mbldSolvedInputs.value[i].trim().toLowerCase() else ""
+                val aRaw: String = if (i < this.mbldAttemptedInputs.value.length) this.mbldAttemptedInputs.value[i].trim() else ""
+                val tRaw: String = if (i < this.mbldTimeInputs.value.length) this.mbldTimeInputs.value[i].trim() else ""
+                if (sRaw == "d" || sRaw == "dnf" || sRaw == "/") {
+                    out = out.concat(listOf(DNF_VALUE))
+                } else if (sRaw == "s" || sRaw == "dns" || sRaw == "*") {
+                    out = out.concat(listOf(DNS_VALUE))
+                } else if (sRaw.length == 0 && aRaw.length == 0) {
+                    out = out.concat(listOf(SKIPPED_VALUE))
+                } else {
+                    val sNum: Int = parseInt(sRaw, 10)
+                    val aNum: Int = parseInt(aRaw, 10)
+                    val tSec: Int = parseMbldTimeSeconds(tRaw)
+                    val encoded: Int = encodeMbld(if (isNaN(sNum)) 0 else sNum, if (isNaN(aNum)) 0 else aNum, tSec)
+                    out = out.concat(listOf(encoded))
+                }
+            } else if (payload.eventId == "333fm") {
+                val raw: String = if (i < this.attemptInputs.value.length) this.attemptInputs.value[i] else ""
+                out = out.concat(listOf(parseFmcInput(raw)))
+            } else {
+                val raw: String = if (i < this.attemptInputs.value.length) this.attemptInputs.value[i] else ""
+                out = out.concat(listOf(parseTimedInput(raw)))
+            }
+            i = i + 1
+        }
+        return out
+    }
+
+    fun buildLiveAttemptItems(values: List<Int>): List<LiveAttemptItem> {
+        var out: List<LiveAttemptItem> = listOf()
+        var i: Int = 0
+        while (i < values.length) {
+            if (values[i] != SKIPPED_VALUE) {
+                out = out.concat(listOf(LiveAttemptItem(attemptNumber = i + 1, value = values[i])))
+            }
+            i = i + 1
+        }
+        return out
+    }
+
+    fun buildSubmissionConfirmPrompt(forBatch: Boolean): Any {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        val regId: Int = this.scoretakeRegId.value
+        if (payload == null || regId <= 0) {
+            return null
+        }
+        val compObj: Any = this.compVm.findCompInPayload(payload, regId)
+        val values: List<Int> = this.parsedCurrentAttemptValues()
+        val bestVal: Int = computeBest(values)
+        val avgVal: Int = computeAverage(values, payload.format, payload.eventId)
+        val countryIso2: String = if (compObj != null) compObj.countryIso2 else ""
+
+        var reasons: List<String> = listOf()
+        var isRec: Boolean = false
+        var isOut: Boolean = false
+
+        val recMsgs: List<String> = detectPotentialRecordsForSubmission(
+            payload.eventId,
+            payload.format,
+            countryIso2,
+            bestVal,
+            avgVal,
+            this.globalRecordsSnapshot
+        )
+        if (recMsgs.length > 0) {
+            isRec = true
+            reasons = reasons.concat(recMsgs)
+        }
+
+        val outlierMsg: String = detectOutlierAttemptWarning(values, payload.eventId)
+        if (outlierMsg.length > 0) {
+            isOut = true
+            reasons = reasons.concat(listOf(outlierMsg))
+        }
+
+        if (reasons.length == 0) {
+            return null
+        }
+        val titleStr: String = if (isRec && isOut) "Confirm Record & Unusual Solve" else if (isRec) "Confirm Potential Official Record" else "Double-Check Unusual Solve"
+        return ConfirmPromptInfo(
+            title = titleStr,
+            reasons = reasons,
+            isRecord = isRec,
+            isOutlier = isOut,
+            forBatch = forBatch
+        )
+    }
+
+    fun confirmPendingSubmission() {
+        val prompt: Any = this.pendingConfirmPrompt.value
+        if (prompt == null) {
+            return
+        }
+        val forBatch: Boolean = prompt.forBatch
+        this.pendingConfirmPrompt.value = null
+        if (forBatch) {
+            this.addCurrentToBatchQueue(true)
+        } else {
+            this.submitCurrentResult(true)
+        }
+    }
+
+    fun cancelPendingSubmission() {
+        this.pendingConfirmPrompt.value = null
+    }
+
+    fun submitOrBatchCurrentResult(skipConfirm: Boolean = false) {
+        if (this.batchModeEnabled.value) {
+            this.addCurrentToBatchQueue(skipConfirm)
+        } else {
+            this.submitCurrentResult(skipConfirm)
+        }
+    }
+
+    fun recordSubmissionHistoryEntry(
+        roundId: String,
+        compObj: LiveCompetitor,
+        attempts: List<LiveAttemptItem>,
+        bestVal: Int,
+        avgVal: Int
+    ) {
+        val entry: SubmissionHistoryEntry = SubmissionHistoryEntry(
+            roundId = roundId,
+            registrationId = compObj.id,
+            registrantId = compObj.registrantId,
+            competitorName = compObj.name,
+            attempts = attempts,
+            best = bestVal,
+            average = avgVal,
+            submittedAt = Date().toISOString(),
+            verified = false
+        )
+        val filtered: List<SubmissionHistoryEntry> = this.submissionHistory.value.filter { h ->
+            !(h.roundId == roundId && h.registrationId == compObj.id)
+        }
+        this.submissionHistory.value = filtered.concat(listOf(entry))
+    }
+
+    fun getDoubleCheckEntriesForCurrentRound(): List<SubmissionHistoryEntry> {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (payload == null) {
+            return listOf()
+        }
+        val rId: String = payload.id
+        var combined: List<SubmissionHistoryEntry> = this.submissionHistory.value.filter { h -> h.roundId == rId }
+        val seen: Any = JSON.parse("{}")
+        for (h in combined) {
+            seen["${h.registrationId}"] = true
+        }
+        val serverEntered: List<LiveResultItem> = payload.results
+            .filter { r -> r.attempts.length > 0 && !seen["${r.registrationId}"] }
+            .slice()
+            .sort { a, b -> a.lastAttemptEnteredAt.localeCompare(b.lastAttemptEnteredAt) }
+        var serverEntries: List<SubmissionHistoryEntry> = listOf()
+        for (sr in serverEntered) {
+            val compObj: Any = this.compVm.findCompInPayload(payload, sr.registrationId)
+            if (compObj != null) {
+                serverEntries = serverEntries.concat(
+                    listOf(
+                        SubmissionHistoryEntry(
+                            roundId = rId,
+                            registrationId = compObj.id,
+                            registrantId = compObj.registrantId,
+                            competitorName = compObj.name,
+                            attempts = sr.attempts,
+                            best = sr.best,
+                            average = sr.average,
+                            submittedAt = sr.lastAttemptEnteredAt,
+                            verified = false
+                        )
+                    )
+                )
+            }
+        }
+        val chronological: List<SubmissionHistoryEntry> = serverEntries.concat(combined)
+        if (this.doubleCheckReverseOrder.value) {
+            var rev: List<SubmissionHistoryEntry> = listOf()
+            var i: Int = chronological.length - 1
+            while (i >= 0) {
+                rev = rev.concat(listOf(chronological[i]))
+                i = i - 1
+            }
+            return rev
+        }
+        return chronological
+    }
+
+    fun enterDoubleCheck() {
+        val entries: List<SubmissionHistoryEntry> = this.getDoubleCheckEntriesForCurrentRound()
+        if (entries.length == 0) {
+            this.scoretakeFeedback.value = "No submitted results in this round yet to double-check."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+        this.doubleCheckActive.value = true
+        this.doubleCheckIndex.value = 0
+        this.selectCompetitorForScoretaking(entries[0].registrationId, true)
+    }
+
+    fun exitDoubleCheck() {
+        this.doubleCheckActive.value = false
+        this.doubleCheckIndex.value = 0
+    }
+
+    fun toggleDoubleCheckOrder() {
+        this.doubleCheckReverseOrder.value = !this.doubleCheckReverseOrder.value
+        if (this.doubleCheckActive.value) {
+            val entries: List<SubmissionHistoryEntry> = this.getDoubleCheckEntriesForCurrentRound()
+            if (entries.length > 0) {
+                this.doubleCheckIndex.value = 0
+                this.selectCompetitorForScoretaking(entries[0].registrationId, false)
+            }
+        }
+    }
+
+    fun doubleCheckStep(delta: Int) {
+        val entries: List<SubmissionHistoryEntry> = this.getDoubleCheckEntriesForCurrentRound()
+        if (entries.length == 0) {
+            this.doubleCheckActive.value = false
+            return
+        }
+        var nextIdx: Int = this.doubleCheckIndex.value + delta
+        if (nextIdx < 0) { nextIdx = 0 }
+        if (nextIdx >= entries.length) { nextIdx = entries.length - 1 }
+        this.doubleCheckIndex.value = nextIdx
+        this.selectCompetitorForScoretaking(entries[nextIdx].registrationId, true)
+    }
+
+    fun markCurrentDoubleCheckVerified() {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        val entries: List<SubmissionHistoryEntry> = this.getDoubleCheckEntriesForCurrentRound()
+        if (payload == null || entries.length == 0) {
+            return
+        }
+        val idx: Int = this.doubleCheckIndex.value
+        if (idx < 0 || idx >= entries.length) {
+            return
+        }
+        val cur: SubmissionHistoryEntry = entries[idx]
+        var updated: List<SubmissionHistoryEntry> = listOf()
+        var foundInHist: Boolean = false
+        for (h in this.submissionHistory.value) {
+            if (h.roundId == cur.roundId && h.registrationId == cur.registrationId) {
+                foundInHist = true
+                updated = updated.concat(
+                    listOf(
+                        SubmissionHistoryEntry(
+                            roundId = h.roundId,
+                            registrationId = h.registrationId,
+                            registrantId = h.registrantId,
+                            competitorName = h.competitorName,
+                            attempts = h.attempts,
+                            best = h.best,
+                            average = h.average,
+                            submittedAt = h.submittedAt,
+                            verified = true
+                        )
+                    )
+                )
+            } else {
+                updated = updated.concat(listOf(h))
+            }
+        }
+        if (!foundInHist) {
+            updated = updated.concat(
+                listOf(
+                    SubmissionHistoryEntry(
+                        roundId = cur.roundId,
+                        registrationId = cur.registrationId,
+                        registrantId = cur.registrantId,
+                        competitorName = cur.competitorName,
+                        attempts = cur.attempts,
+                        best = cur.best,
+                        average = cur.average,
+                        submittedAt = cur.submittedAt,
+                        verified = true
+                    )
+                )
+            )
+        }
+        this.submissionHistory.value = updated
+        if (idx + 1 < entries.length) {
+            this.doubleCheckStep(1)
+        } else {
+            this.scoretakeFeedback.value = "Double-check complete! All ${entries.length} scorecards reviewed."
+            this.scoretakeFeedbackIsError.value = false
+        }
+    }
+
+    fun submitCurrentResult(skipConfirm: Boolean = false) {
+        val comp: Any = this.compVm.selectedCompetition.value
+        val payload: Any = this.compVm.currentRoundPayload.value
+        val regId: Int = this.scoretakeRegId.value
+        if (comp == null || payload == null || regId <= 0) {
+            this.scoretakeFeedback.value = "Select a competitor first."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+        if (!comp.isDemo && comp.source != "ilr") {
+            this.scoretakeFeedback.value = "Result submission is available for WCA ILR competitions (and the Demo Sandbox)."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+        if (!this.compVm.canEditSelectedComp.value) {
+            this.scoretakeFeedback.value = "You must be signed in as a scoretaker, organizer, or delegate for this competition to submit results."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+
+        val values: List<Int> = this.parsedCurrentAttemptValues()
+        val items: List<LiveAttemptItem> = this.buildLiveAttemptItems(values)
+        if (items.length == 0) {
+            this.scoretakeFeedback.value = "Enter at least one attempt before submitting (or use Clear Competitor)."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+
+        if (!skipConfirm) {
+            val prompt: Any = this.buildSubmissionConfirmPrompt(false)
+            if (prompt != null) {
+                this.pendingConfirmPrompt.value = prompt
+                return
+            }
+        }
+        this.pendingConfirmPrompt.value = null
+
+        if (!comp.isDemo && this.auth.accessToken.value.length == 0) {
+            this.scoretakeFeedback.value = "Sign in with WCA OAuth to submit results."
+            this.scoretakeFeedbackIsError.value = true
+            this.auth.authModalOpen.value = true
+            return
+        }
+
+        val compObj: Any = this.compVm.findCompInPayload(payload, regId)
+        val bestVal: Int = computeBest(values)
+        val avgVal: Int = computeAverage(values, payload.format, payload.eventId)
+        val inDoubleCheck: Boolean = this.doubleCheckActive.value
+
+        this.isSubmittingResult.value = true
+        this.scoretakeFeedback.value = "Submitting via ILR POST /live/rounds/${payload.id}..."
+        this.scoretakeFeedbackIsError.value = false
+
+        if (comp.isDemo) {
+            demoSandbox.updateDemoResult(payload.id, regId, items)
+            if (compObj != null) {
+                this.recordSubmissionHistoryEntry(payload.id, compObj, items, bestVal, avgVal)
+            }
+            this.compVm.loadRoundData(comp, payload.id, true)
+            this.compVm.compPodiums.value = demoSandbox.getPodiums()
+            this.scoretakeFeedback.value = if (compObj != null) "Saved #${compObj.registrantId} ${compObj.name}!" else "Saved to Demo Sandbox!"
+            this.scoretakeFeedbackIsError.value = false
+            this.isSubmittingResult.value = false
+            if (!inDoubleCheck) {
+                this.scoretakeRegId.value = 0
+                this.scoretakeCompFilter.value = ""
+                this.resetAttemptInputs()
+                this.focusElementById("scoretake-comp-search")
+            }
+            return
+        }
+
+        val g: Any = globalThis
+        submitLiveResult(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, payload.id, regId, items)
+            .then { ok ->
+                if (compObj != null) {
+                    this.recordSubmissionHistoryEntry(payload.id, compObj, items, bestVal, avgVal)
+                }
+                this.scoretakeFeedback.value = if (compObj != null) "Submitted #${compObj.registrantId} ${compObj.name}!" else "Accepted (202) by ILR API!"
+                this.scoretakeFeedbackIsError.value = false
+                this.isSubmittingResult.value = false
+                if (!inDoubleCheck) {
+                    this.scoretakeRegId.value = 0
+                    this.scoretakeCompFilter.value = ""
+                    this.resetAttemptInputs()
+                    this.focusElementById("scoretake-comp-search")
+                }
+                g.setTimeout({ this.compVm.loadRoundData(comp, payload.id, true) }, 900)
+            }
+            .catch { err ->
+                this.isSubmittingResult.value = false
+                this.scoretakeFeedback.value = "ILR API error: ${err}"
+                this.scoretakeFeedbackIsError.value = true
+            }
+    }
+
+    fun addCurrentToBatchQueue(skipConfirm: Boolean = false) {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        val regId: Int = this.scoretakeRegId.value
+        if (!this.compVm.canEditSelectedComp.value) {
+            this.scoretakeFeedback.value = "You must be signed in as a scoretaker, organizer, or delegate for this competition."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+        if (payload == null || regId <= 0) {
+            this.scoretakeFeedback.value = "Select a competitor to queue."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+        val compObj: Any = this.compVm.findCompInPayload(payload, regId)
+        val values: List<Int> = this.parsedCurrentAttemptValues()
+        val items: List<LiveAttemptItem> = this.buildLiveAttemptItems(values)
+        if (items.length == 0 || compObj == null) {
+            this.scoretakeFeedback.value = "Enter at least one attempt to add to batch queue."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+        if (!skipConfirm) {
+            val prompt: Any = this.buildSubmissionConfirmPrompt(true)
+            if (prompt != null) {
+                this.pendingConfirmPrompt.value = prompt
+                return
+            }
+        }
+        this.pendingConfirmPrompt.value = null
+
+        val bestStr: String = formatAttemptValue(computeBest(values), payload.eventId, false)
+        val avgStr: String = formatAttemptValue(computeAverage(values, payload.format, payload.eventId), payload.eventId, true)
+        val entry: QueuedSubmission = QueuedSubmission(
+            registrationId = regId,
+            competitorName = compObj.name,
+            registrantId = compObj.registrantId,
+            roundId = payload.id,
+            attempts = items,
+            bestPreview = bestStr,
+            averagePreview = avgStr
+        )
+        val filtered: List<QueuedSubmission> = this.batchQueue.value.filter { q ->
+            !(q.registrationId == regId && q.roundId == payload.id)
+        }
+        this.batchQueue.value = filtered.concat(listOf(entry))
+        this.scoretakeFeedback.value = "Queued #${compObj.registrantId} ${compObj.name} (${this.batchQueue.value.length} in batch)."
+        this.scoretakeFeedbackIsError.value = false
+        this.scoretakeRegId.value = 0
+        this.scoretakeCompFilter.value = ""
+        this.resetAttemptInputs()
+        this.focusElementById("scoretake-comp-search")
+    }
+
+    fun removeFromBatchQueue(regId: Int, roundId: String) {
+        this.batchQueue.value = this.batchQueue.value.filter { q ->
+            !(q.registrationId == regId && q.roundId == roundId)
+        }
+    }
+
+    fun flushBatchQueue() {
+        val comp: Any = this.compVm.selectedCompetition.value
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (comp == null || payload == null) {
+            return
+        }
+        if (!this.compVm.canEditSelectedComp.value) {
+            this.scoretakeFeedback.value = "You must be signed in as a scoretaker, organizer, or delegate for this competition."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+        val forRound: List<QueuedSubmission> = this.batchQueue.value.filter { q -> q.roundId == payload.id }
+        if (forRound.length == 0) {
+            this.scoretakeFeedback.value = "No queued results for ${payload.id}."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+        if (!comp.isDemo && this.auth.accessToken.value.length == 0) {
+            this.scoretakeFeedback.value = "Sign in with WCA OAuth to submit batch results."
+            this.scoretakeFeedbackIsError.value = true
+            this.auth.authModalOpen.value = true
+            return
+        }
+        this.isSubmittingResult.value = true
+
+        if (comp.isDemo) {
+            for (sub in forRound) {
+                demoSandbox.updateDemoResult(payload.id, sub.registrationId, sub.attempts)
+                val cObj: Any = this.compVm.findCompInPayload(payload, sub.registrationId)
+                if (cObj != null) {
+                    var subVals: List<Int> = listOf()
+                    for (a in sub.attempts) { subVals = subVals.concat(listOf(a.value)) }
+                    this.recordSubmissionHistoryEntry(payload.id, cObj, sub.attempts, computeBest(subVals), computeAverage(subVals, payload.format, payload.eventId))
+                }
+            }
+            this.compVm.loadRoundData(comp, payload.id, true)
+            this.compVm.compPodiums.value = demoSandbox.getPodiums()
+            this.batchQueue.value = this.batchQueue.value.filter { q -> q.roundId != payload.id }
+            this.scoretakeFeedback.value = "Batch submitted ${forRound.length} result(s) in Demo Sandbox!"
+            this.scoretakeFeedbackIsError.value = false
+            this.isSubmittingResult.value = false
+            return
+        }
+
+        val g: Any = globalThis
+        batchSubmitLiveResults(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, payload.id, forRound)
+            .then { ok ->
+                for (sub in forRound) {
+                    val cObj: Any = this.compVm.findCompInPayload(payload, sub.registrationId)
+                    if (cObj != null) {
+                        var subVals: List<Int> = listOf()
+                        for (a in sub.attempts) { subVals = subVals.concat(listOf(a.value)) }
+                        this.recordSubmissionHistoryEntry(payload.id, cObj, sub.attempts, computeBest(subVals), computeAverage(subVals, payload.format, payload.eventId))
+                    }
+                }
+                this.batchQueue.value = this.batchQueue.value.filter { q -> q.roundId != payload.id }
+                this.scoretakeFeedback.value = "Batch submitted ${forRound.length} result(s) via /batch!"
+                this.scoretakeFeedbackIsError.value = false
+                this.isSubmittingResult.value = false
+                g.setTimeout({ this.compVm.loadRoundData(comp, payload.id, true) }, 1000)
+            }
+            .catch { err ->
+                this.isSubmittingResult.value = false
+                this.scoretakeFeedback.value = "Batch submit error: ${err}"
+                this.scoretakeFeedbackIsError.value = true
+            }
+    }
+
+    fun clearSelectedCompetitor() {
+        val comp: Any = this.compVm.selectedCompetition.value
+        val payload: Any = this.compVm.currentRoundPayload.value
+        val regId: Int = this.scoretakeRegId.value
+        if (comp == null || payload == null || regId <= 0 || !this.compVm.canEditSelectedComp.value) {
+            return
+        }
+        if (!comp.isDemo && this.auth.accessToken.value.length == 0) {
+            this.auth.authModalOpen.value = true
+            return
+        }
+        if (comp.isDemo) {
+            demoSandbox.updateDemoResult(payload.id, regId, listOf())
+            this.compVm.loadRoundData(comp, payload.id, true)
+            this.resetAttemptInputs()
+            this.scoretakeFeedback.value = "Cleared competitor attempts in Demo Sandbox."
+            this.scoretakeFeedbackIsError.value = false
+            return
+        }
+
+        val g: Any = globalThis
+        clearCompetitorResult(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, payload.id, regId)
+            .then { ok ->
+                this.resetAttemptInputs()
+                this.scoretakeFeedback.value = "Cleared competitor via ILR API."
+                this.scoretakeFeedbackIsError.value = false
+                g.setTimeout({ this.compVm.loadRoundData(comp, payload.id, true) }, 700)
+            }
+            .catch { err ->
+                this.scoretakeFeedback.value = "Clear error: ${err}"
+                this.scoretakeFeedbackIsError.value = true
+            }
+    }
+
+    fun runRoundLifecycleAction(roundId: String, action: String) {
+        val comp: Any = this.compVm.selectedCompetition.value
+        if (comp == null || !this.compVm.canEditSelectedComp.value) {
+            this.adminActionStatus.value = "Only scoretakers, organizers, or delegates for this competition can manage rounds."
+            return
+        }
+        if (comp.isDemo) {
+            this.adminActionStatus.value = "Demo Sandbox: '${action}' simulated for ${roundId}."
+            return
+        }
+        if (this.auth.accessToken.value.length == 0) {
+            this.adminActionStatus.value = "Sign in with WCA OAuth to manage rounds."
+            this.auth.authModalOpen.value = true
+            return
+        }
+        this.adminActionStatus.value = "Running ${action} on ${roundId}..."
+        var p: Any = null
+        if (action == "open") {
+            p = openLiveRound(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, roundId)
+        } else if (action == "clear") {
+            p = clearLiveRound(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, roundId)
+        } else {
+            p = closeLiveRound(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, roundId)
+        }
+        p.then { ok ->
+            this.adminActionStatus.value = "Success: ${action} completed for ${roundId}."
+            this.compVm.loadCompetitionDetails(comp, roundId)
+        }.catch { err ->
+            this.adminActionStatus.value = "Action failed: ${err}"
+        }
+    }
+
+    fun loadAddableForCurrentRound() {
+        val comp: Any = this.compVm.selectedCompetition.value
+        val rId: String = this.compVm.selectedRoundId.value
+        if (comp == null || rId.length == 0 || !this.compVm.canEditSelectedComp.value) {
+            return
+        }
+        if (comp.isDemo) {
+            this.addableCompetitors.value = demoSandbox.getDemoAddableCompetitors(rId)
+            return
+        }
+        if (comp.source != "ilr") {
+            return
+        }
+        if (this.auth.accessToken.value.length == 0) {
+            this.adminActionStatus.value = "Sign in to view addable competitors."
+            return
+        }
+        fetchAddableCompetitors(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, rId)
+            .then { list -> this.addableCompetitors.value = list }
+            .catch { err -> this.adminActionStatus.value = "Could not load addable competitors: ${err}" }
+    }
+
+    fun addPersonToCurrentRound(regId: Int) {
+        val comp: Any = this.compVm.selectedCompetition.value
+        val rId: String = this.compVm.selectedRoundId.value
+        if (comp == null || rId.length == 0 || !this.compVm.canEditSelectedComp.value) {
+            return
+        }
+        if (comp.isDemo) {
+            demoSandbox.addDemoCompetitor(rId, regId)
+            this.adminActionStatus.value = "Competitor #${regId} added to ${rId} (Reg 9p3 replacement)."
+            this.compVm.loadRoundData(comp, rId, true)
+            return
+        }
+        addCompetitorToRound(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, rId, regId)
+            .then { ok ->
+                this.adminActionStatus.value = "Competitor #${regId} added to ${rId}."
+                this.compVm.loadRoundData(comp, rId, true)
+                this.loadAddableForCurrentRound()
+            }
+            .catch { err -> this.adminActionStatus.value = "Add failed: ${err}" }
+    }
+
+    fun quitPersonFromCurrentRound(regId: Int) {
+        val comp: Any = this.compVm.selectedCompetition.value
+        val rId: String = this.compVm.selectedRoundId.value
+        if (comp == null || rId.length == 0 || !this.compVm.canEditSelectedComp.value) {
+            return
+        }
+        if (comp.isDemo) {
+            demoSandbox.quitDemoCompetitor(rId, regId)
+            if (this.scoretakeRegId.value == regId) {
+                this.scoretakeRegId.value = 0
+                this.scoretakeCompFilter.value = ""
+                this.resetAttemptInputs()
+            }
+            this.selectedQuitRegIds.value = this.selectedQuitRegIds.value.filter { id -> id != regId }
+            this.adminActionStatus.value = "Competitor #${regId} quit from ${rId}. Select a replacement below (Reg 9p3)."
+            this.compVm.loadRoundData(comp, rId, true)
+            return
+        }
+        quitCompetitorFromRound(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, rId, regId)
+            .then { ok ->
+                if (this.scoretakeRegId.value == regId) {
+                    this.scoretakeRegId.value = 0
+                    this.scoretakeCompFilter.value = ""
+                    this.resetAttemptInputs()
+                }
+                this.selectedQuitRegIds.value = this.selectedQuitRegIds.value.filter { id -> id != regId }
+                this.adminActionStatus.value = "Competitor #${regId} quit from ${rId}. Replacements refreshed (Reg 9p3)."
+                this.compVm.loadRoundData(comp, rId, true)
+                this.loadAddableForCurrentRound()
+            }
+            .catch { err -> this.adminActionStatus.value = "Quit failed: ${err}" }
+    }
+
+    fun quitAndReplacePerson(quitRegId: Int, replacementRegId: Int) {
+        val comp: Any = this.compVm.selectedCompetition.value
+        val rId: String = this.compVm.selectedRoundId.value
+        if (comp == null || rId.length == 0 || !this.compVm.canEditSelectedComp.value || quitRegId <= 0 || replacementRegId <= 0) {
+            return
+        }
+        if (comp.isDemo) {
+            demoSandbox.quitDemoCompetitor(rId, quitRegId)
+            demoSandbox.addDemoCompetitor(rId, replacementRegId)
+            this.selectedQuitRegIds.value = this.selectedQuitRegIds.value.filter { id -> id != quitRegId }
+            this.adminActionStatus.value = "Quit #${quitRegId} and advanced replacement #${replacementRegId} (Reg 9p3)."
+            this.compVm.loadRoundData(comp, rId, true)
+            return
+        }
+        quitCompetitorFromRound(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, rId, quitRegId)
+            .then { ok -> addCompetitorToRound(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, rId, replacementRegId) }
+            .then { ok2 ->
+                this.selectedQuitRegIds.value = this.selectedQuitRegIds.value.filter { id -> id != quitRegId }
+                this.adminActionStatus.value = "Quit #${quitRegId} and advanced replacement #${replacementRegId} (Reg 9p3)."
+                this.compVm.loadRoundData(comp, rId, true)
+                this.loadAddableForCurrentRound()
+            }
+            .catch { err -> this.adminActionStatus.value = "Quit & Replace failed: ${err}" }
+    }
+
+    fun toggleQuitSelection(regId: Int) {
+        var exists: Boolean = false
+        for (id in this.selectedQuitRegIds.value) {
+            if (id == regId) { exists = true }
+        }
+        if (exists) {
+            this.selectedQuitRegIds.value = this.selectedQuitRegIds.value.filter { id -> id != regId }
+        } else {
+            this.selectedQuitRegIds.value = this.selectedQuitRegIds.value.concat(listOf(regId))
+        }
+    }
+
+    fun selectAllNoResultCompetitorsForQuit() {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (payload == null) {
+            return
+        }
+        val hasRes: Any = JSON.parse("{}")
+        for (r in payload.results) {
+            if (r.attempts.length > 0) {
+                hasRes["${r.registrationId}"] = true
+            }
+        }
+        var out: List<Int> = listOf()
+        for (c in payload.competitors) {
+            if (!hasRes["${c.id}"]) {
+                out = out.concat(listOf(c.id))
+            }
+        }
+        this.selectedQuitRegIds.value = out
+    }
+
+    fun clearQuitSelection() {
+        this.selectedQuitRegIds.value = listOf()
+    }
+
+    fun bulkQuitSelectedCompetitors(advanceReplacements: Boolean = false): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        val comp: Any = this.compVm.selectedCompetition.value
+        val rId: String = this.compVm.selectedRoundId.value
+        val targets: List<Int> = this.selectedQuitRegIds.value
+        if (comp == null || rId.length == 0 || !this.compVm.canEditSelectedComp.value || targets.length == 0) {
+            return PromiseCtor.resolve(0)
+        }
+        if (comp.isDemo) {
+            for (regId in targets) {
+                demoSandbox.quitDemoCompetitor(rId, regId)
+            }
+            if (advanceReplacements) {
+                val addable: List<LiveCompetitor> = demoSandbox.getDemoAddableCompetitors(rId)
+                var ai: Int = 0
+                while (ai < targets.length && ai < addable.length) {
+                    demoSandbox.addDemoCompetitor(rId, addable[ai].id)
+                    ai = ai + 1
+                }
+            }
+            val cnt: Int = targets.length
+            this.selectedQuitRegIds.value = listOf()
+            this.nextIfQuitPreview.value = listOf()
+            this.adminActionStatus.value = if (advanceReplacements) "Bulk quit ${cnt} competitor(s) and advanced replacement(s) (Reg 9p3)." else "Bulk quit ${cnt} competitor(s) from ${rId}."
+            this.compVm.loadRoundData(comp, rId, true)
+            return PromiseCtor.resolve(cnt)
+        }
+        this.adminActionStatus.value = "Bulk quitting ${targets.length} competitor(s)..."
+        var pAdvIds: Any = null
+        if (advanceReplacements) {
+            pAdvIds = fetchNextIfQuit(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, rId, targets)
+                .then { list ->
+                    var ids: List<Int> = listOf()
+                    for (c in list) { ids = ids.concat(listOf(c.id)) }
+                    return ids
+                }
+                .catch { err -> listOf<Int>() }
+        } else {
+            pAdvIds = PromiseCtor.resolve(listOf<Int>())
+        }
+        return pAdvIds.then { advIds ->
+            return bulkQuitCompetitorsFromRound(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, rId, targets, advIds)
+                .then { ok ->
+                    this.selectedQuitRegIds.value = listOf()
+                    this.nextIfQuitPreview.value = listOf()
+                    this.adminActionStatus.value = if (advIds.length > 0) "Bulk quit ${targets.length} and advanced ${advIds.length} replacement(s) (Reg 9p3)." else "Bulk quit ${targets.length} competitor(s) from ${rId}."
+                    this.compVm.loadRoundData(comp, rId, true)
+                    this.loadAddableForCurrentRound()
+                    return targets.length
+                }
+                .catch { err ->
+                    this.adminActionStatus.value = "Bulk quit error: ${err}"
+                    return 0
+                }
+        }
+    }
+
+    fun previewNextIfQuitForSelected() {
+        val comp: Any = this.compVm.selectedCompetition.value
+        val rId: String = this.compVm.selectedRoundId.value
+        val targets: List<Int> = this.selectedQuitRegIds.value
+        if (comp == null || rId.length == 0 || targets.length == 0 || !this.compVm.canEditSelectedComp.value) {
+            this.nextIfQuitPreview.value = listOf()
+            return
+        }
+        if (comp.isDemo) {
+            this.nextIfQuitPreview.value = demoSandbox.getDemoAddableCompetitors(rId)
+            return
+        }
+        if (this.auth.accessToken.value.length == 0) {
+            return
+        }
+        fetchNextIfQuit(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, rId, targets)
+            .then { list -> this.nextIfQuitPreview.value = list }
+            .catch { err -> this.nextIfQuitPreview.value = listOf() }
+    }
+
+    fun loadScoretakersForCurrentComp() {
+        val comp: Any = this.compVm.selectedCompetition.value
+        if (comp == null) {
+            this.compScoretakers.value = listOf()
+            return
+        }
+        if (comp.isDemo) {
+            this.compScoretakers.value = listOf(ScoretakerEntry(userId = 101, name = "Demo Delegate"))
+            return
+        }
+        if (comp.source != "ilr" || this.auth.accessToken.value.length == 0) {
+            this.compScoretakers.value = listOf()
+            return
+        }
+        fetchCompetitionScoretakers(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id)
+            .then { list -> this.compScoretakers.value = list }
+            .catch { err -> null }
+    }
+
+    fun searchUsersForScoretaker(query: String) {
+        this.scoretakerSearchQuery.value = query
+        val q: String = query.trim()
+        if (q.length < 2) {
+            this.scoretakerSearchResults.value = listOf()
+            this.isSearchingUsers.value = false
+            return
+        }
+        val comp: Any = this.compVm.selectedCompetition.value
+        if (comp != null && comp.isDemo) {
+            var demoMatches: List<WcaUserSearchResult> = listOf()
+            val payload: Any = this.compVm.currentRoundPayload.value
+            if (payload != null) {
+                for (c in payload.competitors) {
+                    if (c.name.toLowerCase().includes(q.toLowerCase()) || c.wcaId.toLowerCase().includes(q.toLowerCase())) {
+                        demoMatches = demoMatches.concat(listOf(WcaUserSearchResult(id = c.userId, name = c.name, wcaId = c.wcaId, countryIso2 = c.countryIso2)))
+                    }
+                }
+            }
+            this.scoretakerSearchResults.value = demoMatches
+            return
+        }
+        this.isSearchingUsers.value = true
+        searchWcaUsers(this.auth.apiEnv.value, q)
+            .then { results ->
+                this.scoretakerSearchResults.value = results
+                this.isSearchingUsers.value = false
+            }
+            .catch { err ->
+                this.isSearchingUsers.value = false
+            }
+    }
+
+    fun addScoretakerToCurrentComp(userId: Int, displayName: String) {
+        val comp: Any = this.compVm.selectedCompetition.value
+        if (comp == null || userId <= 0 || !this.compVm.canEditSelectedComp.value) {
+            return
+        }
+        if (comp.isDemo) {
+            val filtered: List<ScoretakerEntry> = this.compScoretakers.value.filter { s -> s.userId != userId }
+            this.compScoretakers.value = filtered.concat(listOf(ScoretakerEntry(userId = userId, name = displayName)))
+            this.scoretakerSearchQuery.value = ""
+            this.scoretakerSearchResults.value = listOf()
+            this.adminActionStatus.value = "Added ${displayName} as scoretaker (Demo)."
+            return
+        }
+        if (this.auth.accessToken.value.length == 0) {
+            this.auth.authModalOpen.value = true
+            return
+        }
+        addCompetitionScoretaker(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, userId)
+            .then { entry ->
+                val filtered: List<ScoretakerEntry> = this.compScoretakers.value.filter { s -> s.userId != entry.userId }
+                this.compScoretakers.value = filtered.concat(listOf(entry))
+                this.scoretakerSearchQuery.value = ""
+                this.scoretakerSearchResults.value = listOf()
+                this.adminActionStatus.value = "Added ${entry.name} as scoretaker!"
+            }
+            .catch { err ->
+                this.adminActionStatus.value = "Could not add scoretaker (requires Delegate/Organizer role): ${err}"
+            }
+    }
+
+    fun removeScoretakerFromCurrentComp(userId: Int) {
+        val comp: Any = this.compVm.selectedCompetition.value
+        if (comp == null || userId <= 0 || !this.compVm.canEditSelectedComp.value) {
+            return
+        }
+        if (comp.isDemo) {
+            this.compScoretakers.value = this.compScoretakers.value.filter { s -> s.userId != userId }
+            this.adminActionStatus.value = "Removed scoretaker #${userId} (Demo)."
+            return
+        }
+        removeCompetitionScoretaker(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, userId)
+            .then { ok ->
+                this.compScoretakers.value = this.compScoretakers.value.filter { s -> s.userId != userId }
+                this.adminActionStatus.value = "Removed scoretaker."
+            }
+            .catch { err ->
+                this.adminActionStatus.value = "Could not remove scoretaker: ${err}"
+            }
+    }
+}

@@ -1,4 +1,5 @@
-import @jalvin/runtime.listOf
+import @jalvin/runtime.viewModel
+import @jalvin/runtime.collectAsState
 import @jalvin/ui.Box
 import @jalvin/ui.Row
 import @jalvin/ui.Column
@@ -7,24 +8,24 @@ import @jalvin/ui.Button
 import @jalvin/ui.Input
 import @jalvin/ui.Modifier
 import @jalvin/ui.TextStyle
-import src.models.WcaModels.CompetitionSummary
 import src.models.WcaModels.RoundInfo
 import src.models.WcaModels.RoundPayload
 import src.models.WcaModels.H2hRoundData
 import src.models.WcaModels.PodiumRoundSummary
-import src.models.WcaModels.LiveCompetitor
-import src.models.WcaModels.QueuedSubmission
 import src.utils.WcaEvents.eventShortName
 import src.utils.WcaEvents.formatDateRange
 import src.utils.WcaEvents.formatRoundLabel
-import src.components.HomePage.platformLabel
-import src.components.HomePage.platformColor
 import src.components.HomePage.UnderlineTab
 import src.components.RoundResultsView.RoundResultsView
 import src.components.PodiumsView.PodiumsView
 import src.components.ScoretakerPanel.ScoretakerPanel
+import src.components.CompetitorPageView.CompetitorPageView
 import src.utils.I18n.tr
 import src.utils.I18n.trRoundState
+import src.viewmodels.AppViewModel.appViewModel
+import src.viewmodels.AuthViewModel.AuthViewModel
+import src.viewmodels.CompetitionViewModel.CompetitionViewModel
+import src.viewmodels.ScoretakerViewModel.ScoretakerViewModel
 
 fun countEventRounds(rounds: List<RoundInfo>, eventId: String): Int {
     var cnt: Int = 0
@@ -36,6 +37,15 @@ fun countEventRounds(rounds: List<RoundInfo>, eventId: String): Int {
     return cnt
 }
 
+fun findRoundById(rounds: List<RoundInfo>, roundId: String): Any {
+    for (r in rounds) {
+        if (r.id == roundId) {
+            return r
+        }
+    }
+    return null
+}
+
 fun findH2hForRound(h2hRounds: List<H2hRoundData>, roundId: String): Any {
     for (h in h2hRounds) {
         if (h.wcifId == roundId) {
@@ -43,15 +53,6 @@ fun findH2hForRound(h2hRounds: List<H2hRoundData>, roundId: String): Any {
         }
     }
     return null
-}
-
-fun friendlyRoundState(state: String): String {
-    return when (state) {
-        "open" -> "Live"
-        "locked" -> "Done"
-        "ready" -> "Ready"
-        else -> ""
-    }
 }
 
 fun stateAccentColor(state: String): String {
@@ -63,73 +64,45 @@ fun stateAccentColor(state: String): String {
     }
 }
 
-component fun CompetitionPage(
-    comp: CompetitionSummary,
-    locale: String,
-    isLoadingComp: Boolean,
-    compError: String,
-    rounds: List<RoundInfo>,
-    selectedRoundId: String,
-    competitionTab: String,
-    currentRoundPayload: Any,
-    linkedPayloads: List<RoundPayload>,
-    h2hRounds: List<H2hRoundData>,
-    podiums: List<PodiumRoundSummary>,
-    isLoadingRound: Boolean,
-    dualViewMode: String,
-    h2hViewMode: String,
-    showForecast: Boolean,
-    autoRefresh: Boolean,
-    lastUpdatedAt: String,
-    competitorSearch: String,
-    hasToken: Boolean,
-    canEdit: Boolean,
-    scoretakeRegId: Int,
-    scoretakeCompFilter: String,
-    attemptInputs: List<String>,
-    mbldSolvedInputs: List<String>,
-    mbldAttemptedInputs: List<String>,
-    mbldTimeInputs: List<String>,
-    parsedValues: List<Int>,
-    isSubmittingResult: Boolean,
-    scoretakeFeedback: String,
-    scoretakeFeedbackIsError: Boolean,
-    batchQueue: List<QueuedSubmission>,
-    addableCompetitors: List<LiveCompetitor>,
-    adminActionStatus: String,
-    ccManualId: String,
-    ccManualEvent: String,
-    ccManualRound: String,
-    onTabChange: (String) -> Unit,
-    onSelectRound: (String) -> Unit,
-    onSearchChange: (String) -> Unit,
-    onDualModeChange: (String) -> Unit,
-    onH2hModeChange: (String) -> Unit,
-    onToggleForecast: () -> Unit,
-    onToggleAutoRefresh: () -> Unit,
-    onManualRefresh: () -> Unit,
-    onSelectPerson: (Int) -> Unit,
-    onScoreCompetitor: (Int) -> Unit,
-    onFilterChange: (String) -> Unit,
-    onAttemptChange: (Int, String) -> Unit,
-    onMbldChange: (String, Int, String) -> Unit,
-    onSubmitSingle: () -> Unit,
-    onAddToBatch: () -> Unit,
-    onRemoveFromBatch: (Int, String) -> Unit,
-    onFlushBatch: () -> Unit,
-    onClearCompetitor: () -> Unit,
-    onOpenAuth: () -> Unit,
-    onRoundLifecycle: (String, String) -> Unit,
-    onLoadAddable: () -> Unit,
-    onAddPerson: (Int) -> Unit,
-    onQuitPerson: (Int) -> Unit,
-    onCcIdChange: (String) -> Unit,
-    onCcEventChange: (String) -> Unit,
-    onCcRoundChange: (String) -> Unit,
-    onConnectCcWs: () -> Unit
-) {
-    val canScore: Boolean = canEdit
+component fun CompetitionPage() {
+    val authVm: AuthViewModel = viewModel("auth") { appViewModel.auth }
+    val compVm: CompetitionViewModel = viewModel("competition") { appViewModel.competition }
+    val scoreVm: ScoretakerViewModel = viewModel("scoretaker") { appViewModel.scoretaker }
+
+    val comp: Any = collectAsState(compVm.selectedCompetition)
+    if (comp == null) {
+        return Box(modifier = Modifier.Default) {}
+    }
+
+    val locale: String = collectAsState(authVm.locale)
+    val isLoadingComp: Boolean = collectAsState(compVm.isLoadingComp)
+    val compError: String = collectAsState(compVm.compError)
+    val rounds: List<RoundInfo> = collectAsState(compVm.compRounds)
+    val selectedRoundId: String = collectAsState(compVm.selectedRoundId)
+    val competitionTab: String = collectAsState(compVm.competitionTab)
+    val currentRoundPayload: Any = collectAsState(compVm.currentRoundPayload)
+    val linkedPayloads: List<RoundPayload> = collectAsState(compVm.linkedPayloads)
+    val h2hRounds: List<H2hRoundData> = collectAsState(compVm.h2hRounds)
+    val podiums: List<PodiumRoundSummary> = collectAsState(compVm.compPodiums)
+    val isLoadingRound: Boolean = collectAsState(compVm.isLoadingRound)
+    val dualViewMode: String = collectAsState(compVm.dualViewMode)
+    val h2hViewMode: String = collectAsState(compVm.h2hViewMode)
+    val showForecast: Boolean = collectAsState(compVm.showForecast)
+    val autoRefresh: Boolean = collectAsState(compVm.autoRefresh)
+    val lastUpdatedAt: String = collectAsState(compVm.lastUpdatedAt)
+    val competitorSearch: String = collectAsState(compVm.competitorSearch)
+    val selectedPerson: Any = collectAsState(compVm.selectedPerson)
+    val isLoadingPerson: Boolean = collectAsState(compVm.isLoadingPerson)
+    val myCompetitionRegId: Int = collectAsState(compVm.myCompetitionRegId)
+    val canScore: Boolean = collectAsState(compVm.canEditSelectedComp)
+    val ccManualId: String = collectAsState(compVm.cubingChinaManualId)
+    val ccManualEvent: String = collectAsState(compVm.cubingChinaManualEvent)
+    val ccManualRound: String = collectAsState(compVm.cubingChinaManualRound)
+
     val activeH2h: Any = findH2hForRound(h2hRounds, selectedRoundId)
+    val activeRoundInfo: Any = findRoundById(rounds, selectedRoundId)
+    val activeEventTotalRounds: Int = if (activeRoundInfo != null) countEventRounds(rounds, activeRoundInfo.eventId) else 1
+    val isFinalRound: Boolean = activeRoundInfo != null && activeRoundInfo.roundNumber == activeEventTotalRounds
     val isoText: String = if (comp.countryIso2.length > 0) comp.countryIso2.toUpperCase() else ""
 
     return Column(modifier = Modifier.fillMaxWidth(), spacing = 18) {
@@ -173,41 +146,62 @@ component fun CompetitionPage(
                     }
                 }
 
-                if (comp.externalUrl.length > 0) {
-                    Button(
-                        onClick = {
-                            try {
-                                window.open(comp.externalUrl, "_blank")
-                            } catch (e: Error) {}
-                        },
-                        variant = "text",
-                        modifier = Modifier
-                            .padding("6px 12px")
-                            .borderRadius(4)
-                            .background("#FFFFFF")
-                            .border("1px solid #CFD8DC")
-                            .cursor("pointer")
-                    ) {
-                        Text(
-                            text = tr(locale, "official_page"),
-                            style = TextStyle.labelSmall,
-                            color = "#1565C0",
-                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
-                        )
+                Row(spacing = 8, verticalAlignment = "center", wrap = true) {
+                    if (myCompetitionRegId > 0) {
+                        Button(
+                            onClick = { compVm.openMyResultsInCurrentComp() },
+                            variant = "text",
+                            modifier = Modifier
+                                .padding("6px 12px")
+                                .borderRadius(4)
+                                .background("#1565C0")
+                                .cursor("pointer")
+                        ) {
+                            Text(
+                                text = "My Results",
+                                style = TextStyle.labelSmall,
+                                color = "#FFFFFF",
+                                modifier = Modifier.Default.fontWeight(700).fontSize(13)
+                            )
+                        }
+                    }
+
+                    if (comp.externalUrl.length > 0) {
+                        Button(
+                            onClick = {
+                                try {
+                                    window.open(comp.externalUrl, "_blank")
+                                } catch (e: Error) {}
+                            },
+                            variant = "text",
+                            modifier = Modifier
+                                .padding("6px 12px")
+                                .borderRadius(4)
+                                .background("#FFFFFF")
+                                .border("1px solid #CFD8DC")
+                                .cursor("pointer")
+                        ) {
+                            Text(
+                                text = tr(locale, "official_page"),
+                                style = TextStyle.labelSmall,
+                                color = "#1565C0",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            )
+                        }
                     }
                 }
             }
 
             Row(spacing = 20) {
-                UnderlineTab(label = tr(locale, "results"), active = competitionTab == "results", onClick = { onTabChange("results") })
+                UnderlineTab(label = tr(locale, "results"), active = competitionTab == "results" || competitionTab == "person", onClick = { compVm.setCompetitionTab("results", true) })
                 if (comp.source == "ilr" || comp.isDemo) {
-                    UnderlineTab(label = "${tr(locale, "podiums")} (${podiums.length})", active = competitionTab == "podiums", onClick = { onTabChange("podiums") })
+                    UnderlineTab(label = "${tr(locale, "podiums")} (${podiums.length})", active = competitionTab == "podiums", onClick = { compVm.setCompetitionTab("podiums", true) })
                 }
                 if (canScore) {
                     UnderlineTab(
                         label = tr(locale, "scoretaking"),
                         active = competitionTab == "scoretake",
-                        onClick = { onTabChange("scoretake") }
+                        onClick = { compVm.setCompetitionTab("scoretake", true) }
                     )
                 }
             }
@@ -222,7 +216,22 @@ component fun CompetitionPage(
                     .border("1px solid #FFE082")
                     .borderRadius(4)
             ) {
-                Text(text = compError, style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(13))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = "spaceBetween",
+                    verticalAlignment = "center",
+                    wrap = true,
+                    spacing = 10
+                ) {
+                    Text(text = compError, style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(13))
+                    Button(
+                        onClick = { compVm.loadCompetitionDetails(comp, selectedRoundId) },
+                        variant = "text",
+                        modifier = Modifier.padding("4px 10px").borderRadius(4).background("#FFFFFF").border("1px solid #FFE082").cursor("pointer")
+                    ) {
+                        Text(text = "Retry", style = TextStyle.labelSmall, color = "#E65100", modifier = Modifier.Default.fontSize(12).fontWeight(700))
+                    }
+                }
             }
         }
 
@@ -250,16 +259,16 @@ component fun CompetitionPage(
                     )
                     Row(modifier = Modifier.fillMaxWidth(), spacing = 8, verticalAlignment = "center", wrap = true) {
                         Box(modifier = Modifier.width(140)) {
-                            Input(value = ccManualId, onValueChange = onCcIdChange, placeholder = "Live Comp ID", modifier = Modifier.fillMaxWidth())
+                            Input(value = ccManualId, onValueChange = { v -> compVm.cubingChinaManualId.value = v }, placeholder = "Live Comp ID", modifier = Modifier.fillMaxWidth())
                         }
                         Box(modifier = Modifier.width(105)) {
-                            Input(value = ccManualEvent, onValueChange = onCcEventChange, placeholder = "Event (333)", modifier = Modifier.fillMaxWidth())
+                            Input(value = ccManualEvent, onValueChange = { v -> compVm.cubingChinaManualEvent.value = v }, placeholder = "Event (333)", modifier = Modifier.fillMaxWidth())
                         }
                         Box(modifier = Modifier.width(92)) {
-                            Input(value = ccManualRound, onValueChange = onCcRoundChange, placeholder = "Round (1/f)", modifier = Modifier.fillMaxWidth())
+                            Input(value = ccManualRound, onValueChange = { v -> compVm.cubingChinaManualRound.value = v }, placeholder = "Round (1/f)", modifier = Modifier.fillMaxWidth())
                         }
                         Button(
-                            onClick = onConnectCcWs,
+                            onClick = { compVm.connectCubingChinaLiveWs() },
                             variant = "text",
                             modifier = Modifier.padding("7px 14px").borderRadius(4).background("#1565C0").cursor("pointer")
                         ) {
@@ -270,50 +279,30 @@ component fun CompetitionPage(
             }
         }
 
-        if (competitionTab == "podiums") {
+        if (competitionTab == "person") {
+            val isMeView: Boolean = selectedPerson != null && myCompetitionRegId > 0 && selectedPerson.registrationId == myCompetitionRegId
+            CompetitorPageView(
+                person = selectedPerson,
+                isLoading = isLoadingPerson,
+                rounds = rounds,
+                isMe = isMeView,
+                onBack = { compVm.closePersonModal() },
+                onJumpRound = { rid ->
+                    compVm.closePersonModal()
+                    compVm.selectRound(rid)
+                }
+            )
+        } else if (competitionTab == "podiums") {
             PodiumsView(
                 podiums = podiums,
                 onSelectRound = { rid ->
-                    onTabChange("results")
-                    onSelectRound(rid)
+                    compVm.setCompetitionTab("results", true)
+                    compVm.selectRound(rid)
                 },
-                onSelectPerson = onSelectPerson
+                onSelectPerson = { regId -> compVm.openPersonPage(regId, true) }
             )
         } else if (competitionTab == "scoretake" && canScore) {
-            ScoretakerPanel(
-                comp = comp,
-                rounds = rounds,
-                payload = currentRoundPayload,
-                hasToken = hasToken,
-                scoretakeRegId = scoretakeRegId,
-                compFilter = scoretakeCompFilter,
-                attemptInputs = attemptInputs,
-                mbldSolvedInputs = mbldSolvedInputs,
-                mbldAttemptedInputs = mbldAttemptedInputs,
-                mbldTimeInputs = mbldTimeInputs,
-                parsedValues = parsedValues,
-                isSubmitting = isSubmittingResult,
-                feedback = scoretakeFeedback,
-                feedbackIsError = scoretakeFeedbackIsError,
-                batchQueue = batchQueue,
-                addableCompetitors = addableCompetitors,
-                adminStatus = adminActionStatus,
-                onSelectRound = onSelectRound,
-                onFilterChange = onFilterChange,
-                onSelectCompetitor = onScoreCompetitor,
-                onAttemptChange = onAttemptChange,
-                onMbldChange = onMbldChange,
-                onSubmitSingle = onSubmitSingle,
-                onAddToBatch = onAddToBatch,
-                onRemoveFromBatch = onRemoveFromBatch,
-                onFlushBatch = onFlushBatch,
-                onClearCompetitor = onClearCompetitor,
-                onOpenAuth = onOpenAuth,
-                onRoundLifecycle = onRoundLifecycle,
-                onLoadAddable = onLoadAddable,
-                onAddPerson = onAddPerson,
-                onQuitPerson = onQuitPerson
-            )
+            ScoretakerPanel()
         } else {
             Row(modifier = Modifier.fillMaxWidth(), spacing = 18, wrap = true, verticalAlignment = "top") {
                 Box(
@@ -356,7 +345,7 @@ component fun CompetitionPage(
                                     val hasDisp: Boolean = !(!rd.displayName) && rd.displayName.length > 0
                                     val labelTxt: String = if (hasDisp) rd.displayName else formatRoundLabel(rd.roundNumber, totalForEv, rd.format, rd.linkedRounds.length > 1)
                                     Button(
-                                        onClick = { onSelectRound(rd.id) },
+                                        onClick = { compVm.selectRound(rd.id) },
                                         variant = "text",
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -404,6 +393,8 @@ component fun CompetitionPage(
                 Box(modifier = Modifier.flex(1).minWidth("320px")) {
                     RoundResultsView(
                         payload = currentRoundPayload,
+                        roundInfo = activeRoundInfo,
+                        isFinalRound = isFinalRound,
                         linkedPayloads = linkedPayloads,
                         h2hData = activeH2h,
                         isLoadingRound = isLoadingRound,
@@ -414,18 +405,18 @@ component fun CompetitionPage(
                         lastUpdatedAt = lastUpdatedAt,
                         competitorSearch = competitorSearch,
                         canScore = canScore,
-                        onSearchChange = onSearchChange,
-                        onDualModeChange = onDualModeChange,
-                        onSelectLinkedRound = onSelectRound,
-                        onH2hModeChange = onH2hModeChange,
-                        onToggleForecast = onToggleForecast,
-                        onToggleAutoRefresh = onToggleAutoRefresh,
-                        onManualRefresh = onManualRefresh,
-                        onSelectPerson = onSelectPerson,
+                        onSearchChange = { q -> compVm.competitorSearch.value = q },
+                        onDualModeChange = { m -> compVm.dualViewMode.value = m },
+                        onSelectLinkedRound = { rid -> compVm.selectRound(rid) },
+                        onH2hModeChange = { m -> compVm.h2hViewMode.value = m },
+                        onToggleForecast = { compVm.showForecast.value = !compVm.showForecast.value },
+                        onToggleAutoRefresh = { compVm.autoRefresh.value = !compVm.autoRefresh.value },
+                        onManualRefresh = { compVm.loadRoundData(comp, selectedRoundId, false) },
+                        onSelectPerson = { regId -> compVm.openPersonPage(regId, true) },
                         onScoreCompetitor = { regId ->
                             if (canScore) {
-                                onScoreCompetitor(regId)
-                                onTabChange("scoretake")
+                                scoreVm.selectCompetitorForScoretaking(regId, true)
+                                compVm.setCompetitionTab("scoretake", true)
                             }
                         }
                     )

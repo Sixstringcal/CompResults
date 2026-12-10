@@ -3,6 +3,11 @@ import src.models.WcaModels.LiveAttemptItem
 import src.models.WcaModels.LiveResultItem
 import src.models.WcaModels.LiveCompetitor
 import src.models.WcaModels.MergedDualRow
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.AdvancementStatus
+import src.models.WcaModels.RoundAdvancementAudit
+import src.models.WcaModels.ProjectedPace
 
 const val DNF_VALUE: Int = -1
 const val DNS_VALUE: Int = -2
@@ -227,10 +232,10 @@ fun parseTimedInput(rawInput: String): Int {
     if (trimmed.length == 0 || trimmed == "0") {
         return SKIPPED_VALUE
     }
-    if (trimmed == "d" || trimmed == "dnf" || trimmed == "-1") {
+    if (trimmed == "d" || trimmed == "dnf" || trimmed == "/" || trimmed == "-1") {
         return DNF_VALUE
     }
-    if (trimmed == "s" || trimmed == "dns" || trimmed == "-2") {
+    if (trimmed == "s" || trimmed == "dns" || trimmed == "*" || trimmed == "-2") {
         return DNS_VALUE
     }
 
@@ -336,10 +341,10 @@ fun parseFmcInput(rawInput: String): Int {
     if (trimmed.length == 0 || trimmed == "0") {
         return SKIPPED_VALUE
     }
-    if (trimmed == "d" || trimmed == "dnf" || trimmed == "-1") {
+    if (trimmed == "d" || trimmed == "dnf" || trimmed == "/" || trimmed == "-1") {
         return DNF_VALUE
     }
-    if (trimmed == "s" || trimmed == "dns" || trimmed == "-2") {
+    if (trimmed == "s" || trimmed == "dns" || trimmed == "*" || trimmed == "-2") {
         return DNS_VALUE
     }
     val moves: Int = parseInt(trimmed, 10)
@@ -669,18 +674,10 @@ fun validateAttemptsWarning(
         }
     }
 
-    // Check inconsistency (worst > 4x best for timed events)
-    val positives: List<Int> = values.filter { v -> v > 0 }
-    if (positives.length >= 2 && eventId != "333mbf" && eventId != "333fm") {
-        var minV: Int = positives[0]
-        var maxV: Int = positives[0]
-        for (p in positives) {
-            if (p < minV) { minV = p }
-            if (p > maxV) { maxV = p }
-        }
-        if (maxV > minV * 4 && minV >= 200) {
-            warnings = warnings.concat(listOf("Large spread detected: best ${formatCentiseconds(minV)} vs worst ${formatCentiseconds(maxV)} — please double check."))
-        }
+    // Check inconsistency / statistical outlier (leave-one-out SD & ratio check; ignores DNF/DNS)
+    val outlierWarn: String = detectOutlierAttemptWarning(values, eventId)
+    if (outlierWarn.length > 0) {
+        warnings = warnings.concat(listOf(outlierWarn))
     }
 
     if (warnings.length == 0) {
@@ -795,4 +792,676 @@ fun compareMergedDualRows(rowA: MergedDualRow, rowB: MergedDualRow, formatId: St
         return cmp
     }
     return rowA.competitor.name.localeCompare(rowB.competitor.name)
+}
+
+// =========================================================================
+// Competitor Search Ranking (Exact Registrant ID First!)
+// =========================================================================
+
+fun competitorSearchRank(c: LiveCompetitor, qLower: String): Int {
+    if (qLower.length == 0) {
+        return 0
+    }
+    val regStr: String = "${c.registrantId}"
+    val wcaLower: String = c.wcaId.toLowerCase()
+    val nameLower: String = c.name.toLowerCase()
+
+    if (regStr == qLower) {
+        return 0
+    }
+    if (wcaLower.length > 0 && wcaLower == qLower) {
+        return 1
+    }
+    if (regStr.startsWith(qLower)) {
+        return 2
+    }
+    if (nameLower.startsWith(qLower)) {
+        return 3
+    }
+    val words: Any = nameLower.split(" ")
+    var wi: Int = 0
+    while (wi < words.length) {
+        if ("${words[wi]}".startsWith(qLower)) {
+            return 4
+        }
+        wi = wi + 1
+    }
+    if (nameLower.includes(qLower) || (wcaLower.length > 0 && wcaLower.includes(qLower))) {
+        return 5
+    }
+    if (regStr.includes(qLower)) {
+        return 6
+    }
+    return 99
+}
+
+fun filterAndRankCompetitors(comps: List<LiveCompetitor>, query: String): List<LiveCompetitor> {
+    val q: String = query.trim().toLowerCase()
+    if (q.length == 0) {
+        return comps.slice().sort { a, b -> a.registrantId - b.registrantId }
+    }
+    var matched: List<LiveCompetitor> = listOf()
+    for (c in comps) {
+        if (competitorSearchRank(c, q) < 99) {
+            matched = matched.concat(listOf(c))
+        }
+    }
+    val isNumericQ: Boolean = stripNonDigits(q).length == q.length
+    return matched.slice().sort { a, b ->
+        val ra: Int = competitorSearchRank(a, q)
+        val rb: Int = competitorSearchRank(b, q)
+        if (ra != rb) {
+            return ra - rb
+        }
+        if (isNumericQ) {
+            return a.registrantId - b.registrantId
+        }
+        return a.name.localeCompare(b.name)
+    }
+}
+
+// =========================================================================
+// WCA Live Keybind Resolution for Attempt Inputs
+// =========================================================================
+
+fun nextTargetAfterAttempt(
+    currentIndex: Int,
+    solveCount: Int,
+    values: List<Int>,
+    cutoffAttempts: Int,
+    cutoffResult: Int
+): Any {
+    val out: Any = JSON.parse("{}")
+    // If cutoff is configured and we just finished the cutoff attempt without meeting it, jump straight to submit
+    if (cutoffAttempts > 0 && cutoffResult > 0 && currentIndex == cutoffAttempts - 1) {
+        if (!meetsCutoff(values, cutoffAttempts, cutoffResult)) {
+            out["target"] = "submit"
+            out["index"] = solveCount
+            return out
+        }
+    }
+    if (currentIndex + 1 < solveCount) {
+        out["target"] = "attempt"
+        out["index"] = currentIndex + 1
+        return out
+    }
+    out["target"] = "submit"
+    out["index"] = solveCount
+    return out
+}
+
+fun resolveAttemptKeyAction(
+    key: String,
+    currentIndex: Int,
+    solveCount: Int,
+    values: List<Int>,
+    cutoffAttempts: Int,
+    cutoffResult: Int
+): Any {
+    val res: Any = JSON.parse("{}")
+    val k: String = key
+    if (k == "-" || k == "ArrowUp") {
+        res["action"] = "prev"
+        if (currentIndex > 0) {
+            res["target"] = "attempt"
+            res["index"] = currentIndex - 1
+        } else {
+            res["target"] = "search"
+            res["index"] = -1
+        }
+        return res
+    }
+    if (k == "+" || k == "Enter" || k == "ArrowDown") {
+        val nxt: Any = nextTargetAfterAttempt(currentIndex, solveCount, values, cutoffAttempts, cutoffResult)
+        res["action"] = if (k == "Enter" && "${nxt["target"]}" == "submit") "submit" else "next"
+        res["target"] = nxt["target"]
+        res["index"] = nxt["index"]
+        return res
+    }
+    if (k == "d" || k == "D" || k == "/") {
+        val updated: List<Int> = replaceIntAt(values, currentIndex, DNF_VALUE)
+        val nxt: Any = nextTargetAfterAttempt(currentIndex, solveCount, updated, cutoffAttempts, cutoffResult)
+        res["action"] = "dnf"
+        res["target"] = nxt["target"]
+        res["index"] = nxt["index"]
+        return res
+    }
+    if (k == "s" || k == "S" || k == "*") {
+        val updated: List<Int> = replaceIntAt(values, currentIndex, DNS_VALUE)
+        val nxt: Any = nextTargetAfterAttempt(currentIndex, solveCount, updated, cutoffAttempts, cutoffResult)
+        res["action"] = "dns"
+        res["target"] = nxt["target"]
+        res["index"] = nxt["index"]
+        return res
+    }
+    res["action"] = "none"
+    res["target"] = "attempt"
+    res["index"] = currentIndex
+    return res
+}
+
+fun replaceIntAt(list: List<Int>, index: Int, value: Int): List<Int> {
+    var out: List<Int> = listOf()
+    var i: Int = 0
+    while (i < list.length) {
+        if (i == index) {
+            out = out.concat(listOf(value))
+        } else {
+            out = out.concat(listOf(list[i]))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// =========================================================================
+// Statistical Outlier / 2-SD Sanity Check (Ignores DNF/DNS)
+// =========================================================================
+
+fun detectOutlierAttemptWarning(values: List<Int>, eventId: String): String {
+    if (eventId == "333mbf") {
+        return ""
+    }
+    // Collect positive solves along with their 1-based attempt number
+    var posVals: List<Int> = listOf()
+    var posNums: List<Int> = listOf()
+    var idx: Int = 0
+    while (idx < values.length) {
+        if (values[idx] > 0) {
+            posVals = posVals.concat(listOf(values[idx]))
+            posNums = posNums.concat(listOf(idx + 1))
+        }
+        idx = idx + 1
+    }
+    if (posVals.length < 2) {
+        return ""
+    }
+
+    if (eventId == "333fm") {
+        var minF: Int = posVals[0]
+        var maxF: Int = posVals[0]
+        for (v in posVals) {
+            if (v < minF) { minF = v }
+            if (v > maxF) { maxF = v }
+        }
+        if (maxF - minF >= 18) {
+            return "Unusual FMC spread (${minF} vs ${maxF} moves) — please double-check the scorecard."
+        }
+        return ""
+    }
+
+    // For 2 positive solves, compare ratio & absolute gap
+    if (posVals.length == 2) {
+        val a: Int = posVals[0]
+        val b: Int = posVals[1]
+        val lo: Int = if (a < b) a else b
+        val hi: Int = if (a > b) a else b
+        if (hi > lo * 3 && hi - lo >= 400) {
+            return "Unusual spread detected: ${formatCentiseconds(lo)} vs ${formatCentiseconds(hi)} — please double-check the scorecard."
+        }
+        return ""
+    }
+
+    // Leave-one-out mean & SD check (catches e.g. a 2.00s solve in a 20.00s average!)
+    var i: Int = 0
+    while (i < posVals.length) {
+        val candidate: Int = posVals[i]
+        val attNum: Int = posNums[i]
+        var sumOther: Double = 0.0
+        var countOther: Int = 0
+        var j: Int = 0
+        while (j < posVals.length) {
+            if (j != i) {
+                sumOther = sumOther + posVals[j]
+                countOther = countOther + 1
+            }
+            j = j + 1
+        }
+        val meanOther: Double = sumOther / countOther
+        var sqDiffSum: Double = 0.0
+        var k: Int = 0
+        while (k < posVals.length) {
+            if (k != i) {
+                val diff: Double = posVals[k] - meanOther
+                sqDiffSum = sqDiffSum + diff * diff
+            }
+            k = k + 1
+        }
+        val variance: Double = if (countOther > 1) sqDiffSum / (countOther - 1) else 0.0
+        val sdOther: Double = Math.sqrt(variance)
+        val absDiff: Double = Math.abs(candidate - meanOther)
+
+        val tooFastRatio: Boolean = candidate * 2.5 < meanOther && (meanOther - candidate) >= 300
+        val tooSlowRatio: Boolean = candidate > meanOther * 2.5 && (candidate - meanOther) >= 500
+        val sdOutlier: Boolean = sdOther > 0 && absDiff > 3.0 * sdOther && absDiff >= 300 && (absDiff / meanOther) >= 0.45
+
+        if (tooFastRatio || tooSlowRatio || sdOutlier) {
+            val roundedMean: Int = Math.round(meanOther)
+            return "Large spread / unusual solve detected: Attempt ${attNum} (${formatCentiseconds(candidate)}) differs sharply from the other solves (avg ${formatCentiseconds(roundedMean)}). Please double-check the scorecard."
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+// =========================================================================
+// BPA / WPA Projected Position & Pace
+// =========================================================================
+
+fun computeProjectedPace(
+    bpa: Int,
+    wpa: Int,
+    allResults: List<LiveResultItem>,
+    selfRegId: Int,
+    formatId: String,
+    eventId: String
+): ProjectedPace {
+    if (bpa == SKIPPED_VALUE && wpa == SKIPPED_VALUE) {
+        return ProjectedPace(bestPos = 0, worstPos = 0, projectedAvg = 0, projectedPos = 0)
+    }
+    // Compare BPA and WPA against all other competitors' completed averages
+    var betterThanBpa: Int = 0
+    var betterThanWpa: Int = 0
+    var projectedMid: Int = bpa
+    if (bpa > 0 && wpa > 0) {
+        projectedMid = Math.round((bpa + wpa) / 2)
+    } else if (bpa > 0) {
+        projectedMid = bpa
+    } else {
+        projectedMid = DNF_VALUE
+    }
+    var betterThanMid: Int = 0
+
+    for (r in allResults) {
+        if (r.registrationId != selfRegId && r.average != SKIPPED_VALUE) {
+            if (compareSingles(r.average, bpa) < 0) {
+                betterThanBpa = betterThanBpa + 1
+            }
+            if (compareSingles(r.average, wpa) < 0) {
+                betterThanWpa = betterThanWpa + 1
+            }
+            if (compareSingles(r.average, projectedMid) < 0) {
+                betterThanMid = betterThanMid + 1
+            }
+        }
+    }
+    return ProjectedPace(
+        bestPos = betterThanBpa + 1,
+        worstPos = betterThanWpa + 1,
+        projectedAvg = projectedMid,
+        projectedPos = betterThanMid + 1
+    )
+}
+
+fun effectiveSortAverageWithForecast(res: LiveResultItem, formatId: String, eventId: String, solveCount: Int): Int {
+    if (res.average != SKIPPED_VALUE) {
+        return res.average
+    }
+    if (res.hasForecast && res.forecastProjected != SKIPPED_VALUE) {
+        return res.forecastProjected
+    }
+    var vals: List<Int> = listOf()
+    var i: Int = 1
+    while (i <= solveCount) {
+        var found: Int = 0
+        for (a in res.attempts) {
+            if (a.attemptNumber == i) { found = a.value }
+        }
+        vals = vals.concat(listOf(found))
+        i = i + 1
+    }
+    val bw: List<Int> = computeBpaAndWpa(vals, formatId, eventId)
+    if (bw.length >= 2 && (bw[0] != SKIPPED_VALUE || bw[1] != SKIPPED_VALUE)) {
+        if (bw[0] > 0 && bw[1] > 0) {
+            return Math.round((bw[0] + bw[1]) / 2)
+        }
+        return bw[0]
+    }
+    return SKIPPED_VALUE
+}
+
+fun compareLiveResultsWithProjection(
+    a: LiveResultItem,
+    b: LiveResultItem,
+    formatId: String,
+    eventId: String,
+    solveCount: Int
+): Int {
+    val aAvg: Int = effectiveSortAverageWithForecast(a, formatId, eventId, solveCount)
+    val bAvg: Int = effectiveSortAverageWithForecast(b, formatId, eventId, solveCount)
+    if (formatRanksByAverage(formatId) && (aAvg != SKIPPED_VALUE || bAvg != SKIPPED_VALUE)) {
+        val cmp: Int = compareSingles(aAvg, bAvg)
+        if (cmp != 0) {
+            return cmp
+        }
+    }
+    return compareLiveResults(a, b, formatId)
+}
+
+// =========================================================================
+// WCA Advancement Regulations (9m, 9p1, 9p2, 9p4, 9f15, 9v5) & Green/Yellow
+// =========================================================================
+
+fun maxSubsequentRoundsForCompetitors(competitorCount: Int): Int {
+    // Reg 9m3: <= 7 competitors must not have subsequent rounds
+    if (competitorCount <= 7) {
+        return 0
+    }
+    // Reg 9m2: <= 15 competitors -> at most 1 subsequent round
+    if (competitorCount <= 15) {
+        return 1
+    }
+    // Reg 9m1: <= 99 competitors -> at most 2 subsequent rounds
+    if (competitorCount <= 99) {
+        return 2
+    }
+    // Reg 9m: at most 4 rounds total -> at most 3 subsequent rounds
+    return 3
+}
+
+fun formatAdvancementCriteriaLabel(advType: String, advLevel: Int, eventId: String, formatId: String): String {
+    if (advType.length == 0 || advLevel <= 0) {
+        return ""
+    }
+    if (advType == "ranking") {
+        return "Top ${advLevel} advance"
+    }
+    if (advType == "percent") {
+        return "Top ${advLevel}% advance"
+    }
+    if (advType == "attemptResult") {
+        val isAvg: Boolean = formatRanksByAverage(formatId)
+        return "Better than ${formatAttemptValue(advLevel, eventId, isAvg)} advance"
+    }
+    return "${advType}: ${advLevel}"
+}
+
+fun auditRoundAdvancement(
+    roundInfo: Any,
+    totalRoundsInEvent: Int,
+    actualCompetitors: Int
+): RoundAdvancementAudit {
+    var warnings: List<String> = listOf()
+    if (roundInfo == null) {
+        return RoundAdvancementAudit(valid = true, maxAdvancingAllowed = 0, targetAdvancing = 0, minEliminatedRequired = 0, maxSubsequentRounds = 0, warnings = listOf())
+    }
+    val totalComp: Int = if (actualCompetitors > 0) actualCompetitors else roundInfo.totalCompetitors
+    val isDualLinked: Boolean = roundInfo.linkedRounds.length > 1 && roundInfo.roundNumber == 1
+    val remainingRoundsAfter: Int = if (totalRoundsInEvent > roundInfo.roundNumber) totalRoundsInEvent - roundInfo.roundNumber else 0
+    val maxSub: Int = maxSubsequentRoundsForCompetitors(totalComp)
+
+    // Reg 9m1–9m3 (Dual round R1->R2 counts as same stage per 9v5, only check non-linked subsequent rounds)
+    val effectiveSubRounds: Int = if (isDualLinked && remainingRoundsAfter > 0) remainingRoundsAfter - 1 else remainingRoundsAfter
+    if (totalComp > 0 && effectiveSubRounds > maxSub) {
+        warnings = warnings.concat(
+            listOf("Reg 9m: ${totalComp} competitor(s) allows at most ${maxSub} subsequent round(s), but ${effectiveSubRounds} scheduled.")
+        )
+    }
+
+    // Reg 9p1: At least 25% of competitors must be eliminated (Exception: Dual Rounds Reg 9v5)
+    val maxAllowed: Int = if (isDualLinked) totalComp else Math.floor(totalComp * 0.75)
+    val minElim: Int = if (isDualLinked) 0 else (totalComp - maxAllowed)
+
+    var targetAdv: Int = 0
+    val advType: String = roundInfo.advancementType
+    val advLevel: Int = roundInfo.advancementLevel
+    if (advType == "ranking" && advLevel > 0) {
+        targetAdv = advLevel
+    } else if (advType == "percent" && advLevel > 0) {
+        targetAdv = Math.floor((totalComp * advLevel) / 100)
+    }
+
+    if (!isDualLinked && remainingRoundsAfter > 0 && totalComp > 0 && targetAdv > maxAllowed) {
+        warnings = warnings.concat(
+            listOf("Reg 9p1: At least 25% (${minElim}) must be eliminated — max ${maxAllowed} of ${totalComp} may advance (configured: ${targetAdv}).")
+        )
+    }
+    if (totalComp == 1) {
+        warnings = warnings.concat(listOf("Reg 9q+: Rounds should have at least 2 competitors."))
+    }
+
+    return RoundAdvancementAudit(
+        valid = warnings.length == 0,
+        maxAdvancingAllowed = maxAllowed,
+        targetAdvancing = targetAdv,
+        minEliminatedRequired = minElim,
+        maxSubsequentRounds = maxSub,
+        warnings = warnings
+    )
+}
+
+// Compute Green (guaranteed advancing or podium) vs Yellow (likely advancing) per competitor,
+// enforcing WCA Reg 9p1 (>=25% elimination except Dual 9v5), Reg 9p4 (no DNF/DNS-only), and Reg 9f15 (ties).
+fun computeAdvancementStatuses(
+    results: List<LiveResultItem>,
+    totalCompetitors: Int,
+    roundInfo: Any,
+    isFinalRound: Boolean,
+    formatId: String
+): Any {
+    val map: Any = JSON.parse("{}")
+    val totalComp: Int = if (totalCompetitors > 0) totalCompetitors else results.length
+    var completedCount: Int = 0
+    for (r in results) {
+        if (r.attempts.length > 0 || r.best != 0) {
+            completedCount = completedCount + 1
+        }
+    }
+    val remaining: Int = if (totalComp > completedCount) totalComp - completedCount else 0
+    val isLocked: Boolean = roundInfo != null && roundInfo.state == "locked"
+    val isDualLinkedFirst: Boolean = roundInfo != null && roundInfo.linkedRounds.length > 1 && roundInfo.roundNumber == 1
+
+    // Sort results to know exact ranks (handling ties per Reg 9f15)
+    val sorted: List<LiveResultItem> = results.slice().sort { a, b ->
+        if (a.globalPos > 0 && b.globalPos > 0 && a.globalPos != b.globalPos) {
+            return a.globalPos - b.globalPos
+        }
+        return compareLiveResults(a, b, formatId)
+    }
+
+    // Reg 9p1 cap (except Dual Round R1->R2 per 9v5)
+    val maxReg9p1: Int = if (isDualLinkedFirst) totalComp else Math.floor(totalComp * 0.75)
+
+    // Determine target advancing count from roundInfo advancement criteria
+    val advType: String = if (roundInfo != null) roundInfo.advancementType else ""
+    val advLevel: Int = if (roundInfo != null) roundInfo.advancementLevel else 0
+    var spots: Int = 0
+    if (!isFinalRound) {
+        if (advType == "ranking" && advLevel > 0) {
+            spots = if (advLevel <= maxReg9p1) advLevel else maxReg9p1
+        } else if (advType == "percent" && advLevel > 0) {
+            val pctSpots: Int = Math.floor((totalComp * advLevel) / 100)
+            spots = if (pctSpots <= maxReg9p1) pctSpots else maxReg9p1
+        } else if (advType == "attemptResult" && advLevel > 0) {
+            spots = maxReg9p1
+        }
+    }
+
+    var idx: Int = 0
+    var prevPos: Int = 0
+    while (idx < sorted.length) {
+        val r: LiveResultItem = sorted[idx]
+        var pos: Int = if (r.globalPos > 0) r.globalPos else r.localPos
+        if (pos <= 0 && (r.attempts.length > 0 || r.best != 0)) {
+            if (idx > 0 && compareLiveResults(sorted[idx - 1], r, formatId) == 0) {
+                pos = prevPos
+            } else {
+                pos = idx + 1
+            }
+        }
+        if (pos > 0) {
+            prevPos = pos
+        }
+
+        // Reg 9p4: DNF/DNS-only cannot advance or podium (except Dual R1->R2 per 9v5a)
+        val hasValidResult: Boolean = r.best > 0
+        if (!hasValidResult) {
+            map["${r.registrationId}"] = AdvancementStatus(
+                registrationId = r.registrationId,
+                advancing = false,
+                guaranteed = false,
+                likely = false,
+                podium = false,
+                reason = "Reg 9p4: requires at least one valid solve"
+            )
+            idx = idx + 1
+            continue
+        }
+
+        if (isFinalRound) {
+            val isPodium: Boolean = pos >= 1 && pos <= 3
+            map["${r.registrationId}"] = AdvancementStatus(
+                registrationId = r.registrationId,
+                advancing = isPodium,
+                guaranteed = isPodium,
+                likely = false,
+                podium = isPodium,
+                reason = if (isPodium) "Podium" else ""
+            )
+            idx = idx + 1
+            continue
+        }
+
+        // Non-final round: check qualification
+        var qualifiesNow: Boolean = false
+        if (advType == "attemptResult" && advLevel > 0) {
+            val metric: Int = if (formatRanksByAverage(formatId)) r.average else r.best
+            qualifiesNow = metric > 0 && metric < advLevel && pos <= maxReg9p1
+        } else if (spots > 0) {
+            qualifiesNow = pos > 0 && pos <= spots
+        } else {
+            // Fall back to server ILR flags when advancement criteria aren't provided, still enforcing Reg 9p1 & 9p4
+            qualifiesNow = r.advancing && (maxReg9p1 <= 0 || pos <= maxReg9p1)
+        }
+
+        if (!qualifiesNow) {
+            map["${r.registrationId}"] = AdvancementStatus(
+                registrationId = r.registrationId,
+                advancing = false,
+                guaranteed = false,
+                likely = false,
+                podium = false,
+                reason = ""
+            )
+            idx = idx + 1
+            continue
+        }
+
+        // Distinguish Guaranteed (Green) vs Likely (Yellow):
+        // Guaranteed if round is locked, OR no uncompleted competitors remain, OR even if all remaining
+        // competitors beat this competitor their worst rank (pos + remaining) is still <= spots!
+        var isGuaranteed: Boolean = false
+        if (isLocked || remaining == 0) {
+            isGuaranteed = true
+        } else if (advType == "attemptResult" && advLevel > 0) {
+            // For attemptResult, guaranteed only if even if all remaining pass they won't exceed Reg 9p1 cap
+            isGuaranteed = (pos + remaining) <= maxReg9p1
+        } else if (spots > 0) {
+            isGuaranteed = (pos + remaining) <= spots
+        } else {
+            isGuaranteed = !r.advancingQuestionable
+        }
+
+        // If server explicitly flagged advancingQuestionable on an open round, keep as likely (yellow)
+        if (!isLocked && r.advancingQuestionable) {
+            isGuaranteed = false
+        }
+
+        map["${r.registrationId}"] = AdvancementStatus(
+            registrationId = r.registrationId,
+            advancing = true,
+            guaranteed = isGuaranteed,
+            likely = !isGuaranteed,
+            podium = false,
+            reason = if (isGuaranteed) "Guaranteed to advance" else "Likely to advance"
+        )
+        idx = idx + 1
+    }
+    return map
+}
+
+fun wcaPersonProfileUrl(wcaId: String): String {
+    val clean: String = wcaId.trim().toUpperCase()
+    if (clean.length == 0) {
+        return ""
+    }
+    return "https://www.worldcubeassociation.org/persons/${encodeURIComponent(clean)}"
+}
+
+// Reg 9v5 & 9v5a: In Dual Rounds, NO competitors are eliminated between linked rounds — everyone advances!
+// If a linked dual round (e.g. R2) hasn't been populated with all competitors from R1 yet, inherit missing
+// competitors (with empty pending result rows) from sibling linkedPayloads.
+fun hydrateDualRoundPayload(payload: RoundPayload, linkedPayloads: List<RoundPayload>): RoundPayload {
+    if (payload.linkedRounds.length <= 1 || linkedPayloads.length <= 1) {
+        return payload
+    }
+    // Only inherit competitors from linked sibling when this round hasn't been populated yet (e.g., R2 before open).
+    // If this round already has its own roster, respect explicit quits from this round!
+    if (payload.competitors.length > 0) {
+        return payload
+    }
+    val seenCompIds: Any = JSON.parse("{}")
+    var mergedComps: List<LiveCompetitor> = payload.competitors
+    for (c in payload.competitors) {
+        seenCompIds["${c.id}"] = true
+    }
+    val seenResIds: Any = JSON.parse("{}")
+    var mergedRes: List<LiveResultItem> = payload.results
+    for (r in payload.results) {
+        seenResIds["${r.registrationId}"] = true
+    }
+
+    var changed: Boolean = false
+    for (sib in linkedPayloads) {
+        if (sib.id != payload.id) {
+            for (sc in sib.competitors) {
+                if (!seenCompIds["${sc.id}"]) {
+                    seenCompIds["${sc.id}"] = true
+                    mergedComps = mergedComps.concat(listOf(sc))
+                    changed = true
+                }
+                if (!seenResIds["${sc.id}"]) {
+                    seenResIds["${sc.id}"] = true
+                    mergedRes = mergedRes.concat(
+                        listOf(
+                            LiveResultItem(
+                                globalPos = 0,
+                                localPos = 0,
+                                registrationId = sc.id,
+                                best = 0,
+                                average = 0,
+                                singleRecordTag = "",
+                                averageRecordTag = "",
+                                advancing = false,
+                                advancingQuestionable = false,
+                                lastAttemptEnteredAt = "",
+                                eventId = payload.eventId,
+                                roundWcifId = payload.id,
+                                attempts = listOf()
+                            )
+                        )
+                    )
+                    changed = true
+                }
+            }
+        }
+    }
+    if (!changed) {
+        return payload
+    }
+    return RoundPayload(
+        id = payload.id,
+        roundId = payload.roundId,
+        format = payload.format,
+        eventId = payload.eventId,
+        timeLimitCentiseconds = payload.timeLimitCentiseconds,
+        cumulativeRoundIds = payload.cumulativeRoundIds,
+        cutoffAttempts = payload.cutoffAttempts,
+        cutoffResult = payload.cutoffResult,
+        linkedRounds = payload.linkedRounds,
+        completedCompetitors = payload.completedCompetitors,
+        stateHash = payload.stateHash,
+        competitors = mergedComps,
+        results = mergedRes
+    )
 }
