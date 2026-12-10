@@ -336,6 +336,128 @@ fun stripNonDigits(raw: String): String {
     return out
 }
 
+fun stripLeadingZeros(digits: String): String {
+    var i: Int = 0
+    while (i < digits.length && digits.charAt(i) == "0") {
+        i = i + 1
+    }
+    return digits.substring(i)
+}
+
+// Live WCA-style right-to-left timed auto-formatter as you type:
+// 1 -> 0.01, 12 -> 0.12, 123 -> 1.23, 1234 -> 12.34,
+// 12345 -> 1:23.45, 123456 -> 12:34.56, 1234567 -> 1:23:45.67
+fun formatTimedTypingInput(raw: String): String {
+    val trimmed: String = raw.trim()
+    if (trimmed.length == 0) {
+        return ""
+    }
+    val lower: String = trimmed.toLowerCase()
+    if (lower == "d" || lower == "dnf" || lower == "dnfd" || lower == "dnf/" || lower == "/" || lower.endsWith("d") || lower.endsWith("/")) {
+        return "DNF"
+    }
+    if (lower == "s" || lower == "dns" || lower == "dnss" || lower == "dns*" || lower == "*" || lower.endsWith("s") || lower.endsWith("*")) {
+        return "DNS"
+    }
+    var digits: String = stripLeadingZeros(stripNonDigits(trimmed))
+    if (digits.length == 0) {
+        return ""
+    }
+    if (digits.length > 8) {
+        digits = digits.substring(0, 8)
+    }
+    val n: Int = digits.length
+    if (n == 1) {
+        return "0.0${digits}"
+    }
+    if (n == 2) {
+        return "0.${digits}"
+    }
+    if (n == 3) {
+        return "${digits.substring(0, 1)}.${digits.substring(1)}"
+    }
+    if (n == 4) {
+        return "${digits.substring(0, 2)}.${digits.substring(2)}"
+    }
+    if (n == 5) {
+        return "${digits.substring(0, 1)}:${digits.substring(1, 3)}.${digits.substring(3)}"
+    }
+    if (n == 6) {
+        return "${digits.substring(0, 2)}:${digits.substring(2, 4)}.${digits.substring(4)}"
+    }
+    if (n == 7) {
+        return "${digits.substring(0, 1)}:${digits.substring(1, 3)}:${digits.substring(3, 5)}.${digits.substring(5)}"
+    }
+    return "${digits.substring(0, 2)}:${digits.substring(2, 4)}:${digits.substring(4, 6)}.${digits.substring(6)}"
+}
+
+// Editable representation of stored centiseconds for timed inputs (keeps .00 even >= 10:00 so R-to-L editing stays aligned)
+fun formatTimedEditableValue(cs: Int): String {
+    if (cs == DNF_VALUE) { return "DNF" }
+    if (cs == DNS_VALUE) { return "DNS" }
+    if (cs <= 0) { return "" }
+    val totalSeconds: Int = Math.floor(cs / 100)
+    val hundredths: Int = cs % 100
+    val hours: Int = Math.floor(totalSeconds / 3600)
+    val minutes: Int = Math.floor((totalSeconds % 3600) / 60)
+    val seconds: Int = totalSeconds % 60
+    if (hours > 0) {
+        return "${hours}:${padTwo(minutes)}:${padTwo(seconds)}.${padTwo(hundredths)}"
+    }
+    if (minutes > 0) {
+        return "${minutes}:${padTwo(seconds)}.${padTwo(hundredths)}"
+    }
+    return "${seconds}.${padTwo(hundredths)}"
+}
+
+// Live right-to-left MBLD time auto-formatter (whole seconds: MM:SS / H:MM:SS):
+// 5 -> 0:05, 54 -> 0:54, 543 -> 5:43, 5432 -> 54:32, 10002 -> 1:00:02
+fun formatMbldTimeTypingInput(raw: String): String {
+    var digits: String = stripLeadingZeros(stripNonDigits(raw))
+    if (digits.length == 0) {
+        return ""
+    }
+    if (digits.length > 6) {
+        digits = digits.substring(0, 6)
+    }
+    val n: Int = digits.length
+    if (n == 1) {
+        return "0:0${digits}"
+    }
+    if (n == 2) {
+        return "0:${digits}"
+    }
+    if (n == 3) {
+        return "${digits.substring(0, 1)}:${digits.substring(1)}"
+    }
+    if (n == 4) {
+        return "${digits.substring(0, 2)}:${digits.substring(2)}"
+    }
+    if (n == 5) {
+        return "${digits.substring(0, 1)}:${digits.substring(1, 3)}:${digits.substring(3)}"
+    }
+    return "${digits.substring(0, 2)}:${digits.substring(2, 4)}:${digits.substring(4)}"
+}
+
+fun formatFmcTypingInput(raw: String): String {
+    val trimmed: String = raw.trim()
+    if (trimmed.length == 0) {
+        return ""
+    }
+    val lower: String = trimmed.toLowerCase()
+    if (lower == "d" || lower == "dnf" || lower == "dnfd" || lower == "dnf/" || lower == "/" || lower.endsWith("d") || lower.endsWith("/")) {
+        return "DNF"
+    }
+    if (lower == "s" || lower == "dns" || lower == "dnss" || lower == "dns*" || lower == "*" || lower.endsWith("s") || lower.endsWith("*")) {
+        return "DNS"
+    }
+    var digits: String = stripLeadingZeros(stripNonDigits(trimmed))
+    if (digits.length > 3) {
+        digits = digits.substring(0, 3)
+    }
+    return digits
+}
+
 fun parseFmcInput(rawInput: String): Int {
     val trimmed = rawInput.trim().toLowerCase()
     if (trimmed.length == 0 || trimmed == "0") {
@@ -1176,10 +1298,175 @@ fun formatAdvancementCriteriaLabel(advType: String, advLevel: Int, eventId: Stri
     return "${advType}: ${advLevel}"
 }
 
+fun findPrecedingRoundForAdvancement(allRounds: List<RoundInfo>, targetRound: Any): Any {
+    if (targetRound == null || targetRound.roundNumber <= 1) {
+        return null
+    }
+    var prevNum: Int = targetRound.roundNumber - 1
+    var prev: Any = null
+    for (r in allRounds) {
+        if (r.eventId == targetRound.eventId && r.roundNumber == prevNum) {
+            prev = r
+        }
+    }
+    if (prev == null) {
+        return null
+    }
+    // Reg 9v5: Between the two halves of a Dual Round (linkedRounds contains both),
+    // no competitors are eliminated — everyone advances! Return null (no elimination gate).
+    if (targetRound.linkedRounds.length > 1) {
+        var linkedToPrev: Boolean = false
+        for (lid in targetRound.linkedRounds) {
+            if (lid == prev.id) {
+                linkedToPrev = true
+            }
+        }
+        if (linkedToPrev) {
+            return null
+        }
+    }
+    return prev
+}
+
+fun precedingRoundCompetedCount(allRounds: List<RoundInfo>, prevRound: Any): Int {
+    if (prevRound == null) {
+        return 0
+    }
+    // For a Dual Round preceding a subsequent round (e.g. R1+R2 linked -> R3),
+    // use the highest completed count across the linked dual rounds (unique stage competitors).
+    var count: Int = prevRound.completedCompetitors
+    if (prevRound.linkedRounds.length > 1) {
+        for (lid in prevRound.linkedRounds) {
+            for (r in allRounds) {
+                if (r.id == lid && r.completedCompetitors > count) {
+                    count = r.completedCompetitors
+                }
+            }
+        }
+    }
+    return count
+}
+
+// Hard-enforcement check before OPENING a subsequent round (Reg 9m1-9m3, 9p1, 9v5).
+// Returns { allowed: Boolean, reason: String, maxAdvancing: Int, prevCompleted: Int }.
+fun validateOpenNextRound(
+    targetRound: Any,
+    allRounds: List<RoundInfo>,
+    overridePrevCompleted: Int = -1
+): Any {
+    val out: Any = JSON.parse("{}")
+    out["allowed"] = true
+    out["reason"] = ""
+    out["maxAdvancing"] = 0
+    out["prevCompleted"] = 0
+
+    if (targetRound == null || targetRound.roundNumber <= 1) {
+        return out
+    }
+    val prev: Any = findPrecedingRoundForAdvancement(allRounds, targetRound)
+    if (prev == null) {
+        // Either R1 or second half of a Dual Round (Reg 9v5: everyone advances)
+        return out
+    }
+
+    val prevN: Int = if (overridePrevCompleted >= 0) overridePrevCompleted else precedingRoundCompetedCount(allRounds, prev)
+    out["prevCompleted"] = prevN
+    if (prevN <= 0) {
+        out["allowed"] = false
+        out["reason"] = "Blocked by WCA Reg 9p: Preceding round (${prev.id}) has no entered results yet."
+        return out
+    }
+
+    val maxAdv: Int = Math.floor(prevN * 0.75)
+    out["maxAdvancing"] = maxAdv
+
+    // Reg 9m1-9m3: Check maximum allowed subsequent rounds based on actual competitors who competed
+    var totalEvRounds: Int = 0
+    for (r in allRounds) {
+        if (r.eventId == targetRound.eventId) {
+            totalEvRounds = totalEvRounds + 1
+        }
+    }
+    val remainingIncludingTarget: Int = if (totalEvRounds >= targetRound.roundNumber) (totalEvRounds - targetRound.roundNumber + 1) else 1
+    val maxSub: Int = maxSubsequentRoundsForCompetitors(prevN)
+    if (maxSub == 0) {
+        out["allowed"] = false
+        out["reason"] = "Blocked by WCA Reg 9m3: Only ${prevN} competitor(s) competed in ${prev.id} (≤ 7). Subsequent rounds are not allowed."
+        return out
+    }
+    if (remainingIncludingTarget > maxSub) {
+        out["allowed"] = false
+        out["reason"] = "Blocked by WCA Reg 9m: ${prevN} competitor(s) in ${prev.id} allows at most ${maxSub} subsequent round(s), but ${remainingIncludingTarget} remain."
+        return out
+    }
+
+    // Reg 9p1: At least 25% of competitors who actually competed must be eliminated!
+    // Even if the WCA site was configured for e.g. Top 12, if only 13 showed up, max allowed is floor(13*0.75) = 9.
+    var configuredTarget: Int = 0
+    if (prev.advancementType == "ranking" && prev.advancementLevel > 0) {
+        configuredTarget = prev.advancementLevel
+    } else if (prev.advancementType == "percent" && prev.advancementLevel > 0) {
+        configuredTarget = Math.floor((prevN * prev.advancementLevel) / 100)
+    }
+    if (configuredTarget > maxAdv) {
+        val minElim: Int = prevN - maxAdv
+        out["allowed"] = false
+        out["reason"] = "Blocked by WCA Reg 9p1: Only ${prevN} competitor(s) competed in ${prev.id}. At least 25% (${minElim}) must be eliminated — max ${maxAdv} may advance, but advancement is set to ${configuredTarget}."
+        return out
+    }
+
+    return out
+}
+
+// Hard-enforcement check before ADDING a competitor (or replacing via Reg 9p3) into a round.
+// Allows replacements all the way down to the last seed as long as total competitors in the
+// round stays <= floor(prevCompleted * 0.75) (i.e. >=25% of the preceding round were eliminated/dropped).
+// Returns { allowed: Boolean, reason: String, maxAllowed: Int }.
+fun validateAddCompetitorToRound(
+    targetRound: Any,
+    allRounds: List<RoundInfo>,
+    resultingRoundCompetitorCount: Int,
+    overridePrevCompleted: Int = -1,
+    candidateHasValidPrevResult: Boolean = true
+): Any {
+    val out: Any = JSON.parse("{}")
+    out["allowed"] = true
+    out["reason"] = ""
+    out["maxAllowed"] = 0
+
+    if (targetRound == null || targetRound.roundNumber <= 1) {
+        return out
+    }
+    val prev: Any = findPrecedingRoundForAdvancement(allRounds, targetRound)
+    if (prev == null) {
+        // Dual Round R1->R2 (Reg 9v5) — everyone advances
+        return out
+    }
+    if (!candidateHasValidPrevResult) {
+        out["allowed"] = false
+        out["reason"] = "Blocked by WCA Reg 9p4: Competitor had only DNF/DNS in ${prev.id} and is not eligible to advance."
+        return out
+    }
+    val prevN: Int = if (overridePrevCompleted >= 0) overridePrevCompleted else precedingRoundCompetedCount(allRounds, prev)
+    if (prevN <= 0) {
+        return out
+    }
+    val maxAllowed: Int = Math.floor(prevN * 0.75)
+    out["maxAllowed"] = maxAllowed
+    if (resultingRoundCompetitorCount > maxAllowed) {
+        val minElim: Int = prevN - maxAllowed
+        out["allowed"] = false
+        out["reason"] = "Blocked by WCA Reg 9p1: ${targetRound.id} would have ${resultingRoundCompetitorCount} competitor(s), exceeding the max ${maxAllowed} allowed from ${prevN} in ${prev.id} (at least 25% / ${minElim} must be eliminated). Quit a withdrawn competitor first to advance a replacement (Reg 9p3)."
+        return out
+    }
+    return out
+}
+
 fun auditRoundAdvancement(
     roundInfo: Any,
     totalRoundsInEvent: Int,
-    actualCompetitors: Int
+    actualCompetitors: Int,
+    completedCompetitors: Int = -1
 ): RoundAdvancementAudit {
     var warnings: List<String> = listOf()
     if (roundInfo == null) {
@@ -1198,9 +1485,12 @@ fun auditRoundAdvancement(
         )
     }
 
-    // Reg 9p1: At least 25% of competitors must be eliminated (Exception: Dual Rounds Reg 9v5)
-    val maxAllowed: Int = if (isDualLinked) totalComp else Math.floor(totalComp * 0.75)
-    val minElim: Int = if (isDualLinked) 0 else (totalComp - maxAllowed)
+    // Reg 9p1: At least 25% of competitors must be eliminated between consecutive rounds.
+    // Reg 9v5 exempts elimination BETWEEN the two halves of a Dual Round (R1 -> R2),
+    // but advancing OUT of a Dual Round into a subsequent round (e.g. R3) MUST still eliminate >=25%!
+    val hasNextNonLinkedRound: Boolean = effectiveSubRounds > 0
+    val maxAllowed: Int = if (hasNextNonLinkedRound) Math.floor(totalComp * 0.75) else totalComp
+    val minElim: Int = if (hasNextNonLinkedRound) (totalComp - maxAllowed) else 0
 
     var targetAdv: Int = 0
     val advType: String = roundInfo.advancementType
@@ -1211,10 +1501,18 @@ fun auditRoundAdvancement(
         targetAdv = Math.floor((totalComp * advLevel) / 100)
     }
 
-    if (!isDualLinked && remainingRoundsAfter > 0 && totalComp > 0 && targetAdv > maxAllowed) {
+    if (hasNextNonLinkedRound && totalComp > 0 && targetAdv > maxAllowed) {
         warnings = warnings.concat(
             listOf("Reg 9p1: At least 25% (${minElim}) must be eliminated — max ${maxAllowed} of ${totalComp} may advance (configured: ${targetAdv}).")
         )
+    }
+    if (hasNextNonLinkedRound && completedCompetitors > 0 && completedCompetitors < totalComp) {
+        val maxFromCompleted: Int = Math.floor(completedCompetitors * 0.75)
+        if (targetAdv > maxFromCompleted) {
+            warnings = warnings.concat(
+                listOf("Reg 9p1 (attendance): ${completedCompetitors} entered so far — if no more arrive, max ${maxFromCompleted} may advance (not ${targetAdv}).")
+            )
+        }
     }
     if (totalComp == 1) {
         warnings = warnings.concat(listOf("Reg 9q+: Rounds should have at least 2 competitors."))
@@ -1249,7 +1547,6 @@ fun computeAdvancementStatuses(
     }
     val remaining: Int = if (totalComp > completedCount) totalComp - completedCount else 0
     val isLocked: Boolean = roundInfo != null && roundInfo.state == "locked"
-    val isDualLinkedFirst: Boolean = roundInfo != null && roundInfo.linkedRounds.length > 1 && roundInfo.roundNumber == 1
 
     // Sort results to know exact ranks (handling ties per Reg 9f15)
     val sorted: List<LiveResultItem> = results.slice().sort { a, b ->
@@ -1259,8 +1556,9 @@ fun computeAdvancementStatuses(
         return compareLiveResults(a, b, formatId)
     }
 
-    // Reg 9p1 cap (except Dual Round R1->R2 per 9v5)
-    val maxReg9p1: Int = if (isDualLinkedFirst) totalComp else Math.floor(totalComp * 0.75)
+    // Reg 9p1 cap: advancing to any subsequent round (including out of a Dual Round into R3)
+    // MUST eliminate at least 25% of competitors (max floor(N * 0.75)).
+    val maxReg9p1: Int = Math.floor(totalComp * 0.75)
 
     // Determine target advancing count from roundInfo advancement criteria
     val advType: String = if (roundInfo != null) roundInfo.advancementType else ""

@@ -57,10 +57,10 @@ fun findH2hForRound(h2hRounds: List<H2hRoundData>, roundId: String): Any {
 
 fun stateAccentColor(state: String): String {
     return when (state) {
-        "open" -> "#2E7D32"
-        "locked" -> "#9E9E9E"
-        "ready" -> "#1565C0"
-        else -> "#9E9E9E"
+        "open" -> "var(--success, #2E7D32)"
+        "locked" -> "var(--text-faint, #9E9E9E)"
+        "ready" -> "var(--accent, #1565C0)"
+        else -> "var(--text-faint, #9E9E9E)"
     }
 }
 
@@ -334,8 +334,17 @@ component fun CompetitionPage() {
                                 Text(text = tr(locale, "loading_rounds"), style = TextStyle.bodySmall, color = "#757575")
                             }
                         } else if (rounds.length == 0) {
-                            Box(modifier = Modifier.padding(14)) {
-                                Text(text = tr(locale, "no_rounds_published"), style = TextStyle.bodySmall, color = "#757575")
+                            Column(modifier = Modifier.padding(14), spacing = 8) {
+                                Text(text = tr(locale, "no_rounds_published"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
+                                if (canScore) {
+                                    Button(
+                                        onClick = { compVm.setCompetitionTab("scoretake", true) },
+                                        variant = "text",
+                                        modifier = Modifier.padding("5px 10px").borderRadius(4).background("var(--accent-soft, #E3F2FD)").cursor("pointer")
+                                    ) {
+                                        Text(text = "Open Scoretaking →", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                    }
+                                }
                             }
                         } else {
                             Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {

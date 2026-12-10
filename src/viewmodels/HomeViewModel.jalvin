@@ -21,7 +21,7 @@ import src.viewmodels.AuthViewModel.AuthViewModel
 class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
     val isLoadingHome = MutableStateFlow(false)
     val homeError = MutableStateFlow("")
-    val compFilterTab = MutableStateFlow("all") // "all" | "in_progress" | "past" | "upcoming"
+    val compFilterTab = MutableStateFlow("in_progress") // "in_progress" | "upcoming" | "past"
     val platformFilter = MutableStateFlow("all") // "all" | "ilr" | "wca_live" | "cubingchina"
     val compSearchQuery = MutableStateFlow("")
     val inProgressComps = MutableStateFlow(listOf<CompetitionSummary>())
@@ -37,6 +37,8 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
     val ilrCount = MutableStateFlow(0)
     val wcaLiveCount = MutableStateFlow(0)
     val cubingChinaCount = MutableStateFlow(0)
+    val upcomingVisibleLimit = MutableStateFlow(60)
+    val pastVisibleLimit = MutableStateFlow(60)
     val lastUpdatedAt = MutableStateFlow("")
 
     var isHomeActive: () -> Boolean = { true }

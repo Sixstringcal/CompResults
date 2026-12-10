@@ -40,23 +40,39 @@ fun collectRaceNumbers(setInfo: H2hSetInfo): List<Int> {
     return nums.slice().sort { x, y -> x - y }
 }
 
+fun findRegIdByUserId(comps: List<LiveCompetitor>, userId: Int): Int {
+    if (userId <= 0) {
+        return 0
+    }
+    for (c in comps) {
+        if (c.userId == userId) {
+            return c.id
+        }
+    }
+    return 0
+}
+
 component fun H2hMatchCard(
     match: H2hMatchInfo,
-    eventId: String
+    eventId: String,
+    competitors: List<LiveCompetitor>,
+    onSelectPerson: (Int) -> Unit
 ) {
     val compA: Any = if (match.competitors.length > 0) match.competitors[0] else null
     val compB: Any = if (match.competitors.length > 1) match.competitors[1] else null
     val aWon: Boolean = compA != null && match.winnerUserId == compA.userId && match.winnerUserId > 0
     val bWon: Boolean = compB != null && match.winnerUserId == compB.userId && match.winnerUserId > 0
     val isFinal: Boolean = match.stageName == "Final"
+    val regIdA: Int = if (compA != null) findRegIdByUserId(competitors, compA.userId) else 0
+    val regIdB: Int = if (compB != null) findRegIdByUserId(competitors, compB.userId) else 0
 
     return Box(
         modifier = Modifier
             .width("310px")
             .flex(1)
             .minWidth("270px")
-            .background("#FFFFFF")
-            .border(if (isFinal) "1px solid #1565C0" else "1px solid #E0E0E0")
+            .background("var(--surface, #FFFFFF)")
+            .border(if (isFinal) "1px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)")
             .borderRadius(4)
             .overflow("hidden")
     ) {
@@ -65,21 +81,21 @@ component fun H2hMatchCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding("7px 12px")
-                    .background(if (isFinal) "#E3F2FD" else "#F5F5F5")
-                    .boxShadow("0 1px 0 #E0E0E0"),
+                    .background(if (isFinal) "var(--accent-soft, #E3F2FD)" else "var(--surface-alt, #F5F5F5)")
+                    .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
                 horizontalArrangement = "spaceBetween",
                 verticalAlignment = "center"
             ) {
                 Text(
                     text = match.stageName,
                     style = TextStyle.labelSmall,
-                    color = if (isFinal) "#1565C0" else "#616161",
+                    color = if (isFinal) "var(--accent, #1565C0)" else "var(--text-secondary, #616161)",
                     modifier = Modifier.Default.fontSize(12).fontWeight(500)
                 )
                 Text(
                     text = "Match ${match.matchNumber}",
                     style = TextStyle.bodySmall,
-                    color = "#9E9E9E",
+                    color = "var(--text-faint, #9E9E9E)",
                     modifier = Modifier.Default.fontSize(11)
                 )
             }
@@ -89,26 +105,36 @@ component fun H2hMatchCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding("8px 12px")
-                        .background(if (aWon) "#F1F8E9" else "#FFFFFF")
-                        .boxShadow("0 1px 0 #EEEEEE"),
+                        .background(if (aWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
+                        .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
                     horizontalArrangement = "spaceBetween",
                     verticalAlignment = "center"
                 ) {
                     Row(spacing = 6, verticalAlignment = "center") {
-                        Text(
-                            text = compA.name,
-                            style = TextStyle.bodyMedium,
-                            color = if (aWon) "#212121" else "#616161",
-                            modifier = Modifier.Default.fontWeight(if (aWon) 700 else 400).fontSize(14)
-                        )
+                        Button(
+                            onClick = {
+                                if (regIdA > 0) {
+                                    onSelectPerson(regIdA)
+                                }
+                            },
+                            variant = "text",
+                            modifier = Modifier.padding(0).background("transparent").cursor(if (regIdA > 0) "pointer" else "default")
+                        ) {
+                            Text(
+                                text = compA.name,
+                                style = TextStyle.bodyMedium,
+                                color = if (aWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
+                                modifier = Modifier.Default.fontWeight(if (aWon) 700 else 400).fontSize(14)
+                            )
+                        }
                         if (compA.countryIso2.length > 0) {
-                            Text(text = compA.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(11))
+                            Text(text = compA.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "var(--text-faint, #9E9E9E)", modifier = Modifier.Default.fontSize(11))
                         }
                     }
                     Text(
                         text = "${match.scoreA}",
                         style = TextStyle.bodyMedium,
-                        color = if (aWon) "#2E7D32" else "#757575",
+                        color = if (aWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
                         modifier = Modifier.Default.fontWeight(700).fontSize(15)
                     )
                 }
@@ -119,26 +145,36 @@ component fun H2hMatchCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding("8px 12px")
-                        .background(if (bWon) "#F1F8E9" else "#FFFFFF")
-                        .boxShadow("0 1px 0 #EEEEEE"),
+                        .background(if (bWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
+                        .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
                     horizontalArrangement = "spaceBetween",
                     verticalAlignment = "center"
                 ) {
                     Row(spacing = 6, verticalAlignment = "center") {
-                        Text(
-                            text = compB.name,
-                            style = TextStyle.bodyMedium,
-                            color = if (bWon) "#212121" else "#616161",
-                            modifier = Modifier.Default.fontWeight(if (bWon) 700 else 400).fontSize(14)
-                        )
+                        Button(
+                            onClick = {
+                                if (regIdB > 0) {
+                                    onSelectPerson(regIdB)
+                                }
+                            },
+                            variant = "text",
+                            modifier = Modifier.padding(0).background("transparent").cursor(if (regIdB > 0) "pointer" else "default")
+                        ) {
+                            Text(
+                                text = compB.name,
+                                style = TextStyle.bodyMedium,
+                                color = if (bWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
+                                modifier = Modifier.Default.fontWeight(if (bWon) 700 else 400).fontSize(14)
+                            )
+                        }
                         if (compB.countryIso2.length > 0) {
-                            Text(text = compB.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(11))
+                            Text(text = compB.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "var(--text-faint, #9E9E9E)", modifier = Modifier.Default.fontSize(11))
                         }
                     }
                     Text(
                         text = "${match.scoreB}",
                         style = TextStyle.bodyMedium,
-                        color = if (bWon) "#2E7D32" else "#757575",
+                        color = if (bWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
                         modifier = Modifier.Default.fontWeight(700).fontSize(15)
                     )
                 }
@@ -146,7 +182,7 @@ component fun H2hMatchCard(
 
             if (match.sets.length > 0 && compA != null && compB != null) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding("8px 12px").background("#FAFAFA"),
+                    modifier = Modifier.fillMaxWidth().padding("8px 12px").background("var(--surface-alt, #FAFAFA)"),
                     spacing = 5
                 ) {
                     for (setInfo in match.sets) {
@@ -155,7 +191,7 @@ component fun H2hMatchCard(
                             Text(
                                 text = "Set ${setInfo.setNumber}",
                                 style = TextStyle.bodySmall,
-                                color = "#9E9E9E",
+                                color = "var(--text-faint, #9E9E9E)",
                                 modifier = Modifier.Default.fontSize(11).fontWeight(500)
                             )
                             for (rn in races) {
@@ -167,18 +203,18 @@ component fun H2hMatchCard(
                                     horizontalArrangement = "spaceBetween",
                                     verticalAlignment = "center"
                                 ) {
-                                    Text(text = "Race ${rn}", style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(12).width(46))
+                                    Text(text = "Race ${rn}", style = TextStyle.bodySmall, color = "var(--text-faint, #9E9E9E)", modifier = Modifier.Default.fontSize(12).width(46))
                                     Text(
                                         text = if (vA != 0) formatAttemptValue(vA, eventId, false) else "—",
                                         style = TextStyle.bodySmall,
-                                        color = if (cmp < 0) "#2E7D32" else if (vA == -1) "#D32F2F" else "#616161",
+                                        color = if (cmp < 0) "var(--success, #2E7D32)" else if (vA == -1) "#EF5350" else "var(--text-secondary, #616161)",
                                         modifier = Modifier.Default.fontWeight(if (cmp < 0) 700 else 400).fontSize(13)
                                     )
-                                    Text(text = "–", style = TextStyle.bodySmall, color = "#BDBDBD", modifier = Modifier.Default.fontSize(12))
+                                    Text(text = "–", style = TextStyle.bodySmall, color = "var(--text-faint, #BDBDBD)", modifier = Modifier.Default.fontSize(12))
                                     Text(
                                         text = if (vB != 0) formatAttemptValue(vB, eventId, false) else "—",
                                         style = TextStyle.bodySmall,
-                                        color = if (cmp > 0) "#2E7D32" else if (vB == -1) "#D32F2F" else "#616161",
+                                        color = if (cmp > 0) "var(--success, #2E7D32)" else if (vB == -1) "#EF5350" else "var(--text-secondary, #616161)",
                                         modifier = Modifier.Default.fontWeight(if (cmp > 0) 700 else 400).fontSize(13)
                                     )
                                 }
@@ -302,7 +338,7 @@ component fun H2HBracketView(
                                 )
                                 Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
                                     for (m in stageMatches) {
-                                        H2hMatchCard(match = m, eventId = payload.eventId)
+                                        H2hMatchCard(match = m, eventId = payload.eventId, competitors = payload.competitors, onSelectPerson = onSelectPerson)
                                     }
                                 }
                             }
@@ -320,7 +356,7 @@ component fun H2HBracketView(
                             )
                             Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
                                 for (m in otherMatches) {
-                                    H2hMatchCard(match = m, eventId = payload.eventId)
+                                    H2hMatchCard(match = m, eventId = payload.eventId, competitors = payload.competitors, onSelectPerson = onSelectPerson)
                                 }
                             }
                         }

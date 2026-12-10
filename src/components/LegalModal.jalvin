@@ -1,10 +1,11 @@
+import @jalvin/runtime.jalvinCreateElement
 import @jalvin/ui.Box
 import @jalvin/ui.Row
 import @jalvin/ui.Column
 import @jalvin/ui.Text
-import @jalvin/ui.Button
 import @jalvin/ui.Modifier
 import @jalvin/ui.TextStyle
+import src.components.AuthModal.ModalCloseButton
 
 component fun LegalModal(
     isOpen: Boolean,
@@ -14,60 +15,54 @@ component fun LegalModal(
         return Box(modifier = Modifier.Default) {}
     }
 
-    return Box(
-        modifier = Modifier.Default
-            .position("fixed")
-            .top(0)
-            .left(0)
-            .right(0)
-            .bottom(0)
-            .zIndex(950)
-            .background("rgba(0, 0, 0, 0.5)")
-            .padding(20)
-            .overflowY("auto"),
-        contentAlignment = "center"
+    val overlayProps: Any = JSON.parse("{}")
+    overlayProps["role"] = "dialog"
+    overlayProps["aria-modal"] = "true"
+    overlayProps["aria-label"] = "Privacy, Data Policy & Legal Notice"
+    overlayProps["onClick"] = { e ->
+        if (e.target == e.currentTarget) {
+            onClose()
+        }
+    }
+    val ovSt: Any = JSON.parse("{}")
+    ovSt["position"] = "fixed"
+    ovSt["top"] = "0"
+    ovSt["left"] = "0"
+    ovSt["right"] = "0"
+    ovSt["bottom"] = "0"
+    ovSt["zIndex"] = "950"
+    ovSt["backgroundColor"] = "rgba(0, 0, 0, 0.55)"
+    ovSt["padding"] = "20px"
+    ovSt["overflowY"] = "auto"
+    ovSt["display"] = "flex"
+    ovSt["alignItems"] = "center"
+    ovSt["justifyContent"] = "center"
+    overlayProps["style"] = ovSt
+
+    val cardNode: Any = Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .maxWidth(600)
+            .background("var(--surface, #FFFFFF)")
+            .borderRadius(6)
+            .border("1px solid var(--border, #E0E0E0)")
+            .boxShadow("0 12px 32px rgba(0, 0, 0, 0.28)")
+            .padding(22)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .maxWidth(600)
-                .background("var(--surface, #FFFFFF)")
-                .borderRadius(6)
-                .border("1px solid var(--border, #E0E0E0)")
-                .boxShadow("0 12px 32px rgba(0, 0, 0, 0.28)")
-                .padding(22)
-        ) {
-            Column(spacing = 14, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = "spaceBetween",
-                    verticalAlignment = "center"
-                ) {
-                    Text(
-                        text = "Privacy, Data Policy & Legal Notice",
-                        style = TextStyle.titleMedium,
-                        color = "var(--text, #212121)",
-                        modifier = Modifier.Default.fontWeight(500).fontSize(18)
-                    )
-                    Button(
-                        onClick = onClose,
-                        variant = "text",
-                        modifier = Modifier
-                            .width(28)
-                            .height(28)
-                            .padding(0)
-                            .borderRadius(4)
-                            .background("transparent")
-                            .cursor("pointer")
-                    ) {
-                        Text(
-                            text = "×",
-                            style = TextStyle.titleMedium,
-                            color = "var(--text-muted, #757575)",
-                            modifier = Modifier.Default.fontSize(20).lineHeight("1")
-                        )
-                    }
-                }
+        Column(spacing = 14, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center"
+            ) {
+                Text(
+                    text = "Privacy, Data Policy & Legal Notice",
+                    style = TextStyle.titleMedium,
+                    color = "var(--text, #212121)",
+                    modifier = Modifier.Default.fontWeight(500).fontSize(18)
+                )
+                ModalCloseButton(onClose = onClose)
+            }
 
                 Column(spacing = 4) {
                     Text(
@@ -130,5 +125,5 @@ component fun LegalModal(
                 }
             }
         }
-    }
+    return jalvinCreateElement("div", overlayProps, cardNode)
 }

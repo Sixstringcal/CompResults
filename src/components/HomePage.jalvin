@@ -360,12 +360,16 @@ component fun HomePage(
     ilrCount: Int,
     wcaLiveCount: Int,
     cubingChinaCount: Int,
+    upcomingVisibleLimit: Int,
+    pastVisibleLimit: Int,
     demoComp: CompetitionSummary,
     onSearchChange: (String) -> Unit,
     onCompTabChange: (String) -> Unit,
     onPlatformFilterChange: (String) -> Unit,
     onHighlightFilterChange: (String) -> Unit,
     onHighlightPlatformChange: (String) -> Unit,
+    onShowMoreUpcoming: () -> Unit,
+    onShowMorePast: () -> Unit,
     onRefresh: () -> Unit,
     onOpenComp: (CompetitionSummary) -> Unit,
     onOpenHighlight: (NewResultHighlight) -> Unit
@@ -386,7 +390,11 @@ component fun HomePage(
         }
     }
 
-    val totalFiltered: Int = filteredInProg.length + filteredPast.length + filteredUpcoming.length
+    val isSearching: Boolean = compSearchQuery.trim().length > 0
+    val showInProgSection: Boolean = (isSearching || compFilterTab == "in_progress") && filteredInProg.length > 0
+    val showUpSection: Boolean = (isSearching || compFilterTab == "upcoming") && filteredUpcoming.length > 0
+    val showPastSection: Boolean = (isSearching || compFilterTab == "past") && filteredPast.length > 0
+    val hasAnyVisibleComp: Boolean = showInProgSection || showUpSection || showPastSection
 
     return Row(
         modifier = Modifier.fillMaxWidth(),
@@ -430,10 +438,9 @@ component fun HomePage(
                 wrap = true,
                 spacing = 16
             ) {
-                UnderlineTab(label = "${tr(locale, "all")} (${totalFiltered})", active = compFilterTab == "all", onClick = { onCompTabChange("all") })
                 UnderlineTab(label = "${tr(locale, "in_progress")} (${filteredInProg.length})", active = compFilterTab == "in_progress", onClick = { onCompTabChange("in_progress") })
-                UnderlineTab(label = "${tr(locale, "recent")} (${filteredPast.length})", active = compFilterTab == "past", onClick = { onCompTabChange("past") })
                 UnderlineTab(label = "${tr(locale, "upcoming")} (${filteredUpcoming.length})", active = compFilterTab == "upcoming", onClick = { onCompTabChange("upcoming") })
+                UnderlineTab(label = "${tr(locale, "recent")} (${filteredPast.length})", active = compFilterTab == "past", onClick = { onCompTabChange("past") })
             }
 
             if (homeError.length > 0) {
@@ -458,7 +465,7 @@ component fun HomePage(
                     .overflow("hidden")
             ) {
                 Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
-                    if (isLoadingHome && inProgressComps.length == 0 && pastComps.length == 0) {
+                    if (isLoadingHome && inProgressComps.length == 0 && pastComps.length == 0 && upcomingComps.length == 0) {
                         Box(modifier = Modifier.fillMaxWidth().padding("24px 16px")) {
                             Text(
                                 text = tr(locale, "loading_competitions"),
@@ -468,7 +475,40 @@ component fun HomePage(
                         }
                     }
 
-                    if ((compFilterTab == "all" || compFilterTab == "in_progress") && filteredInProg.length > 0) {
+                    if (!isLoadingHome && !hasAnyVisibleComp) {
+                        Column(modifier = Modifier.fillMaxWidth().padding("24px 16px"), spacing = 10) {
+                            Text(
+                                text = if (isSearching) tr(locale, "no_competitions_found") else if (compFilterTab == "in_progress") "No competitions are currently in progress." else tr(locale, "no_competitions_found"),
+                                style = TextStyle.bodySmall,
+                                color = "#757575",
+                                modifier = Modifier.Default.fontSize(13)
+                            )
+                            if (!isSearching && compFilterTab == "in_progress" && (upcomingComps.length > 0 || pastComps.length > 0)) {
+                                Row(spacing = 8, wrap = true) {
+                                    if (upcomingComps.length > 0) {
+                                        Button(
+                                            onClick = { onCompTabChange("upcoming") },
+                                            variant = "text",
+                                            modifier = Modifier.padding("5px 10px").borderRadius(4).background("#E3F2FD").cursor("pointer")
+                                        ) {
+                                            Text(text = "${tr(locale, "upcoming")} (${upcomingComps.length})", style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                        }
+                                    }
+                                    if (pastComps.length > 0) {
+                                        Button(
+                                            onClick = { onCompTabChange("past") },
+                                            variant = "text",
+                                            modifier = Modifier.padding("5px 10px").borderRadius(4).background("#F5F5F5").cursor("pointer")
+                                        ) {
+                                            Text(text = "${tr(locale, "recent")} (${pastComps.length})", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (showInProgSection) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -492,35 +532,7 @@ component fun HomePage(
                         }
                     }
 
-                    if ((compFilterTab == "all" || compFilterTab == "past") && filteredPast.length > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding("9px 16px")
-                                .background("#F5F5F5")
-                                .boxShadow("0 1px 0 #E0E0E0")
-                        ) {
-                            Text(
-                                text = "${tr(locale, "recent_competitions")} (${filteredPast.length})",
-                                style = TextStyle.labelMedium,
-                                color = "#616161",
-                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
-                            )
-                        }
-                        var pIdx: Int = 0
-                        val maxPast: Int = if (compFilterTab == "past" || compSearchQuery.length > 0) 60 else 20
-                        while (pIdx < filteredPast.length && pIdx < maxPast) {
-                            val comp: CompetitionSummary = filteredPast[pIdx]
-                            CompetitionTableRow(
-                                comp = comp,
-                                badge = findBadgeForComp(activityBadges, comp.id),
-                                onClick = { onOpenComp(comp) }
-                            )
-                            pIdx = pIdx + 1
-                        }
-                    }
-
-                    if ((compFilterTab == "all" || compFilterTab == "upcoming") && filteredUpcoming.length > 0) {
+                    if (showUpSection) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -536,7 +548,7 @@ component fun HomePage(
                             )
                         }
                         var uIdx: Int = 0
-                        val maxUp: Int = if (compFilterTab == "upcoming" || compSearchQuery.length > 0) 40 else 10
+                        val maxUp: Int = if (compFilterTab == "upcoming" || isSearching) upcomingVisibleLimit else 10
                         while (uIdx < filteredUpcoming.length && uIdx < maxUp) {
                             val comp: CompetitionSummary = filteredUpcoming[uIdx]
                             CompetitionTableRow(
@@ -545,6 +557,70 @@ component fun HomePage(
                                 onClick = { onOpenComp(comp) }
                             )
                             uIdx = uIdx + 1
+                        }
+                        if (filteredUpcoming.length > maxUp) {
+                            Button(
+                                onClick = onShowMoreUpcoming,
+                                variant = "text",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding("10px 16px")
+                                    .background("var(--surface-alt, #F5F5F5)")
+                                    .cursor("pointer")
+                            ) {
+                                Text(
+                                    text = "Show more upcoming (${filteredUpcoming.length - maxUp} remaining)",
+                                    style = TextStyle.labelSmall,
+                                    color = "var(--accent, #1565C0)",
+                                    modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                )
+                            }
+                        }
+                    }
+
+                    if (showPastSection) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("9px 16px")
+                                .background("#F5F5F5")
+                                .boxShadow("0 1px 0 #E0E0E0")
+                        ) {
+                            Text(
+                                text = "${tr(locale, "recent_competitions")} (${filteredPast.length})",
+                                style = TextStyle.labelMedium,
+                                color = "#616161",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            )
+                        }
+                        var pIdx: Int = 0
+                        val maxPast: Int = if (compFilterTab == "past" || isSearching) pastVisibleLimit else 20
+                        while (pIdx < filteredPast.length && pIdx < maxPast) {
+                            val comp: CompetitionSummary = filteredPast[pIdx]
+                            CompetitionTableRow(
+                                comp = comp,
+                                badge = findBadgeForComp(activityBadges, comp.id),
+                                onClick = { onOpenComp(comp) }
+                            )
+                            pIdx = pIdx + 1
+                        }
+                        if (filteredPast.length > maxPast) {
+                            Button(
+                                onClick = onShowMorePast,
+                                variant = "text",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding("10px 16px")
+                                    .background("var(--surface-alt, #F5F5F5)")
+                                    .cursor("pointer")
+                            ) {
+                                Text(
+                                    text = "Show more recent (${filteredPast.length - maxPast} remaining)",
+                                    style = TextStyle.labelSmall,
+                                    color = "var(--accent, #1565C0)",
+                                    modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                )
+                            }
                         }
                     }
                 }

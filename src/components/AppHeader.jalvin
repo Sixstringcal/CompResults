@@ -1,3 +1,4 @@
+import @jalvin/runtime.jalvinCreateElement
 import @jalvin/ui.Box
 import @jalvin/ui.Row
 import @jalvin/ui.Column
@@ -20,6 +21,66 @@ fun themeIconDataUri(isDark: Boolean): String {
         svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='#FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z'/></svg>"
     }
     return "data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"
+}
+
+component fun HeaderIconButton(
+    ariaLabel: String,
+    iconSrc: String,
+    onClick: () -> Unit
+) {
+    val props: Any = JSON.parse("{}")
+    props["type"] = "button"
+    props["aria-label"] = ariaLabel
+    props["title"] = ariaLabel
+    props["onClick"] = { e -> onClick() }
+    val st: Any = JSON.parse("{}")
+    st["padding"] = "6px 8px"
+    st["borderRadius"] = "4px"
+    st["backgroundColor"] = "rgba(255,255,255,0.1)"
+    st["cursor"] = "pointer"
+    st["display"] = "inline-flex"
+    st["alignItems"] = "center"
+    st["justifyContent"] = "center"
+    st["flexShrink"] = "0"
+    props["style"] = st
+
+    val imgProps: Any = JSON.parse("{}")
+    imgProps["src"] = iconSrc
+    imgProps["alt"] = ""
+    imgProps["aria-hidden"] = "true"
+    val imgSt: Any = JSON.parse("{}")
+    imgSt["width"] = "16px"
+    imgSt["height"] = "16px"
+    imgSt["display"] = "block"
+    imgProps["style"] = imgSt
+    return jalvinCreateElement("button", props, jalvinCreateElement("img", imgProps))
+}
+
+component fun HeaderLangTrigger(
+    locale: String,
+    langMenuOpen: Boolean,
+    onClick: () -> Unit
+) {
+    val props: Any = JSON.parse("{}")
+    props["type"] = "button"
+    props["aria-label"] = "Select language (${locale.toUpperCase()})"
+    props["title"] = "Language"
+    props["aria-haspopup"] = "menu"
+    props["aria-expanded"] = langMenuOpen
+    props["className"] = "header-nowrap"
+    props["onClick"] = { e -> onClick() }
+    val st: Any = JSON.parse("{}")
+    st["padding"] = "6px 9px"
+    st["borderRadius"] = "4px"
+    st["backgroundColor"] = "rgba(255,255,255,0.1)"
+    st["color"] = "#FFFFFF"
+    st["fontWeight"] = "500"
+    st["fontSize"] = "12px"
+    st["cursor"] = "pointer"
+    st["whiteSpace"] = "nowrap"
+    st["flexShrink"] = "0"
+    props["style"] = st
+    return jalvinCreateElement("button", props, "${locale.toUpperCase()} ▾")
 }
 
 component fun AppHeader(
@@ -57,12 +118,13 @@ component fun AppHeader(
                 .maxWidth(1200)
                 .margin("0 auto")
                 .padding("0 20px")
-                .height(54),
+                .height(54)
+                .className("header-inner-row"),
             horizontalArrangement = "spaceBetween",
             verticalAlignment = "center",
-            spacing = 12
+            spacing = 8
         ) {
-            Row(spacing = 20, verticalAlignment = "center") {
+            Row(spacing = 16, verticalAlignment = "center") {
                 Button(
                     onClick = onGoHome,
                     variant = "text",
@@ -70,6 +132,7 @@ component fun AppHeader(
                         .padding("4px 0")
                         .background("transparent")
                         .cursor("pointer")
+                        .className("header-nowrap")
                 ) {
                     Text(
                         text = "CompResults",
@@ -90,6 +153,7 @@ component fun AppHeader(
                             .borderRadius(4)
                             .background("transparent")
                             .cursor("pointer")
+                            .className("header-nav-secondary header-nowrap")
                     ) {
                         Text(
                             text = tr(locale, "competitions"),
@@ -101,7 +165,7 @@ component fun AppHeader(
                 }
             }
 
-            Row(spacing = 8, verticalAlignment = "center") {
+            Row(spacing = 6, verticalAlignment = "center") {
                 if (apiEnv == "staging") {
                     Box(
                         modifier = Modifier
@@ -112,29 +176,18 @@ component fun AppHeader(
                         Text(
                             text = "Staging",
                             style = TextStyle.labelSmall,
-                            color = "#212121",
+                            color = "#1A1A1A",
                             modifier = Modifier.Default.fontSize(11).fontWeight(700)
                         )
                     }
                 }
 
-                Box(modifier = Modifier.Default.position("relative")) {
-                    Button(
-                        onClick = onToggleLangMenu,
-                        variant = "text",
-                        modifier = Modifier
-                            .padding("6px 10px")
-                            .borderRadius(4)
-                            .background("rgba(255,255,255,0.1)")
-                            .cursor("pointer")
-                    ) {
-                        Text(
-                            text = "${locale.toUpperCase()} ▾",
-                            style = TextStyle.labelMedium,
-                            color = "#FFFFFF",
-                            modifier = Modifier.Default.fontWeight(500).fontSize(12)
-                        )
-                    }
+                Box(modifier = Modifier.Default.position("relative").className("lang-menu-container")) {
+                    HeaderLangTrigger(
+                        locale = locale,
+                        langMenuOpen = langMenuOpen,
+                        onClick = onToggleLangMenu
+                    )
 
                     if (langMenuOpen) {
                         Box(
@@ -189,33 +242,24 @@ component fun AppHeader(
                     }
                 }
 
-                Button(
-                    onClick = onToggleTheme,
-                    variant = "text",
-                    modifier = Modifier
-                        .padding("6px 8px")
-                        .borderRadius(4)
-                        .background("rgba(255,255,255,0.1)")
-                        .cursor("pointer")
-                ) {
-                    Image(
-                        src = themeIconDataUri(theme == "dark"),
-                        alt = if (theme == "dark") tr(locale, "light_mode") else tr(locale, "dark_mode"),
-                        modifier = Modifier.width(16).height(16)
-                    )
-                }
+                HeaderIconButton(
+                    ariaLabel = if (theme == "dark") tr(locale, "light_mode") else tr(locale, "dark_mode"),
+                    iconSrc = themeIconDataUri(theme == "dark"),
+                    onClick = onToggleTheme
+                )
 
                 Button(
                     onClick = onOpenAuth,
                     variant = "text",
                     modifier = Modifier
-                        .padding(if (hasHeaderAvatar) "4px 10px 4px 6px" else "6px 12px")
+                        .padding(if (hasHeaderAvatar) "4px 10px 4px 6px" else "6px 10px")
                         .borderRadius(4)
                         .background(if (isAuthHovered) "rgba(255,255,255,0.18)" else "rgba(255,255,255,0.1)")
                         .cursor("pointer")
+                        .className("header-nowrap")
                         .hoverable(authHover)
                 ) {
-                    Row(spacing = 7, verticalAlignment = "center") {
+                    Row(spacing = 6, verticalAlignment = "center") {
                         if (hasHeaderAvatar) {
                             Image(
                                 src = headerAvatarSrc,
@@ -231,7 +275,7 @@ component fun AppHeader(
                             text = headerUserLabel,
                             style = TextStyle.labelMedium,
                             color = "#FFFFFF",
-                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            modifier = Modifier.Default.fontWeight(500).fontSize(13).className("header-nowrap")
                         )
                     }
                 }

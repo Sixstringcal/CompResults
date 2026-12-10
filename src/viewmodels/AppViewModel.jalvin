@@ -94,10 +94,13 @@ class AppViewModel : ViewModel() {
     val batchModeEnabled: Any = this.scoretaker.batchModeEnabled
     val batchQueue: Any = this.scoretaker.batchQueue
     val pendingConfirmPrompt: Any = this.scoretaker.pendingConfirmPrompt
+    val pendingDestructiveConfirm: Any = this.scoretaker.pendingDestructiveConfirm
     val doubleCheckActive: Any = this.scoretaker.doubleCheckActive
     val doubleCheckIndex: Any = this.scoretaker.doubleCheckIndex
     val doubleCheckReverseOrder: Any = this.scoretaker.doubleCheckReverseOrder
     val submissionHistory: Any = this.scoretaker.submissionHistory
+    val quitModalOpen: Any = this.scoretaker.quitModalOpen
+    val quitSearchQuery: Any = this.scoretaker.quitSearchQuery
     val selectedQuitRegIds: Any = this.scoretaker.selectedQuitRegIds
     val addableCompetitors: Any = this.scoretaker.addableCompetitors
     val addableSearch: Any = this.scoretaker.addableSearch
@@ -120,10 +123,10 @@ class AppViewModel : ViewModel() {
             this.comp.refreshEditPermissionsForSelectedComp()
         }
         this.comp.onCompetitionReset = { this.scoretaker.resetForCompetitionChange() }
-        this.comp.onRoundReset = { this.scoretaker.resetForRoundChange() }
-        this.comp.onRoundDataLoaded = { this.scoretaker.syncDemoAddableAfterRoundLoad() }
+        this.comp.onRoundChanged = { _ -> this.scoretaker.resetForRoundChange() }
+        this.comp.onRoundPayloadLoaded = { _ -> this.scoretaker.syncDemoAddableAfterRoundLoad() }
         this.comp.onScoretakeTabActivated = { this.scoretaker.ensureGlobalRecordsLoaded() }
-        this.comp.onCompetitionLoaded = { this.scoretaker.loadScoretakersForCurrentComp() }
+        this.comp.onCompetitionDetailsLoaded = { this.scoretaker.loadScoretakersForCurrentComp() }
         return true
     }
 
@@ -135,6 +138,7 @@ class AppViewModel : ViewModel() {
         this.auth.loadSavedSettings()
         this.auth.handleOAuthCallbackFromHash()
         this.setupHashListener()
+        this.setupGlobalInteractionListeners()
         this.startAutoRefreshLoop()
 
         if (this.auth.accessToken.value.length > 0) {
@@ -149,6 +153,62 @@ class AppViewModel : ViewModel() {
             val w: Any = window
             w.addEventListener("hashchange", {
                 this.comp.applyCurrentHashRoute()
+            })
+        } catch (e: Error) {}
+    }
+
+    fun setupGlobalInteractionListeners() {
+        try {
+            val w: Any = window
+            val doc: Any = document
+            w.addEventListener("keydown", { e ->
+                val k: String = "${e.key}"
+                if (k == "Escape") {
+                    if (this.scoretaker.pendingDestructiveConfirm.value != null) {
+                        this.scoretaker.cancelDestructiveAction()
+                        e.preventDefault()
+                    } else if (this.scoretaker.pendingConfirmPrompt.value != null) {
+                        this.scoretaker.cancelPendingSubmission()
+                        e.preventDefault()
+                    } else if (this.scoretaker.quitModalOpen.value) {
+                        this.scoretaker.closeQuitModal()
+                        e.preventDefault()
+                    } else if (this.auth.authModalOpen.value) {
+                        this.auth.authModalOpen.value = false
+                        e.preventDefault()
+                    } else if (this.auth.legalModalOpen.value) {
+                        this.auth.legalModalOpen.value = false
+                        e.preventDefault()
+                    } else if (this.auth.langMenuOpen.value) {
+                        this.auth.langMenuOpen.value = false
+                        e.preventDefault()
+                    } else if (this.scoretaker.doubleCheckActive.value) {
+                        this.scoretaker.exitDoubleCheck()
+                        e.preventDefault()
+                    }
+                } else if (this.scoretaker.doubleCheckActive.value && (k == "ArrowLeft" || k == "ArrowRight")) {
+                    val activeEl: Any = doc.activeElement
+                    val tag: String = if (activeEl != null && activeEl.tagName != null) "${activeEl.tagName}" else ""
+                    if (tag != "INPUT" && tag != "TEXTAREA") {
+                        this.scoretaker.doubleCheckStep(if (k == "ArrowLeft") -1 else 1)
+                        e.preventDefault()
+                    }
+                }
+            })
+            doc.addEventListener("click", { e ->
+                if (this.auth.langMenuOpen.value) {
+                    val tgt: Any = e.target
+                    var insideLang: Boolean = false
+                    if (tgt != null && tgt.closest != null) {
+                        val match: Any = tgt.closest(".lang-menu-container")
+                        if (match != null) {
+                            insideLang = true
+                        }
+                    }
+                    if (!insideLang) {
+                        this.auth.langMenuOpen.value = false
+                    }
+                }
             })
         } catch (e: Error) {}
     }
@@ -217,6 +277,15 @@ class AppViewModel : ViewModel() {
     fun selectCompetitorForScoretaking(registrationId: Int, autoFocusAttempt1: Boolean = true) { this.scoretaker.selectCompetitorForScoretaking(registrationId, autoFocusAttempt1) }
     fun updateAttemptInput(index: Int, value: String) { this.scoretaker.updateAttemptInput(index, value) }
     fun updateMbldField(field: String, index: Int, value: String) { this.scoretaker.updateMbldField(field, index, value) }
+    fun handleMbldKeyDown(field: String, index: Int, key: String): Boolean { return this.scoretaker.handleMbldKeyDown(field, index, key) }
+    fun openQuitModal() { this.scoretaker.openQuitModal() }
+    fun closeQuitModal() { this.scoretaker.closeQuitModal() }
+    fun handleQuitSearchKeyDown(key: String): Boolean { return this.scoretaker.handleQuitSearchKeyDown(key) }
+    fun requestDestructiveAction(title: String, message: String, confirmLabel: String, actionType: String, targetStr: String = "", targetId: Int = 0, secondaryId: Int = 0, flag: Boolean = false) {
+        this.scoretaker.requestDestructiveAction(title, message, confirmLabel, actionType, targetStr, targetId, secondaryId, flag)
+    }
+    fun cancelDestructiveAction() { this.scoretaker.cancelDestructiveAction() }
+    fun executeDestructiveAction() { this.scoretaker.executeDestructiveAction() }
     fun handleAttemptKeyDown(index: Int, key: String): Boolean {
         this.syncRecordsSnapshot()
         return this.scoretaker.handleAttemptKeyDown(index, key)

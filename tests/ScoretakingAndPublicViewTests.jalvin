@@ -27,6 +27,11 @@ import src.utils.WcaFormat.compareLiveResultsWithProjection
 import src.utils.WcaFormat.maxSubsequentRoundsForCompetitors
 import src.utils.WcaFormat.auditRoundAdvancement
 import src.utils.WcaFormat.computeAdvancementStatuses
+import src.utils.WcaFormat.validateOpenNextRound
+import src.utils.WcaFormat.validateAddCompetitorToRound
+import src.utils.WcaFormat.formatTimedTypingInput
+import src.utils.WcaFormat.formatMbldTimeTypingInput
+import src.utils.WcaFormat.formatFmcTypingInput
 import src.utils.WcaFormat.hydrateDualRoundPayload
 import src.utils.WcaFormat.wcaPersonProfileUrl
 import src.services.WcaApiService.detectPotentialRecordsForSubmission
@@ -436,6 +441,170 @@ fun runScoretakingAndPublicViewTests(runner: TestSuiteRunner): Any {
                             g["fetch"] = origFetch
                             throw err
                         }
+                }
+            },
+            {
+                runner.testSync("Live right-to-left timed & MBLD typing auto-formatter adds decimals and colons per keystroke") {
+                    assertEqual(formatTimedTypingInput("1"), "0.01")
+                    assertEqual(formatTimedTypingInput("12"), "0.12")
+                    assertEqual(formatTimedTypingInput("123"), "1.23")
+                    assertEqual(formatTimedTypingInput("1234"), "12.34")
+                    assertEqual(formatTimedTypingInput("12345"), "1:23.45")
+                    assertEqual(formatTimedTypingInput("123456"), "12:34.56")
+                    assertEqual(formatTimedTypingInput("1234567"), "1:23:45.67")
+                    // Incremental typing simulation (browser appends digit to already-formatted value)
+                    assertEqual(formatTimedTypingInput("0.012"), "0.12")
+                    assertEqual(formatTimedTypingInput("0.123"), "1.23")
+                    assertEqual(formatTimedTypingInput("1.234"), "12.34")
+                    assertEqual(formatTimedTypingInput("12.345"), "1:23.45")
+                    assertEqual(formatTimedTypingInput("1:23.456"), "12:34.56")
+                    assertEqual(formatTimedTypingInput("12:34.567"), "1:23:45.67")
+                    // Backspace simulation
+                    assertEqual(formatTimedTypingInput("1:23.4"), "12.34")
+                    assertEqual(formatTimedTypingInput("0.0"), "")
+                    // DNF / DNS normalization (prevents "DNFd" bug)
+                    assertEqual(formatTimedTypingInput("d"), "DNF")
+                    assertEqual(formatTimedTypingInput("DNFd"), "DNF")
+                    assertEqual(formatTimedTypingInput("s"), "DNS")
+                    assertEqual(formatTimedTypingInput("DNSs"), "DNS")
+                    assertEqual(formatTimedTypingInput("DN"), "")
+                    // MBLD time typing (MM:SS / H:MM:SS)
+                    assertEqual(formatMbldTimeTypingInput("5"), "0:05")
+                    assertEqual(formatMbldTimeTypingInput("0:054"), "0:54")
+                    assertEqual(formatMbldTimeTypingInput("0:543"), "5:43")
+                    assertEqual(formatMbldTimeTypingInput("5:432"), "54:32")
+                    assertEqual(formatMbldTimeTypingInput("10002"), "1:00:02")
+                    // FMC move typing (no colons/decimals)
+                    assertEqual(formatFmcTypingInput("24"), "24")
+                    assertEqual(formatFmcTypingInput("DNFd"), "DNF")
+                }
+            },
+            {
+                runner.testSync("WCA Reg 9p1/9m/9p3/9p4 hard advancement blocking: 13 showed up (12 configured) blocked; 100->75 with last seed replacement allowed") {
+                    // Case 1: Site configured Top 12 advance, but only 13 showed up -> Reg 9p1 caps at floor(13*0.75) = 9!
+                    val r1Small: RoundInfo = RoundInfo(
+                        id = "333-r1", eventId = "333", roundNumber = 1, format = "a", state = "open",
+                        totalCompetitors = 20, completedCompetitors = 13, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "registrations",
+                        advancementType = "ranking", advancementLevel = 12, minCompetitorsToOpen = 0
+                    )
+                    val r2Small: RoundInfo = RoundInfo(
+                        id = "333-r2", eventId = "333", roundNumber = 2, format = "a", state = "ready",
+                        totalCompetitors = 0, completedCompetitors = 0, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "previous_round",
+                        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                    )
+                    val openChk13: Any = validateOpenNextRound(r2Small, listOf(r1Small, r2Small))
+                    assertEqual(openChk13["allowed"], false)
+                    assertEqual(openChk13["maxAdvancing"], 9)
+                    assertOk("${openChk13["reason"]}".includes("Reg 9p1"), "Must explain Reg 9p1 cap of 9 of 13")
+
+                    // Adding a 10th competitor to R2 when only 13 competed in R1 -> BLOCKED (max 9)
+                    val add10th: Any = validateAddCompetitorToRound(r2Small, listOf(r1Small, r2Small), 10)
+                    assertEqual(add10th["allowed"], false)
+                    val add9th: Any = validateAddCompetitorToRound(r2Small, listOf(r1Small, r2Small), 9)
+                    assertEqual(add9th["allowed"], true)
+
+                    // Case 2: Only 7 showed up -> Reg 9m3 blocks ANY subsequent round!
+                    val r1Seven: RoundInfo = RoundInfo(
+                        id = "333-r1", eventId = "333", roundNumber = 1, format = "a", state = "open",
+                        totalCompetitors = 10, completedCompetitors = 7, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "registrations",
+                        advancementType = "ranking", advancementLevel = 5, minCompetitorsToOpen = 0
+                    )
+                    val openChk7: Any = validateOpenNextRound(r2Small, listOf(r1Seven, r2Small))
+                    assertEqual(openChk7["allowed"], false)
+                    assertOk("${openChk7["reason"]}".includes("9m3"), "Must cite Reg 9m3 for <=7 competitors")
+
+                    // Case 3: 100 competitors in R1, top 75 advance; many drop out so even seed #100 competes in R2,
+                    // keeping total in R2 at 75 (still 25 competitors lost / 25% eliminated) -> ALLOWED!
+                    val r1Hundred: RoundInfo = RoundInfo(
+                        id = "333-r1", eventId = "333", roundNumber = 1, format = "a", state = "locked",
+                        totalCompetitors = 100, completedCompetitors = 100, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "registrations",
+                        advancementType = "ranking", advancementLevel = 75, minCompetitorsToOpen = 0
+                    )
+                    val r2Hundred: RoundInfo = RoundInfo(
+                        id = "333-r2", eventId = "333", roundNumber = 2, format = "a", state = "open",
+                        totalCompetitors = 75, completedCompetitors = 0, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "previous_round",
+                        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                    )
+                    assertEqual(validateOpenNextRound(r2Hundred, listOf(r1Hundred, r2Hundred))["allowed"], true)
+                    // Replacing a withdrawn qualifier with seed #100 keeps count at 75 <= 75 -> ALLOWED!
+                    assertEqual(validateAddCompetitorToRound(r2Hundred, listOf(r1Hundred, r2Hundred), 75)["allowed"], true)
+                    // Adding a 76th competitor (eliminating only 24/100 = 24% < 25%) -> BLOCKED!
+                    assertEqual(validateAddCompetitorToRound(r2Hundred, listOf(r1Hundred, r2Hundred), 76)["allowed"], false)
+                    // Candidate with only DNF/DNS in R1 -> BLOCKED by Reg 9p4!
+                    val dnfCand: Any = validateAddCompetitorToRound(r2Hundred, listOf(r1Hundred, r2Hundred), 70, 100, false)
+                    assertEqual(dnfCand["allowed"], false)
+                    assertOk("${dnfCand["reason"]}".includes("9p4"), "Must cite Reg 9p4 for DNF/DNS-only")
+
+                    // Case 4: Dual Round R1->R2 allows everyone (Reg 9v5), while Dual R1+R2 (8 comps) -> R3 enforces Reg 9p1 (max 6, NOT 8!)
+                    val dualR1: RoundInfo = RoundInfo(
+                        id = "333-r1", eventId = "333", roundNumber = 1, format = "a", state = "open",
+                        totalCompetitors = 8, completedCompetitors = 8, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf("333-r1", "333-r2"), participationSourceType = "registrations",
+                        advancementType = "ranking", advancementLevel = 8, minCompetitorsToOpen = 0
+                    )
+                    val dualR2: RoundInfo = RoundInfo(
+                        id = "333-r2", eventId = "333", roundNumber = 2, format = "a", state = "ready",
+                        totalCompetitors = 8, completedCompetitors = 8, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf("333-r1", "333-r2"), participationSourceType = "previous_round",
+                        advancementType = "ranking", advancementLevel = 8, minCompetitorsToOpen = 0
+                    )
+                    val dualR3: RoundInfo = RoundInfo(
+                        id = "333-r3", eventId = "333", roundNumber = 3, format = "a", state = "ready",
+                        totalCompetitors = 0, completedCompetitors = 0, timeLimitCentiseconds = 60000,
+                        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                        linkedRounds = listOf(), participationSourceType = "previous_round",
+                        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                    )
+                    assertEqual(validateOpenNextRound(dualR2, listOf(dualR1, dualR2, dualR3))["allowed"], true)
+                    val r3Blocked: Any = validateOpenNextRound(dualR3, listOf(dualR1, dualR2, dualR3))
+                    assertEqual(r3Blocked["allowed"], false)
+                    assertEqual(r3Blocked["maxAdvancing"], 6)
+                }
+            },
+            {
+                runner.testSync("Quit modal keyboard search (#ID + Enter), MBLD keybinds, destructive confirm modal, and default In Progress tab") {
+                    demoSandbox.reset()
+                    val vm: AppViewModel = AppViewModel()
+                    // Default competitions list tab must be "in_progress"
+                    assertEqual(vm.compFilterTab.value, "in_progress")
+
+                    vm.openCompetition(demoCompetitionSummary(), "333-r1", "scoretake")
+                    vm.openQuitModal()
+                    assertEqual(vm.quitModalOpen.value, true)
+                    vm.quitSearchQuery.value = "8"
+                    assertEqual(vm.handleQuitSearchKeyDown("Enter"), true)
+                    assertDeepEqual(vm.selectedQuitRegIds.value, listOf(9008))
+                    assertEqual(vm.quitSearchQuery.value, "")
+                    assertEqual(vm.handleQuitSearchKeyDown("Escape"), true)
+                    assertEqual(vm.quitModalOpen.value, false)
+
+                    // MBLD keybinds & live formatting
+                    vm.selectRound("333mbf-r1")
+                    vm.selectCompetitorForScoretaking(9002, false)
+                    vm.updateMbldField("solved", 0, "14")
+                    vm.updateMbldField("attempted", 0, "15")
+                    vm.updateMbldField("time", 0, "5432")
+                    assertEqual(vm.mbldTimeInputs.value[0], "54:32")
+                    assertEqual(vm.handleMbldKeyDown("solved", 1, "d"), true)
+                    assertEqual(vm.mbldSolvedInputs.value[1], "DNF")
+
+                    // Destructive action confirmation request & cancel
+                    vm.requestDestructiveAction("Clear Round?", "Delete all?", "Clear", "round_clear", "333mbf-r1")
+                    assertOk(vm.pendingDestructiveConfirm.value != null, "Destructive modal should be open")
+                    vm.cancelDestructiveAction()
+                    assertEqual(vm.pendingDestructiveConfirm.value, null)
                 }
             }
         )

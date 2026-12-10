@@ -41,7 +41,7 @@ fun injectGlobalStyles() {
                     --text: #212121;
                     --text-secondary: #616161;
                     --text-muted: #757575;
-                    --text-faint: #9E9E9E;
+                    --text-faint: #757575;
                     --header-bg: #1565C0;
                     --accent: #1565C0;
                     --accent-soft: #E3F2FD;
@@ -50,8 +50,19 @@ fun injectGlobalStyles() {
                     --success: #2E7D32;
                     --success-bg: #E8F5E9;
                     --success-border: #C8E6C9;
+                    --warn-bg: #FFF8E1;
+                    --warn-border: #FFE082;
+                    --warn-text: #E65100;
                     --danger: #C62828;
+                    --danger-bg: #FFEBEE;
                     --danger-border: #EF9A9A;
+                    --h2h-win-bg: #F1F8E9;
+                    --podium-gold-bg: #FFF8E1;
+                    --podium-gold-text: #E65100;
+                    --podium-silver-bg: #F5F5F5;
+                    --podium-silver-text: #616161;
+                    --podium-bronze-bg: #FBE9E7;
+                    --podium-bronze-text: #BF360C;
                 }
 
                 :root[data-theme="dark"] {
@@ -63,7 +74,7 @@ fun injectGlobalStyles() {
                     --text: #ECEFF1;
                     --text-secondary: #B0BEC5;
                     --text-muted: #90A4AE;
-                    --text-faint: #78909C;
+                    --text-faint: #90A4AE;
                     --header-bg: #0D47A1;
                     --accent: #64B5F6;
                     --accent-soft: #1A3352;
@@ -72,8 +83,19 @@ fun injectGlobalStyles() {
                     --success: #81C784;
                     --success-bg: #1B2E1E;
                     --success-border: #2E4D32;
+                    --warn-bg: #2E2414;
+                    --warn-border: #6B4C1A;
+                    --warn-text: #FFB74D;
                     --danger: #EF9A9A;
-                    --danger-border: #5C2B2B;
+                    --danger-bg: #2F191C;
+                    --danger-border: #6E3434;
+                    --h2h-win-bg: #1B2D1F;
+                    --podium-gold-bg: #352B14;
+                    --podium-gold-text: #FFD54F;
+                    --podium-silver-bg: #2C3034;
+                    --podium-silver-text: #CFD8DC;
+                    --podium-bronze-bg: #331F19;
+                    --podium-bronze-text: #FFAB91;
                     color-scheme: dark;
                 }
 
@@ -102,18 +124,24 @@ fun injectGlobalStyles() {
                     background-color: var(--input-bg) !important;
                     border: 1px solid var(--input-border) !important;
                     border-radius: 4px !important;
-                    color: var(--text) !important;
+                    color: var(--text);
                     padding: 7px 10px !important;
                     font-size: 14px !important;
-                    transition: border-color 0.12s ease !important;
+                    transition: border-color 0.12s ease, box-shadow 0.12s ease !important;
                 }
 
                 input:focus, textarea:focus {
-                    outline: none !important;
                     border-color: var(--accent) !important;
+                    outline: none;
+                    box-shadow: 0 0 0 2px rgba(21, 101, 192, 0.25);
                 }
 
-                label {
+                button:focus-visible, a:focus-visible, input[type="checkbox"]:focus-visible {
+                    outline: 2px solid var(--accent) !important;
+                    outline-offset: 2px !important;
+                }
+
+                label:not(.native-checkbox-label) {
                     font-family: 'Roboto', 'Helvetica Neue', Arial, sans-serif !important;
                     font-size: 12px !important;
                     font-weight: 500 !important;
@@ -127,6 +155,27 @@ fun injectGlobalStyles() {
                     background: transparent;
                     font-family: 'Roboto', 'Helvetica Neue', Arial, sans-serif !important;
                     transition: background-color 0.12s ease, color 0.12s ease !important;
+                }
+
+                .header-nowrap {
+                    white-space: nowrap !important;
+                }
+
+                .mobile-scroll-hint {
+                    display: none;
+                }
+
+                @media (max-width: 560px) {
+                    .header-nav-secondary {
+                        display: none !important;
+                    }
+                    .header-inner-row {
+                        padding: 0 10px !important;
+                        gap: 6px !important;
+                    }
+                    .mobile-scroll-hint {
+                        display: block;
+                    }
                 }
 
                 :root[data-theme="dark"] [style*="background: rgb(250, 250, 250)"],
@@ -149,6 +198,26 @@ fun injectGlobalStyles() {
                 :root[data-theme="dark"] [style*="background-color: rgb(238, 238, 238)"] {
                     background-color: #2C2C2C !important;
                 }
+                :root[data-theme="dark"] [style*="background: rgb(232, 245, 233)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(232, 245, 233)"] {
+                    background-color: #1B2E1E !important;
+                }
+                :root[data-theme="dark"] [style*="background: rgb(241, 248, 233)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(241, 248, 233)"] {
+                    background-color: #1B2D1F !important;
+                }
+                :root[data-theme="dark"] [style*="background: rgb(255, 248, 225)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(255, 248, 225)"] {
+                    background-color: #2E2414 !important;
+                }
+                :root[data-theme="dark"] [style*="background: rgb(255, 235, 238)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(255, 235, 238)"] {
+                    background-color: #2F191C !important;
+                }
+                :root[data-theme="dark"] [style*="background: rgb(251, 233, 231)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(251, 233, 231)"] {
+                    background-color: #331F19 !important;
+                }
                 :root[data-theme="dark"] [style*="color: rgb(33, 33, 33)"] {
                     color: #ECEFF1 !important;
                 }
@@ -156,15 +225,25 @@ fun injectGlobalStyles() {
                 :root[data-theme="dark"] [style*="color: rgb(97, 97, 97)"] {
                     color: #B0BEC5 !important;
                 }
-                :root[data-theme="dark"] [style*="color: rgb(117, 117, 117)"] {
+                :root[data-theme="dark"] [style*="color: rgb(117, 117, 117)"],
+                :root[data-theme="dark"] [style*="color: rgb(158, 158, 158)"] {
                     color: #90A4AE !important;
                 }
                 :root[data-theme="dark"] [style*="color: rgb(21, 101, 192)"] {
                     color: #64B5F6 !important;
                 }
+                :root[data-theme="dark"] [style*="color: rgb(46, 125, 50)"] {
+                    color: #81C784 !important;
+                }
+                :root[data-theme="dark"] [style*="color: rgb(230, 81, 0)"] {
+                    color: #FFB74D !important;
+                }
                 :root[data-theme="dark"] [style*="border: 1px solid rgb(224, 224, 224)"],
                 :root[data-theme="dark"] [style*="border: 1px solid rgb(207, 216, 220)"] {
                     border-color: #333333 !important;
+                }
+                :root[data-theme="dark"] [style*="border: 1px solid rgb(255, 224, 130)"] {
+                    border-color: #6B4C1A !important;
                 }
                 :root[data-theme="dark"] [style*="box-shadow: rgb(238, 238, 238)"] {
                     box-shadow: 0 1px 0 #2A2A2A !important;
@@ -257,6 +336,8 @@ component fun CompResultsApp() {
     val ilrCount: Int = collectAsState(homeVm.ilrCount)
     val wcaLiveCount: Int = collectAsState(homeVm.wcaLiveCount)
     val cubingChinaCount: Int = collectAsState(homeVm.cubingChinaCount)
+    val upcomingVisibleLimit: Int = collectAsState(homeVm.upcomingVisibleLimit)
+    val pastVisibleLimit: Int = collectAsState(homeVm.pastVisibleLimit)
 
     val demoComp: CompetitionSummary = demoCompetitionSummary()
 
@@ -311,12 +392,16 @@ component fun CompResultsApp() {
                         ilrCount = ilrCount,
                         wcaLiveCount = wcaLiveCount,
                         cubingChinaCount = cubingChinaCount,
+                        upcomingVisibleLimit = upcomingVisibleLimit,
+                        pastVisibleLimit = pastVisibleLimit,
                         demoComp = demoComp,
                         onSearchChange = { q -> homeVm.compSearchQuery.value = q },
                         onCompTabChange = { t -> homeVm.compFilterTab.value = t },
                         onPlatformFilterChange = { p -> homeVm.platformFilter.value = p },
                         onHighlightFilterChange = { f -> homeVm.highlightFilter.value = f },
                         onHighlightPlatformChange = { p -> homeVm.highlightPlatformFilter.value = p },
+                        onShowMoreUpcoming = { homeVm.upcomingVisibleLimit.value = homeVm.upcomingVisibleLimit.value + 60 },
+                        onShowMorePast = { homeVm.pastVisibleLimit.value = homeVm.pastVisibleLimit.value + 60 },
                         onRefresh = { homeVm.loadHomeData() },
                         onOpenComp = { c -> compVm.openCompetition(c, "", "results") },
                         onOpenHighlight = { h -> compVm.openCompetitionById(h.competitionId, h.roundId, "results") }

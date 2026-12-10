@@ -57,6 +57,29 @@ component fun WcaSignInAnchor(oauthUrl: String, onFallbackClick: () -> Unit) {
     return jalvinCreateElement("a", props, "Sign in with WCA")
 }
 
+component fun ModalCloseButton(onClose: () -> Unit) {
+    val props: Any = JSON.parse("{}")
+    props["type"] = "button"
+    props["aria-label"] = "Close"
+    props["title"] = "Close"
+    props["onClick"] = { e -> onClose() }
+    val st: Any = JSON.parse("{}")
+    st["width"] = "28px"
+    st["height"] = "28px"
+    st["padding"] = "0"
+    st["borderRadius"] = "4px"
+    st["backgroundColor"] = "transparent"
+    st["color"] = "var(--text-muted, #757575)"
+    st["fontSize"] = "20px"
+    st["lineHeight"] = "1"
+    st["cursor"] = "pointer"
+    st["display"] = "inline-flex"
+    st["alignItems"] = "center"
+    st["justifyContent"] = "center"
+    props["style"] = st
+    return jalvinCreateElement("button", props, "×")
+}
+
 component fun AuthModal() {
     val authVm: AuthViewModel = viewModel("auth") { appViewModel.auth }
     val compVm: CompetitionViewModel = viewModel("competition") { appViewModel.competition }
@@ -86,29 +109,40 @@ component fun AuthModal() {
     val wcaIdText: String = if (currentUser != null && currentUser.wcaId.length > 0) "${currentUser.wcaId}" else ""
     val needsScroll: Boolean = staffedCompetitions.length > 4
 
-    return Box(
-        modifier = Modifier.Default
-            .position("fixed")
-            .top(0)
-            .left(0)
-            .right(0)
-            .bottom(0)
-            .background("rgba(0, 0, 0, 0.5)")
-            .zIndex(200)
-            .padding(20)
-            .overflowY("auto"),
-        contentAlignment = "center"
+    val overlayProps: Any = JSON.parse("{}")
+    overlayProps["role"] = "dialog"
+    overlayProps["aria-modal"] = "true"
+    overlayProps["aria-label"] = if (hasToken) "Profile" else tr(locale, "staff_sign_in")
+    overlayProps["onClick"] = { e ->
+        if (e.target == e.currentTarget) {
+            onClose()
+        }
+    }
+    val ovSt: Any = JSON.parse("{}")
+    ovSt["position"] = "fixed"
+    ovSt["top"] = "0"
+    ovSt["left"] = "0"
+    ovSt["right"] = "0"
+    ovSt["bottom"] = "0"
+    ovSt["backgroundColor"] = "rgba(0, 0, 0, 0.55)"
+    ovSt["zIndex"] = "200"
+    ovSt["padding"] = "20px"
+    ovSt["overflowY"] = "auto"
+    ovSt["display"] = "flex"
+    ovSt["alignItems"] = "center"
+    ovSt["justifyContent"] = "center"
+    overlayProps["style"] = ovSt
+
+    val cardNode: Any = Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .maxWidth(if (hasToken) 520 else 440)
+            .background("var(--surface, #FFFFFF)")
+            .border("1px solid var(--border, #E0E0E0)")
+            .borderRadius(6)
+            .boxShadow("0 8px 28px rgba(0, 0, 0, 0.22)")
+            .padding(22)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .maxWidth(if (hasToken) 520 else 440)
-                .background("var(--surface, #FFFFFF)")
-                .border("1px solid var(--border, #E0E0E0)")
-                .borderRadius(6)
-                .boxShadow("0 8px 28px rgba(0, 0, 0, 0.22)")
-                .padding(22)
-        ) {
             Column(modifier = Modifier.fillMaxWidth(), spacing = 16) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "start") {
                     Column(spacing = 2) {
@@ -125,19 +159,7 @@ component fun AuthModal() {
                             modifier = Modifier.Default.fontSize(12)
                         )
                     }
-                    Button(
-                        onClick = onClose,
-                        variant = "text",
-                        modifier = Modifier
-                            .width(28)
-                            .height(28)
-                            .padding(0)
-                            .borderRadius(4)
-                            .background("transparent")
-                            .cursor("pointer")
-                    ) {
-                        Text(text = "×", style = TextStyle.titleMedium, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(20).lineHeight("1"))
-                    }
+                    ModalCloseButton(onClose = onClose)
                 }
 
                 if (hasToken) {
@@ -357,5 +379,5 @@ component fun AuthModal() {
                 )
             }
         }
-    }
+    return jalvinCreateElement("div", overlayProps, cardNode)
 }

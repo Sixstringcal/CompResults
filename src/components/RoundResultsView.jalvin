@@ -422,13 +422,13 @@ component fun RoundResultsView(
                         modifier = Modifier
                             .padding("5px 10px")
                             .borderRadius(4)
-                            .background(if (autoRefresh) "#E8F5E9" else "transparent")
+                            .background(if (autoRefresh) "var(--success-bg, #E8F5E9)" else "transparent")
                             .cursor("pointer")
                     ) {
                         Text(
                             text = if (autoRefresh) "Auto-refresh" else "Paused",
                             style = TextStyle.labelSmall,
-                            color = if (autoRefresh) "#2E7D32" else "#757575",
+                            color = if (autoRefresh) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
                             modifier = Modifier.Default.fontWeight(500).fontSize(13)
                         )
                     }
@@ -539,6 +539,15 @@ component fun RoundResultsView(
                         }
                     }
                 }
+            }
+
+            Box(modifier = Modifier.fillMaxWidth().className("mobile-scroll-hint")) {
+                Text(
+                    text = "Swipe horizontally to view all attempts →",
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-faint, #757575)",
+                    modifier = Modifier.Default.fontSize(11)
+                )
             }
 
             Box(

@@ -21,11 +21,17 @@ import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.parseTimedInput
 import src.utils.WcaFormat.parseFmcInput
 import src.utils.WcaFormat.parseMbldTimeSeconds
+import src.utils.WcaFormat.formatTimedTypingInput
+import src.utils.WcaFormat.formatTimedEditableValue
+import src.utils.WcaFormat.formatMbldTimeTypingInput
+import src.utils.WcaFormat.formatFmcTypingInput
 import src.utils.WcaFormat.computeBest
 import src.utils.WcaFormat.computeAverage
 import src.utils.WcaFormat.filterAndRankCompetitors
 import src.utils.WcaFormat.resolveAttemptKeyAction
 import src.utils.WcaFormat.detectOutlierAttemptWarning
+import src.utils.WcaFormat.validateOpenNextRound
+import src.utils.WcaFormat.validateAddCompetitorToRound
 import src.services.WcaApiService.fetchGlobalRecordsSnapshot
 import src.services.WcaApiService.detectPotentialRecordsForSubmission
 import src.services.WcaApiService.submitLiveResult
@@ -62,10 +68,14 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
     val batchModeEnabled = MutableStateFlow(false)
     val batchQueue = MutableStateFlow(listOf<QueuedSubmission>())
     val pendingConfirmPrompt: Any = MutableStateFlow(null)
+    val pendingDestructiveConfirm: Any = MutableStateFlow(null)
+    val isRunningAdminAction = MutableStateFlow(false)
     val doubleCheckActive = MutableStateFlow(false)
     val doubleCheckIndex = MutableStateFlow(0)
     val doubleCheckReverseOrder = MutableStateFlow(true)
     val submissionHistory = MutableStateFlow(listOf<SubmissionHistoryEntry>())
+    val quitModalOpen = MutableStateFlow(false)
+    val quitSearchQuery = MutableStateFlow("")
     val selectedQuitRegIds = MutableStateFlow(listOf<Int>())
     val addableCompetitors = MutableStateFlow(listOf<LiveCompetitor>())
     val addableSearch = MutableStateFlow("")
@@ -83,8 +93,11 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         this.batchQueue.value = listOf()
         this.scoretakeFeedback.value = ""
         this.pendingConfirmPrompt.value = null
+        this.pendingDestructiveConfirm.value = null
         this.doubleCheckActive.value = false
         this.doubleCheckIndex.value = 0
+        this.quitModalOpen.value = false
+        this.quitSearchQuery.value = ""
         this.selectedQuitRegIds.value = listOf()
         this.addableCompetitors.value = listOf()
         this.addableSearch.value = ""
@@ -101,13 +114,59 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         this.competitorDropdownOpen.value = false
         this.highlightedCompIndex.value = 0
         this.pendingConfirmPrompt.value = null
+        this.pendingDestructiveConfirm.value = null
         this.doubleCheckActive.value = false
         this.doubleCheckIndex.value = 0
+        this.quitModalOpen.value = false
+        this.quitSearchQuery.value = ""
         this.selectedQuitRegIds.value = listOf()
         this.addableCompetitors.value = listOf()
         this.addableSearch.value = ""
         this.nextIfQuitPreview.value = listOf()
         this.resetAttemptInputs()
+    }
+
+    fun syncDemoAddableAfterRoundLoad() {
+        val comp: Any = this.compVm.selectedCompetition.value
+        val rId: String = this.compVm.selectedRoundId.value
+        if (comp != null && comp.isDemo && rId.length > 0) {
+            this.addableCompetitors.value = demoSandbox.getDemoAddableCompetitors(rId)
+        }
+    }
+
+    fun openQuitModal() {
+        this.quitModalOpen.value = true
+        this.quitSearchQuery.value = ""
+        if (this.addableCompetitors.value.length == 0) {
+            this.loadAddableForCurrentRound()
+        }
+        this.focusElementById("scoretake-quit-search")
+    }
+
+    fun closeQuitModal() {
+        this.quitModalOpen.value = false
+        this.quitSearchQuery.value = ""
+    }
+
+    fun handleQuitSearchKeyDown(key: String): Boolean {
+        if (key == "Escape") {
+            this.closeQuitModal()
+            return true
+        }
+        if (key == "Enter") {
+            val payload: Any = this.compVm.currentRoundPayload.value
+            if (payload == null) {
+                return false
+            }
+            val matches: List<LiveCompetitor> = filterAndRankCompetitors(payload.competitors, this.quitSearchQuery.value)
+            if (matches.length > 0) {
+                this.toggleQuitSelection(matches[0].id)
+                this.quitSearchQuery.value = ""
+                return true
+            }
+            return false
+        }
+        return false
     }
 
     fun ensureGlobalRecordsLoaded() {
@@ -132,7 +191,7 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             if (doc == null) {
                 return
             }
-            val doFocus: () -> Unit = {
+            val doFocus: () -> Boolean = {
                 try {
                     val el: Any = doc.getElementById(elId)
                     if (el != null) {
@@ -140,13 +199,28 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
                         if (el.select != null && el.tagName == "INPUT") {
                             el.select()
                         }
+                        return true
                     }
                 } catch (e: Error) {}
+                return false
             }
-            if (g.setTimeout != null) {
-                g.setTimeout(doFocus, 18)
-            } else {
-                doFocus()
+            // Focus synchronously if element is already mounted (instant keybind latency!)
+            val focusedNow: Boolean = doFocus()
+            if (!focusedNow && g.setTimeout != null) {
+                g.setTimeout({ doFocus() }, 18)
+            } else if (g.setTimeout != null) {
+                // Re-ensure selection after synchronous Jalvin VDOM patch settles
+                g.setTimeout({
+                    try {
+                        val el2: Any = doc.getElementById(elId)
+                        if (el2 != null && doc.activeElement != el2) {
+                            el2.focus()
+                            if (el2.select != null && el2.tagName == "INPUT") {
+                                el2.select()
+                            }
+                        }
+                    } catch (e: Error) {}
+                }, 10)
             }
         } catch (e: Error) {}
     }
@@ -263,7 +337,8 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
                 for (att in existing.attempts) {
                     val idx: Int = att.attemptNumber - 1
                     if (idx >= 0 && idx < 5) {
-                        list5 = this.replaceStringAt(list5, idx, formatAttemptValue(att.value, payload.eventId, false))
+                        val editableVal: String = if (payload.eventId == "333fm") formatAttemptValue(att.value, payload.eventId, false) else formatTimedEditableValue(att.value)
+                        list5 = this.replaceStringAt(list5, idx, editableVal)
                     }
                 }
                 this.attemptInputs.value = list5
@@ -290,16 +365,134 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
     }
 
     fun updateAttemptInput(index: Int, value: String) {
-        this.attemptInputs.value = this.replaceStringAt(this.attemptInputs.value, index, value)
+        val payload: Any = this.compVm.currentRoundPayload.value
+        val isFmc: Boolean = payload != null && payload.eventId == "333fm"
+        val clean: String = if (isFmc) formatFmcTypingInput(value) else formatTimedTypingInput(value)
+        this.attemptInputs.value = this.replaceStringAt(this.attemptInputs.value, index, clean)
     }
 
     fun updateMbldField(field: String, index: Int, value: String) {
         if (field == "solved") {
-            this.mbldSolvedInputs.value = this.replaceStringAt(this.mbldSolvedInputs.value, index, value)
+            val clean: String = formatFmcTypingInput(value)
+            this.mbldSolvedInputs.value = this.replaceStringAt(this.mbldSolvedInputs.value, index, clean)
         } else if (field == "attempted") {
-            this.mbldAttemptedInputs.value = this.replaceStringAt(this.mbldAttemptedInputs.value, index, value)
+            val cleanAtt: String = formatFmcTypingInput(value)
+            this.mbldAttemptedInputs.value = this.replaceStringAt(this.mbldAttemptedInputs.value, index, cleanAtt)
         } else {
-            this.mbldTimeInputs.value = this.replaceStringAt(this.mbldTimeInputs.value, index, value)
+            val cleanTime: String = formatMbldTimeTypingInput(value)
+            this.mbldTimeInputs.value = this.replaceStringAt(this.mbldTimeInputs.value, index, cleanTime)
+        }
+    }
+
+    fun handleMbldKeyDown(field: String, index: Int, key: String): Boolean {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (payload == null) {
+            return false
+        }
+        val solveCount: Int = expectedSolveCount(payload.format)
+        if (field == "solved" && (key == "d" || key == "D" || key == "/")) {
+            this.mbldSolvedInputs.value = this.replaceStringAt(this.mbldSolvedInputs.value, index, "DNF")
+            this.mbldAttemptedInputs.value = this.replaceStringAt(this.mbldAttemptedInputs.value, index, "")
+            this.mbldTimeInputs.value = this.replaceStringAt(this.mbldTimeInputs.value, index, "")
+            if (index + 1 < solveCount) {
+                this.focusElementById("scoretake-mbld-solved-${index + 1}")
+            } else {
+                this.focusElementById("scoretake-submit-btn")
+            }
+            return true
+        }
+        if (field == "solved" && (key == "s" || key == "S" || key == "*")) {
+            this.mbldSolvedInputs.value = this.replaceStringAt(this.mbldSolvedInputs.value, index, "DNS")
+            this.mbldAttemptedInputs.value = this.replaceStringAt(this.mbldAttemptedInputs.value, index, "")
+            this.mbldTimeInputs.value = this.replaceStringAt(this.mbldTimeInputs.value, index, "")
+            if (index + 1 < solveCount) {
+                this.focusElementById("scoretake-mbld-solved-${index + 1}")
+            } else {
+                this.focusElementById("scoretake-submit-btn")
+            }
+            return true
+        }
+        if (key == "-" || key == "ArrowUp") {
+            if (field == "time") {
+                this.focusElementById("scoretake-mbld-att-${index}")
+            } else if (field == "attempted") {
+                this.focusElementById("scoretake-mbld-solved-${index}")
+            } else if (index > 0) {
+                this.focusElementById("scoretake-mbld-time-${index - 1}")
+            } else {
+                this.focusElementById("scoretake-comp-search")
+            }
+            return true
+        }
+        if (key == "+" || key == "Enter" || key == "ArrowDown") {
+            if (field == "solved") {
+                this.focusElementById("scoretake-mbld-att-${index}")
+            } else if (field == "attempted") {
+                this.focusElementById("scoretake-mbld-time-${index}")
+            } else if (index + 1 < solveCount) {
+                this.focusElementById("scoretake-mbld-solved-${index + 1}")
+            } else if (key == "Enter") {
+                this.submitOrBatchCurrentResult(false)
+            } else {
+                this.focusElementById("scoretake-submit-btn")
+            }
+            return true
+        }
+        return false
+    }
+
+    fun requestDestructiveAction(
+        title: String,
+        message: String,
+        confirmLabel: String,
+        actionType: String,
+        targetStr: String = "",
+        targetId: Int = 0,
+        secondaryId: Int = 0,
+        flag: Boolean = false
+    ) {
+        val obj: Any = JSON.parse("{}")
+        obj["title"] = title
+        obj["message"] = message
+        obj["confirmLabel"] = confirmLabel
+        obj["actionType"] = actionType
+        obj["targetStr"] = targetStr
+        obj["targetId"] = targetId
+        obj["secondaryId"] = secondaryId
+        obj["flag"] = flag
+        this.pendingDestructiveConfirm.value = obj
+    }
+
+    fun cancelDestructiveAction() {
+        this.pendingDestructiveConfirm.value = null
+    }
+
+    fun executeDestructiveAction() {
+        val req: Any = this.pendingDestructiveConfirm.value
+        if (req == null) {
+            return
+        }
+        val act: String = "${req["actionType"]}"
+        val tStr: String = "${req["targetStr"]}"
+        val tId: Int = req["targetId"]
+        val sId: Int = req["secondaryId"]
+        val fl: Boolean = req["flag"] == true
+        this.pendingDestructiveConfirm.value = null
+
+        if (act == "round_clear") {
+            this.runRoundLifecycleAction(tStr, "clear")
+        } else if (act == "round_close") {
+            this.runRoundLifecycleAction(tStr, "close")
+        } else if (act == "clear_competitor") {
+            this.clearSelectedCompetitor()
+        } else if (act == "quit_person") {
+            this.quitPersonFromCurrentRound(tId)
+        } else if (act == "quit_and_replace") {
+            this.quitAndReplacePerson(tId, sId)
+        } else if (act == "bulk_quit") {
+            this.bulkQuitSelectedCompetitors(fl)
+        } else if (act == "remove_scoretaker") {
+            this.removeScoretakerFromCurrentComp(tId)
         }
     }
 
@@ -912,11 +1105,31 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             }
     }
 
+    fun findRoundInfoById(roundId: String): Any {
+        for (r in this.compVm.compRounds.value) {
+            if (r.id == roundId) {
+                return r
+            }
+        }
+        return null
+    }
+
     fun runRoundLifecycleAction(roundId: String, action: String) {
         val comp: Any = this.compVm.selectedCompetition.value
         if (comp == null || !this.compVm.canEditSelectedComp.value) {
             this.adminActionStatus.value = "Only scoretakers, organizers, or delegates for this competition can manage rounds."
             return
+        }
+        // Hard WCA Regulation enforcement before opening a subsequent round (Reg 9m1-9m3, 9p1, 9v5)
+        if (action == "open") {
+            val targetRound: Any = this.findRoundInfoById(roundId)
+            val check: Any = validateOpenNextRound(targetRound, this.compVm.compRounds.value)
+            if (check["allowed"] != true) {
+                this.adminActionStatus.value = "${check["reason"]}"
+                this.scoretakeFeedback.value = "${check["reason"]}"
+                this.scoretakeFeedbackIsError.value = true
+                return
+            }
         }
         if (comp.isDemo) {
             this.adminActionStatus.value = "Demo Sandbox: '${action}' simulated for ${roundId}."
@@ -927,6 +1140,7 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             this.auth.authModalOpen.value = true
             return
         }
+        this.isRunningAdminAction.value = true
         this.adminActionStatus.value = "Running ${action} on ${roundId}..."
         var p: Any = null
         if (action == "open") {
@@ -937,9 +1151,11 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             p = closeLiveRound(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, roundId)
         }
         p.then { ok ->
+            this.isRunningAdminAction.value = false
             this.adminActionStatus.value = "Success: ${action} completed for ${roundId}."
             this.compVm.loadCompetitionDetails(comp, roundId)
         }.catch { err ->
+            this.isRunningAdminAction.value = false
             this.adminActionStatus.value = "Action failed: ${err}"
         }
     }
@@ -970,6 +1186,19 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         val comp: Any = this.compVm.selectedCompetition.value
         val rId: String = this.compVm.selectedRoundId.value
         if (comp == null || rId.length == 0 || !this.compVm.canEditSelectedComp.value) {
+            return
+        }
+        // Hard WCA Reg 9p1 enforcement: adding a competitor into Round 2+ must NEVER exceed
+        // floor(prevCompleted * 0.75) (at least 25% of preceding round eliminated).
+        // Replacing withdrawn qualifiers (even down to the last seed) is allowed as long as total stays <= maxAllowed!
+        val payload: Any = this.compVm.currentRoundPayload.value
+        val targetRound: Any = this.findRoundInfoById(rId)
+        val curCount: Int = if (payload != null) payload.competitors.length else 0
+        val addCheck: Any = validateAddCompetitorToRound(targetRound, this.compVm.compRounds.value, curCount + 1)
+        if (addCheck["allowed"] != true) {
+            this.adminActionStatus.value = "${addCheck["reason"]}"
+            this.scoretakeFeedback.value = "${addCheck["reason"]}"
+            this.scoretakeFeedbackIsError.value = true
             return
         }
         if (comp.isDemo) {
@@ -1024,6 +1253,19 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         val comp: Any = this.compVm.selectedCompetition.value
         val rId: String = this.compVm.selectedRoundId.value
         if (comp == null || rId.length == 0 || !this.compVm.canEditSelectedComp.value || quitRegId <= 0 || replacementRegId <= 0) {
+            return
+        }
+        // Quit & Replace keeps net competitor count unchanged (curCount - 1 + 1 = curCount):
+        // allowed whenever curCount <= floor(prevCompleted * 0.75) (e.g. 75 of 100 even down to last seed!),
+        // blocked if the round currently exceeds the Reg 9p1 cap (must quit without replacing first).
+        val payload: Any = this.compVm.currentRoundPayload.value
+        val targetRound: Any = this.findRoundInfoById(rId)
+        val curCount: Int = if (payload != null) payload.competitors.length else 0
+        val repCheck: Any = validateAddCompetitorToRound(targetRound, this.compVm.compRounds.value, curCount)
+        if (repCheck["allowed"] != true) {
+            this.adminActionStatus.value = "${repCheck["reason"]}"
+            this.scoretakeFeedback.value = "${repCheck["reason"]}"
+            this.scoretakeFeedbackIsError.value = true
             return
         }
         if (comp.isDemo) {
@@ -1090,32 +1332,56 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         if (comp == null || rId.length == 0 || !this.compVm.canEditSelectedComp.value || targets.length == 0) {
             return PromiseCtor.resolve(0)
         }
+        val payload: Any = this.compVm.currentRoundPayload.value
+        val targetRound: Any = this.findRoundInfoById(rId)
+        val curCount: Int = if (payload != null) payload.competitors.length else 0
+        // Calculate maximum replacements permitted under Reg 9p1 after quitting `targets.length` competitors
+        var maxReplacementsAllowed: Int = targets.length
+        if (advanceReplacements) {
+            val checkBase: Any = validateAddCompetitorToRound(targetRound, this.compVm.compRounds.value, curCount)
+            val regMaxAllowed: Int = checkBase["maxAllowed"]
+            if (regMaxAllowed > 0) {
+                val afterQuitCount: Int = if (curCount > targets.length) (curCount - targets.length) else 0
+                val slotsAvailable: Int = if (regMaxAllowed > afterQuitCount) (regMaxAllowed - afterQuitCount) else 0
+                if (slotsAvailable < maxReplacementsAllowed) {
+                    maxReplacementsAllowed = slotsAvailable
+                }
+            }
+        }
         if (comp.isDemo) {
             for (regId in targets) {
                 demoSandbox.quitDemoCompetitor(rId, regId)
             }
-            if (advanceReplacements) {
+            var addedCnt: Int = 0
+            if (advanceReplacements && maxReplacementsAllowed > 0) {
                 val addable: List<LiveCompetitor> = demoSandbox.getDemoAddableCompetitors(rId)
                 var ai: Int = 0
-                while (ai < targets.length && ai < addable.length) {
+                while (ai < maxReplacementsAllowed && ai < addable.length) {
                     demoSandbox.addDemoCompetitor(rId, addable[ai].id)
+                    addedCnt = addedCnt + 1
                     ai = ai + 1
                 }
             }
             val cnt: Int = targets.length
             this.selectedQuitRegIds.value = listOf()
             this.nextIfQuitPreview.value = listOf()
-            this.adminActionStatus.value = if (advanceReplacements) "Bulk quit ${cnt} competitor(s) and advanced replacement(s) (Reg 9p3)." else "Bulk quit ${cnt} competitor(s) from ${rId}."
+            this.quitModalOpen.value = false
+            this.quitSearchQuery.value = ""
+            this.adminActionStatus.value = if (advanceReplacements) "Bulk quit ${cnt} competitor(s) and advanced ${addedCnt} replacement(s) (Reg 9p3)." else "Bulk quit ${cnt} competitor(s) from ${rId}."
             this.compVm.loadRoundData(comp, rId, true)
             return PromiseCtor.resolve(cnt)
         }
         this.adminActionStatus.value = "Bulk quitting ${targets.length} competitor(s)..."
         var pAdvIds: Any = null
-        if (advanceReplacements) {
+        if (advanceReplacements && maxReplacementsAllowed > 0) {
             pAdvIds = fetchNextIfQuit(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, rId, targets)
                 .then { list ->
                     var ids: List<Int> = listOf()
-                    for (c in list) { ids = ids.concat(listOf(c.id)) }
+                    for (c in list) {
+                        if (ids.length < maxReplacementsAllowed) {
+                            ids = ids.concat(listOf(c.id))
+                        }
+                    }
                     return ids
                 }
                 .catch { err -> listOf<Int>() }
@@ -1127,6 +1393,8 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
                 .then { ok ->
                     this.selectedQuitRegIds.value = listOf()
                     this.nextIfQuitPreview.value = listOf()
+                    this.quitModalOpen.value = false
+                    this.quitSearchQuery.value = ""
                     this.adminActionStatus.value = if (advIds.length > 0) "Bulk quit ${targets.length} and advanced ${advIds.length} replacement(s) (Reg 9p3)." else "Bulk quit ${targets.length} competitor(s) from ${rId}."
                     this.compVm.loadRoundData(comp, rId, true)
                     this.loadAddableForCurrentRound()

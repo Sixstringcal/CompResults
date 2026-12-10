@@ -25,19 +25,19 @@ fun findPodiumComp(comps: List<LiveCompetitor>, regId: Int): Any {
 
 fun podiumRankBg(pos: Int): String {
     return when (pos) {
-        1 -> "#FFF8E1"
-        2 -> "#F5F5F5"
-        3 -> "#FBE9E7"
+        1 -> "var(--podium-gold-bg, #FFF8E1)"
+        2 -> "var(--podium-silver-bg, #F5F5F5)"
+        3 -> "var(--podium-bronze-bg, #FBE9E7)"
         else -> "transparent"
     }
 }
 
 fun podiumRankColor(pos: Int): String {
     return when (pos) {
-        1 -> "#F57F17"
-        2 -> "#616161"
-        3 -> "#BF360C"
-        else -> "#616161"
+        1 -> "var(--podium-gold-text, #E65100)"
+        2 -> "var(--podium-silver-text, #616161)"
+        3 -> "var(--podium-bronze-text, #BF360C)"
+        else -> "var(--text-secondary, #616161)"
     }
 }
 

@@ -116,9 +116,37 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         return "/comp/${encComp}"
     }
 
+    fun syncDocumentTitle() {
+        try {
+            val doc: Any = document
+            if (doc == null) {
+                return
+            }
+            if (this.currentView.value != "competition" || this.selectedCompetition.value == null) {
+                doc.title = "CompResults — Live WCA Competition Results"
+                return
+            }
+            val comp: Any = this.selectedCompetition.value
+            val compName: String = if (comp.shortName != null && "${comp.shortName}".length > 0) "${comp.shortName}" else "${comp.name}"
+            val tab: String = this.competitionTab.value
+            if (tab == "person" && this.selectedPerson.value != null) {
+                doc.title = "${this.selectedPerson.value.name} · ${compName} — CompResults"
+            } else if (tab == "podiums") {
+                doc.title = "Podiums · ${compName} — CompResults"
+            } else if (tab == "scoretake") {
+                val rId: String = this.selectedRoundId.value
+                doc.title = if (rId.length > 0) "Scoretaking ${rId} · ${compName} — CompResults" else "Scoretaking · ${compName} — CompResults"
+            } else {
+                val rId: String = this.selectedRoundId.value
+                doc.title = if (rId.length > 0) "${rId} · ${compName} — CompResults" else "${compName} — CompResults"
+            }
+        } catch (e: Error) {}
+    }
+
     fun syncCompetitionHash() {
         val comp: Any = this.selectedCompetition.value
         if (comp == null) {
+            this.syncDocumentTitle()
             return
         }
         val path: String = this.buildCompetitionHash(
@@ -128,6 +156,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             this.selectedPersonRegId.value
         )
         this.setHash(path)
+        this.syncDocumentTitle()
     }
 
     fun parseHashRoute(hash: String): Any {
@@ -232,6 +261,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.selectedPersonRegId.value = 0
         this.pendingDesiredTab = ""
         this.setHash("/")
+        this.syncDocumentTitle()
     }
 
     fun refreshEditPermissionsForSelectedComp(): Any {
@@ -736,6 +766,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         if (comp.isDemo) {
             this.selectedPerson.value = demoSandbox.getPersonOverview(registrationId)
             this.isLoadingPerson.value = false
+            this.syncDocumentTitle()
             return
         }
         if (comp.source == "ilr") {
@@ -743,6 +774,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 .then { person ->
                     this.selectedPerson.value = person
                     this.isLoadingPerson.value = false
+                    this.syncDocumentTitle()
                 }
                 .catch { err ->
                     val p: Any = this.currentRoundPayload.value
