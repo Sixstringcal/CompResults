@@ -128,35 +128,43 @@ fun runDemoAndViewModelTests(runner: TestSuiteRunner): Any {
                 }
             },
             {
-                runner.testSync("AppViewModel highlight deduplication prioritizes records and sorts newest first") {
+                runner.testSync("AppViewModel highlight deduplication keeps only records and wins, prioritizing records first") {
                     val vm: AppViewModel = AppViewModel()
-                    val h1: NewResultHighlight = NewResultHighlight("c1", "Comp 1", "333", "333-r1", "a", "Alice", "US", "", 1, 500, 600, "", "", "2026-12-07T12:00:00Z", "recent", "ilr")
-                    val h2: NewResultHighlight = NewResultHighlight("c2", "Comp 2", "666", "666-r2", "m", "Tymon", "PL", "", 2, 5661, 6563, "WR", "", "2026-12-06T12:00:00Z", "record", "wca_live")
-                    val h2Dup: NewResultHighlight = NewResultHighlight("c2", "Comp 2", "666", "666-r2", "m", "Tymon", "PL", "", 2, 5661, 6563, "WR", "", "2026-12-06T12:00:00Z", "record", "wca_live")
+                    val hRecent: NewResultHighlight = NewResultHighlight("c1", "Comp 1", "333", "333-r1", "a", "Alice", "US", "", 1, 500, 600, "", "", "2026-12-07T12:00:00Z", "recent", "ilr")
+                    val hWin: NewResultHighlight = NewResultHighlight("c1", "Comp 1", "333", "333-r2", "a", "Bob Winner", "US", "", 3, 450, 520, "", "", "2026-12-07T13:00:00Z", "podium", "ilr")
+                    val hRec: NewResultHighlight = NewResultHighlight("c2", "Comp 2", "666", "666-r2", "m", "Tymon", "PL", "", 2, 5661, 6563, "WR", "", "2026-12-06T12:00:00Z", "record", "wca_live")
+                    val hRecDup: NewResultHighlight = NewResultHighlight("c2", "Comp 2", "666", "666-r2", "m", "Tymon", "PL", "", 2, 5661, 6563, "WR", "", "2026-12-06T12:00:00Z", "record", "wca_live")
 
-                    val result: List<NewResultHighlight> = vm.dedupeAndSortHighlights(listOf(h1, h2, h2Dup))
+                    val result: List<NewResultHighlight> = vm.dedupeAndSortHighlights(listOf(hRecent, hWin, hRec, hRecDup))
                     assertEqual(result.length, 2)
                     assertEqual(result[0].kind, "record")
-                    assertEqual(result[1].kind, "recent")
+                    assertEqual(result[1].kind, "podium")
                 }
             },
             {
-                runner.testAsync("AppViewModel.loadHomeData uses WCA ILR Results API exclusively (never WCA Live GraphQL)") {
+                runner.testAsync("AppViewModel.loadHomeData merges ILR, WCA Live, and CubingChina (preferring ILR on duplicates) with only records and wins") {
                     val vm: AppViewModel = AppViewModel()
                     val g: Any = globalThis
                     val PromiseCtor: Any = g["Promise"]
                     val origFetch: Any = g["fetch"]
                     val requestedUrls: Any = JSON.parse("[]")
+                    val todayIso: String = Date().toISOString().substring(0, 10)
 
                     val mockFetch: Any = { url, opts ->
                         val u: String = "${url}"
                         requestedUrls.push(u)
                         if (u.includes("/api/v1/competitions/live")) {
-                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"in_progress\":[{\"id\":\"LiveILR2026\",\"name\":\"Live ILR 2026\",\"start_date\":\"2026-12-07\",\"end_date\":\"2026-12-07\",\"city\":\"Marietta\",\"country_iso2\":\"US\",\"event_ids\":[\"333\"],\"main_event_id\":\"333\"}],\"past\":[{\"id\":\"PastILR2026\",\"name\":\"Past ILR 2026\",\"start_date\":\"2026-12-06\",\"end_date\":\"2026-12-06\",\"city\":\"Palo Alto\",\"country_iso2\":\"US\",\"event_ids\":[\"sq1\"],\"main_event_id\":\"sq1\"}],\"upcoming\":[]}"), 200))
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"in_progress\":[{\"id\":\"LiveILR2026\",\"name\":\"Live ILR 2026\",\"start_date\":\"${todayIso}\",\"end_date\":\"${todayIso}\",\"city\":\"Marietta\",\"country_iso2\":\"US\",\"event_ids\":[\"333\"],\"main_event_id\":\"333\"}],\"past\":[{\"id\":\"PastILR2026\",\"name\":\"Past ILR 2026\",\"start_date\":\"2026-12-06\",\"end_date\":\"2026-12-06\",\"city\":\"Palo Alto\",\"country_iso2\":\"US\",\"event_ids\":[\"sq1\"],\"main_event_id\":\"sq1\"}],\"upcoming\":[]}"), 200))
+                        } else if (u.includes("live.worldcubeassociation.org/api")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"data\":{\"competitions\":[{\"id\":\"9001\",\"name\":\"Live ILR 2026\",\"startDate\":\"${todayIso}\",\"endDate\":\"${todayIso}\",\"venues\":[{\"country\":{\"iso2\":\"US\"}}]},{\"id\":\"9002\",\"name\":\"WCA Live Open 2026\",\"startDate\":\"${todayIso}\",\"endDate\":\"${todayIso}\",\"venues\":[{\"country\":{\"iso2\":\"DE\"}}]}],\"recentRecords\":[{\"id\":\"rec1\",\"type\":\"single\",\"tag\":\"CR\",\"attemptResult\":311,\"result\":{\"id\":\"res1\",\"best\":311,\"average\":480,\"singleRecordTag\":\"CR\",\"averageRecordTag\":null,\"person\":{\"id\":1,\"name\":\"WCA Live Record\",\"wcaId\":\"2020WLIV01\",\"country\":{\"iso2\":\"DE\"}},\"round\":{\"id\":\"r1\",\"number\":1,\"name\":\"Final\",\"format\":{\"id\":\"a\",\"numberOfAttempts\":5},\"competitionEvent\":{\"event\":{\"id\":\"333\",\"name\":\"3x3x3\"},\"competition\":{\"id\":\"9002\",\"name\":\"WCA Live Open 2026\",\"startDate\":\"${todayIso}\",\"endDate\":\"${todayIso}\"}}}}}]}}"), 200))
+                        } else if (u.includes("/api/v0/competitions?country_iso2=CN")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[{\"id\":\"ChinaOpen2026\",\"name\":\"China Open 2026\",\"start_date\":\"${todayIso}\",\"end_date\":\"${todayIso}\",\"city\":\"Beijing\",\"website\":\"https://cubing.com/competition/China-Open-2026\",\"event_ids\":[\"333\"]}]"), 200))
                         } else if (u.includes("/live/podiums")) {
                             return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[{\"id\":\"333-r1\",\"format\":\"a\",\"competitors\":[{\"id\":10,\"registrant_id\":1,\"name\":\"ILR Record Holder\",\"country_iso2\":\"US\",\"wca_id\":\"2020ILRR01\"},{\"id\":11,\"registrant_id\":2,\"name\":\"Personal Best Only\",\"country_iso2\":\"US\",\"wca_id\":\"2020PBON01\"}],\"results\":[{\"global_pos\":1,\"local_pos\":1,\"registration_id\":10,\"best\":412,\"average\":498,\"single_record_tag\":\"NR\",\"average_record_tag\":null,\"last_attempt_entered_at\":\"2026-12-07T18:00:00Z\",\"attempts\":[{\"attempt_number\":1,\"value\":412}]},{\"global_pos\":2,\"local_pos\":2,\"registration_id\":11,\"best\":650,\"average\":710,\"single_record_tag\":\"PR\",\"average_record_tag\":\"PR\",\"last_attempt_entered_at\":\"2026-12-07T18:05:00Z\",\"attempts\":[{\"attempt_number\":1,\"value\":650}]}]},{\"id\":\"222-r1\",\"format\":\"a\",\"competitors\":[{\"id\":12,\"registrant_id\":3,\"name\":\"Side Event Winner\",\"country_iso2\":\"US\",\"wca_id\":\"2020SIDE01\"}],\"results\":[{\"global_pos\":1,\"local_pos\":1,\"registration_id\":12,\"best\":150,\"average\":210,\"single_record_tag\":null,\"average_record_tag\":null,\"last_attempt_entered_at\":\"2026-12-07T18:10:00Z\",\"attempts\":[{\"attempt_number\":1,\"value\":150}]}]}]"), 200))
                         } else if (u.includes("/api/v1/competitions/PastILR2026/results")) {
                             return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[{\"wcif_id\":\"sq1-r2\",\"event_id\":\"sq1\",\"format_id\":\"a\",\"results\":[{\"id\":501,\"name\":\"Official NR Holder\",\"country_iso2\":\"GB\",\"wca_id\":\"2021OFFR01\",\"best\":480,\"average\":555,\"regional_single_record\":null,\"regional_average_record\":\"NR\"},{\"id\":502,\"name\":\"No Record Comp\",\"country_iso2\":\"US\",\"wca_id\":\"2021NORE01\",\"best\":900,\"average\":1050,\"regional_single_record\":null,\"regional_average_record\":null}]}]"), 200))
+                        } else if (u.includes("/api/v1/competitions/ChinaOpen2026/results")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
                         } else {
                             return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"rounds\":[]}"), 200))
                         }
@@ -169,24 +177,31 @@ fun runDemoAndViewModelTests(runner: TestSuiteRunner): Any {
                         .then { waited ->
                             g["fetch"] = origFetch
                             assertEqual(vm.ilrCount.value, 2)
-                            assertEqual(vm.wcaLiveCount.value, 0)
-                            assertEqual(vm.cubingChinaCount.value, 0)
-                            assertEqual(vm.inProgressComps.value.length, 1)
+                            assertEqual(vm.wcaLiveCount.value, 1) // 1 duplicate skipped, 1 non-ILR kept!
+                            assertEqual(vm.cubingChinaCount.value, 1)
+                            assertEqual(vm.inProgressComps.value.length, 3) // ILR + WCA Live + CubingChina!
                             assertEqual(vm.pastComps.value.length, 1)
-                            assertEqual(listHasUrlMatching(requestedUrls, "live.worldcubeassociation.org"), false)
+                            assertOk(listHasUrlMatching(requestedUrls, "live.worldcubeassociation.org/api"), "Expected WCA Live GraphQL endpoint")
                             assertOk(listHasUrlMatching(requestedUrls, "/api/v1/competitions/live"), "Expected ILR live endpoint")
-                            assertOk(listHasUrlMatching(requestedUrls, "/api/v1/competitions/PastILR2026/results"), "Expected v1 results endpoint")
-                            assertOk(vm.newResultHighlights.value.length >= 2, "Expected highlights")
-                            assertEqual(vm.newResultHighlights.value[0].source, "ilr")
+                            assertOk(listHasUrlMatching(requestedUrls, "/api/v0/competitions?country_iso2=CN"), "Expected CubingChina discovery endpoint")
+                            assertOk(vm.newResultHighlights.value.length >= 3, "Expected highlights across ILR & WCA Live")
 
                             var hasOfficialNr: Boolean = false
+                            var hasWcaLiveCr: Boolean = false
                             var hasPbOnly: Boolean = false
                             var hasAnyPr: Boolean = false
+                            var hasAnyRecent: Boolean = false
                             var hasMainGold: Boolean = false
                             var hasSideGold: Boolean = false
                             for (h in vm.newResultHighlights.value) {
+                                if (h.kind == "recent") {
+                                    hasAnyRecent = true
+                                }
                                 if (h.kind == "record" && h.competitorName == "Official NR Holder" && h.averageRecordTag == "NR") {
                                     hasOfficialNr = true
+                                }
+                                if (h.kind == "record" && h.source == "wca_live" && h.competitorName == "WCA Live Record") {
+                                    hasWcaLiveCr = true
                                 }
                                 if (h.competitorName == "Personal Best Only") {
                                     hasPbOnly = true
@@ -202,8 +217,10 @@ fun runDemoAndViewModelTests(runner: TestSuiteRunner): Any {
                                 }
                             }
                             assertEqual(hasOfficialNr, true)
+                            assertEqual(hasWcaLiveCr, true)
                             assertEqual(hasPbOnly, false)
                             assertEqual(hasAnyPr, false)
+                            assertEqual(hasAnyRecent, false)
                             assertEqual(hasMainGold, true)
                             assertEqual(hasSideGold, false)
                             return null

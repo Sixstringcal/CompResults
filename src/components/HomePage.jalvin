@@ -282,6 +282,14 @@ component fun CompetitionTableRow(
                         modifier = Modifier.Default.fontSize(12)
                     )
                 }
+                if (comp.source == "wca_live" || comp.source == "cubingchina") {
+                    Text(
+                        text = "·  ${platformLabel(comp.source)}",
+                        style = TextStyle.bodySmall,
+                        color = "var(--text-faint, #9E9E9E)",
+                        modifier = Modifier.Default.fontSize(12)
+                    )
+                }
             }
 
             if (comp.eventIds.length > 0) {
@@ -382,7 +390,6 @@ component fun HomePage(
     for (h in highlights) {
         val isOfficialRec: Boolean = isOfficialRecordTag(h.singleRecordTag) || isOfficialRecordTag(h.averageRecordTag)
         val kindOk: Boolean = (highlightFilter == "records" && h.kind == "record" && isOfficialRec) ||
-            (highlightFilter == "recent" && h.kind == "recent") ||
             (highlightFilter == "podiums" && h.kind == "podium")
         val platOk: Boolean = highlightPlatformFilter == "all" || h.source == highlightPlatformFilter
         if (kindOk && platOk && filteredHighlights.length < 18) {
@@ -673,8 +680,7 @@ component fun HomePage(
                         wrap = true
                     ) {
                         SegmentedTab(label = tr(locale, "records"), active = highlightFilter == "records", onClick = { onHighlightFilterChange("records") })
-                        SegmentedTab(label = tr(locale, "latest"), active = highlightFilter == "recent", onClick = { onHighlightFilterChange("recent") })
-                        SegmentedTab(label = tr(locale, "podiums"), active = highlightFilter == "podiums", onClick = { onHighlightFilterChange("podiums") })
+                        SegmentedTab(label = tr(locale, "wins"), active = highlightFilter == "podiums", onClick = { onHighlightFilterChange("podiums") })
                     }
 
                     if (isLoadingHighlights && filteredHighlights.length == 0) {

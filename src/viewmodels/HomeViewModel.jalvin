@@ -12,9 +12,10 @@ import src.models.WcaModels.CompetitionActivityBadge
 import src.utils.WcaEvents.isOfficialRecordTag
 import src.services.WcaApiService.fetchLiveCompetitions
 import src.services.WcaApiService.fetchCompetitionRounds
-import src.services.WcaApiService.fetchRoundResults
 import src.services.WcaApiService.fetchCompetitionPodiums
 import src.services.WcaApiService.fetchCompetitionOfficialRecords
+import src.services.ExternalPlatformsService.fetchWcaLiveHomeBundle
+import src.services.ExternalPlatformsService.fetchCubingChinaCompetitions
 import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
 import src.viewmodels.AuthViewModel.AuthViewModel
 
@@ -31,7 +32,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
     val isLoadingHighlights = MutableStateFlow(false)
     val newResultHighlights = MutableStateFlow(listOf<NewResultHighlight>())
     val activityBadges = MutableStateFlow(listOf<CompetitionActivityBadge>())
-    val highlightFilter = MutableStateFlow("records") // "records" | "recent" | "podiums"
+    val highlightFilter = MutableStateFlow("records") // "records" | "podiums" (Wins)
     val highlightPlatformFilter = MutableStateFlow("all") // "all" | "ilr" | "wca_live" | "cubingchina"
 
     val ilrCount = MutableStateFlow(0)
@@ -50,17 +51,34 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
         return null
     }
 
+    fun compDedupKey(c: CompetitionSummary): String {
+        return "${c.name.trim().toLowerCase()}|${c.startDate}"
+    }
+
     fun loadHomeData(): Any {
         this.isLoadingHome.value = true
         this.homeError.value = ""
         this.isLoadingHighlights.value = true
 
-        return fetchLiveCompetitions(this.auth.apiEnv.value)
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+
+        val pIlr: Any = fetchLiveCompetitions(this.auth.apiEnv.value)
             .catch { err ->
                 this.homeError.value = "WCA ILR API error (${err})."
                 return null
             }
-            .then { ilrResp ->
+        val pWcaLive: Any = fetchWcaLiveHomeBundle()
+            .catch { err -> null }
+        val pCc: Any = fetchCubingChinaCompetitions()
+            .catch { err -> listOf<CompetitionSummary>() }
+
+        return PromiseCtor.all(listOf(pIlr, pWcaLive, pCc))
+            .then { triple ->
+                val ilrResp: Any = triple[0]
+                val wcaLiveBundle: Any = triple[1]
+                val ccList: List<CompetitionSummary> = if (triple[2] != null) triple[2] else listOf()
+
                 var ilrInProg: List<CompetitionSummary> = listOf()
                 var ilrPast: List<CompetitionSummary> = listOf()
                 var ilrUp: List<CompetitionSummary> = listOf()
@@ -70,13 +88,80 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                     ilrPast = ilrResp.past
                     ilrUp = ilrResp.upcoming
                     this.ilrCount.value = ilrInProg.length + ilrPast.length + ilrUp.length
+                } else {
+                    this.ilrCount.value = 0
                 }
-                this.wcaLiveCount.value = 0
-                this.cubingChinaCount.value = 0
 
-                val sortedInProg: List<CompetitionSummary> = ilrInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
-                val sortedPast: List<CompetitionSummary> = ilrPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
-                val sortedUp: List<CompetitionSummary> = ilrUp.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
+                // Deduplicate across ILR, WCA Live, and CubingChina (preferring ILR when a comp is on both)
+                val seenKeys: Any = JSON.parse("{}")
+                val seenIds: Any = JSON.parse("{}")
+                var mergedInProg: List<CompetitionSummary> = listOf()
+                var mergedPast: List<CompetitionSummary> = listOf()
+                var mergedUp: List<CompetitionSummary> = listOf()
+
+                for (c in ilrInProg) {
+                    seenKeys[this.compDedupKey(c)] = true
+                    seenIds[c.id] = true
+                    mergedInProg = mergedInProg.concat(listOf(c))
+                }
+                for (c in ilrUp) {
+                    seenKeys[this.compDedupKey(c)] = true
+                    seenIds[c.id] = true
+                    mergedUp = mergedUp.concat(listOf(c))
+                }
+                for (c in ilrPast) {
+                    seenKeys[this.compDedupKey(c)] = true
+                    seenIds[c.id] = true
+                    mergedPast = mergedPast.concat(listOf(c))
+                }
+
+                var wlAdded: Int = 0
+                var seedRecs: List<NewResultHighlight> = listOf()
+                if (wcaLiveBundle != null && wcaLiveBundle.competitions != null) {
+                    for (wc in wcaLiveBundle.competitions) {
+                        val k: String = this.compDedupKey(wc)
+                        if (!seenKeys[k] && !seenIds[wc.externalId]) {
+                            seenKeys[k] = true
+                            seenIds[wc.id] = true
+                            wlAdded = wlAdded + 1
+                            if (wc.status == "in_progress") {
+                                mergedInProg = mergedInProg.concat(listOf(wc))
+                            } else if (wc.status == "upcoming") {
+                                mergedUp = mergedUp.concat(listOf(wc))
+                            } else {
+                                mergedPast = mergedPast.concat(listOf(wc))
+                            }
+                        }
+                    }
+                    if (wcaLiveBundle.records != null) {
+                        seedRecs = wcaLiveBundle.records
+                    }
+                }
+                this.wcaLiveCount.value = wlAdded
+
+                var ccAdded: Int = 0
+                var ccIncluded: List<CompetitionSummary> = listOf()
+                for (cc in ccList) {
+                    val k: String = this.compDedupKey(cc)
+                    if (!seenKeys[k] && !seenIds[cc.externalId] && !seenIds[cc.id]) {
+                        seenKeys[k] = true
+                        seenIds[cc.externalId] = true
+                        ccAdded = ccAdded + 1
+                        ccIncluded = ccIncluded.concat(listOf(cc))
+                        if (cc.status == "in_progress") {
+                            mergedInProg = mergedInProg.concat(listOf(cc))
+                        } else if (cc.status == "upcoming") {
+                            mergedUp = mergedUp.concat(listOf(cc))
+                        } else {
+                            mergedPast = mergedPast.concat(listOf(cc))
+                        }
+                    }
+                }
+                this.cubingChinaCount.value = ccAdded
+
+                val sortedInProg: List<CompetitionSummary> = mergedInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
+                val sortedPast: List<CompetitionSummary> = mergedPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
+                val sortedUp: List<CompetitionSummary> = mergedUp.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
 
                 this.inProgressComps.value = sortedInProg
                 this.pastComps.value = sortedPast
@@ -84,7 +169,9 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 this.isLoadingHome.value = false
                 this.lastUpdatedAt.value = Date().toISOString()
 
-                this.loadNewResultsSummary(sortedInProg, sortedPast, listOf<CompetitionSummary>(), listOf<NewResultHighlight>())
+                val ilrInProgSorted: List<CompetitionSummary> = ilrInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
+                val ilrPastSorted: List<CompetitionSummary> = ilrPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
+                this.loadNewResultsSummary(ilrInProgSorted, ilrPastSorted, ccIncluded, seedRecs)
             }
     }
 
@@ -92,6 +179,10 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
         val seen: Any = JSON.parse("{}")
         var unique: List<NewResultHighlight> = listOf()
         for (h in list) {
+            // Only official Records and Main-Event Wins (podiums) — never raw "recent"/"latest" solves!
+            if (h.kind != "record" && h.kind != "podium") {
+                continue
+            }
             val k: String = "${h.kind}:${h.source}:${h.competitionId}:${h.roundId}:${h.competitorName}:${h.best}:${h.average}"
             if (!seen[k]) {
                 seen[k] = true
@@ -278,59 +369,8 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 val curBadges: List<CompetitionActivityBadge> = stateObj["badges"]
                 stateObj["badges"] = curBadges.concat(listOf(badge))
 
-                if (candidateRoundId.length > 0) {
-                    return fetchRoundResults(this.auth.apiEnv.value, cItem.id, candidateRoundId)
-                        .then { payload ->
-                            val recentSorted: List<LiveResultItem> = payload.results
-                                .filter { r -> r.attempts.length > 0 && r.lastAttemptEnteredAt.length > 0 }
-                                .slice()
-                                .sort { a, b -> b.lastAttemptEnteredAt.localeCompare(a.lastAttemptEnteredAt) }
-                            var takeIdx: Int = 0
-                            while (takeIdx < recentSorted.length && takeIdx < 3) {
-                                val r: LiveResultItem = recentSorted[takeIdx]
-                                val person: Any = this.findCompInPayload(payload, r.registrationId)
-                                if (person != null) {
-                                    val sRecTag: String = if (isOfficialRecordTag(r.singleRecordTag)) r.singleRecordTag else ""
-                                    val aRecTag: String = if (isOfficialRecordTag(r.averageRecordTag)) r.averageRecordTag else ""
-                                    val isRec: Boolean = sRecTag.length > 0 || aRecTag.length > 0
-                                    localHighlights = localHighlights.concat(
-                                        listOf(
-                                            NewResultHighlight(
-                                                competitionId = cItem.id,
-                                                competitionName = cItem.shortName,
-                                                eventId = payload.eventId,
-                                                roundId = payload.id,
-                                                format = payload.format,
-                                                competitorName = person.name,
-                                                countryIso2 = person.countryIso2,
-                                                wcaId = person.wcaId,
-                                                registrationId = r.registrationId,
-                                                best = r.best,
-                                                average = r.average,
-                                                singleRecordTag = sRecTag,
-                                                averageRecordTag = aRecTag,
-                                                enteredAt = r.lastAttemptEnteredAt,
-                                                kind = if (isRec) "record" else "recent",
-                                                source = "ilr",
-                                                externalRoundId = payload.id,
-                                                externalCompId = cItem.id
-                                            )
-                                        )
-                                    )
-                                }
-                                takeIdx = takeIdx + 1
-                            }
-                            val curH: List<NewResultHighlight> = stateObj["highlights"]
-                            stateObj["highlights"] = curH.concat(localHighlights)
-                        }
-                        .catch { err ->
-                            val curH: List<NewResultHighlight> = stateObj["highlights"]
-                            stateObj["highlights"] = curH.concat(localHighlights)
-                        }
-                } else {
-                    val curH: List<NewResultHighlight> = stateObj["highlights"]
-                    stateObj["highlights"] = curH.concat(localHighlights)
-                }
+                val curH: List<NewResultHighlight> = stateObj["highlights"]
+                stateObj["highlights"] = curH.concat(localHighlights)
             }
             taskPromises = taskPromises.concat(listOf(task))
         }
