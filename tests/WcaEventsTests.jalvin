@@ -32,7 +32,9 @@ fun runWcaEventsTests(runner: TestSuiteRunner): Any {
                         assertOk(eventName(id).length > 0, "Missing eventName for ${id}")
                         assertOk(eventShortName(id).length > 0, "Missing eventShortName for ${id}")
                         assertOk(eventAccentColor(id).startsWith("#"), "Invalid accent color for ${id}")
-                        assertOk(eventIconDataUri(id, "#616161").startsWith("data:image/svg+xml;charset=utf-8,"), "Invalid icon URI for ${id}")
+                        val iconUri: String = eventIconDataUri(id, "#616161")
+                        assertOk(iconUri.startsWith("data:image/svg+xml;charset=utf-8,%3Csvg"), "Invalid SVG icon URI for ${id}: ${iconUri}")
+                        assertOk(!iconUri.includes("undefined"), "Icon URI must not contain undefined for ${id}")
                         val rank: Int = eventRank(id)
                         assertOk(rank > prevRank, "Expected rank(${id})=${rank} > ${prevRank}")
                         prevRank = rank

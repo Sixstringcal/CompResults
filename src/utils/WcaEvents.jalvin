@@ -294,10 +294,11 @@ fun eventIconInnerSvg(eventId: String, stroke: String): String {
 }
 
 fun eventIconDataUri(eventId: String, color: String): String {
-    val svg: String = if (isBldEvent(eventId)) {
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 500 500' width='18' height='18' fill='${color}'>${eventIconInnerSvg(eventId, color)}</svg>"
+    var svg: String = ""
+    if (isBldEvent(eventId)) {
+        svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 500 500' width='18' height='18' fill='${color}'>${eventIconInnerSvg(eventId, color)}</svg>"
     } else {
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='18' height='18'>${eventIconInnerSvg(eventId, color)}</svg>"
+        svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='18' height='18'>${eventIconInnerSvg(eventId, color)}</svg>"
     }
     return "data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"
 }

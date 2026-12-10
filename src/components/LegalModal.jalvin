@@ -11,7 +11,7 @@ component fun LegalModal(
     onClose: () -> Unit
 ) {
     if (!isOpen) {
-        return Box {}
+        return Box(modifier = Modifier.Default) {}
     }
 
     return Box(
@@ -23,17 +23,14 @@ component fun LegalModal(
             .bottom(0)
             .zIndex(950)
             .background("rgba(0, 0, 0, 0.5)")
-            .display("flex")
-            .alignItems("center")
-            .justifyContent("center")
-            .padding(16)
+            .padding(20)
+            .overflowY("auto"),
+        contentAlignment = "center"
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .maxWidth(600)
-                .maxHeight("85vh")
-                .overflow("auto")
                 .background("var(--surface, #FFFFFF)")
                 .borderRadius(6)
                 .border("1px solid var(--border, #E0E0E0)")

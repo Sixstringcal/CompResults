@@ -257,22 +257,6 @@ component fun CompetitionTableRow(
                     color = if (isHovered) "#1565C0" else "#212121",
                     modifier = Modifier.Default.fontWeight(500).fontSize(15).textAlign("left")
                 )
-                if (badge != null && badge.hasDual) {
-                    Text(
-                        text = "Dual",
-                        style = TextStyle.labelSmall,
-                        color = "#1565C0",
-                        modifier = Modifier.Default.fontSize(11).fontWeight(500)
-                    )
-                }
-                if (badge != null && badge.hasH2h) {
-                    Text(
-                        text = "H2H",
-                        style = TextStyle.labelSmall,
-                        color = "#C62828",
-                        modifier = Modifier.Default.fontSize(11).fontWeight(500)
-                    )
-                }
             }
 
             Row(spacing = 8, verticalAlignment = "center", wrap = true) {
