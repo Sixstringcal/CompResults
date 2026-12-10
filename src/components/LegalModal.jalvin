@@ -55,7 +55,8 @@ component fun LegalModal(
                         modifier = Modifier
                             .padding("5px 10px")
                             .borderRadius(4)
-                            .background("var(--chip-bg, #F5F5F5)")
+                            .background("var(--surface-alt, #F5F5F5)")
+                            .border("1px solid var(--border, #E0E0E0)")
                             .cursor("pointer")
                     ) {
                         Text(
@@ -78,7 +79,7 @@ component fun LegalModal(
                         text = "CompResults is an independent, unofficial third-party tool and is not affiliated with, endorsed by, sponsored by, or maintained by the World Cube Association (WCA). Authoritative competition results and records are always published on worldcubeassociation.org.",
                         style = TextStyle.bodySmall,
                         color = "var(--text-secondary, #616161)",
-                        modifier = Modifier.Default.fontSize(12).lineHeight(1.5)
+                        modifier = Modifier.Default.fontSize(12).lineHeight("1.5")
                     )
                 }
 
@@ -93,7 +94,7 @@ component fun LegalModal(
                         text = "CompResults runs 100% client-side in your browser with no backend server, no database, no analytics, and no tracking cookies. Public competition data is fetched directly from the WCA API by your browser under the WCA Privacy Policy (worldcubeassociation.org/privacy).",
                         style = TextStyle.bodySmall,
                         color = "var(--text-secondary, #616161)",
-                        modifier = Modifier.Default.fontSize(12).lineHeight(1.5)
+                        modifier = Modifier.Default.fontSize(12).lineHeight("1.5")
                     )
                 }
 
@@ -108,7 +109,7 @@ component fun LegalModal(
                         text = "Only UI preferences (theme, language, API environment) and, if a Delegate/Organizer/Scoretaker signs in, your WCA OAuth token are stored locally in browser localStorage. Tokens are sent solely from your browser to worldcubeassociation.org and nowhere else. Sign out or clear browser site data at any time to wipe local storage, or revoke OAuth access at worldcubeassociation.org/oauth/authorized_applications.",
                         style = TextStyle.bodySmall,
                         color = "var(--text-secondary, #616161)",
-                        modifier = Modifier.Default.fontSize(12).lineHeight(1.5)
+                        modifier = Modifier.Default.fontSize(12).lineHeight("1.5")
                     )
                 }
 
@@ -123,7 +124,7 @@ component fun LegalModal(
                         text = "Provided as-is under the MIT License without warranty of any kind. Blindfolded event SVG icons (333bf, 444bf, 555bf, 333mbf) are adapted from @cubing/icons (MIT License). Roboto font is licensed under Apache 2.0.",
                         style = TextStyle.bodySmall,
                         color = "var(--text-secondary, #616161)",
-                        modifier = Modifier.Default.fontSize(12).lineHeight(1.5)
+                        modifier = Modifier.Default.fontSize(12).lineHeight("1.5")
                     )
                 }
             }

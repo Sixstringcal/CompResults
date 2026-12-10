@@ -123,7 +123,7 @@ component fun AuthModal(
                     text = "CompResults is an independent, unofficial app (not affiliated with the WCA). Your OAuth token stays in your browser and is only sent directly to worldcubeassociation.org.",
                     style = TextStyle.bodySmall,
                     color = "#757575",
-                    modifier = Modifier.Default.fontSize(11).lineHeight(1.4)
+                    modifier = Modifier.Default.fontSize(11).lineHeight("1.4")
                 )
             }
         }
