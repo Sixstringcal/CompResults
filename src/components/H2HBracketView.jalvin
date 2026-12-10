@@ -191,13 +191,13 @@ component fun H2hMatchCard(
     }
 }
 
-fun h2hStageForRank(rank: Int): String {
+fun h2hStageForRank(rank: Int, totalCompetitors: Int = 16): String {
     return when (rank) {
         1 -> "Winner"
         2 -> "Finalist"
         3 -> "3rd place"
         4 -> "4th place"
-        else -> if (rank >= 5 && rank <= 8) "Quarterfinal" else if (rank >= 9 && rank <= 16) "Round of 16" else "Participant"
+        else -> if (rank >= 5 && rank <= 8) "Quarterfinal" else if (rank >= 9 && rank <= 12 && totalCompetitors <= 12) "Stage of 12" else if (rank >= 9 && rank <= 16) "Round of 16" else "Participant"
     }
 }
 
@@ -224,7 +224,7 @@ component fun H2HBracketView(
     onViewModeChange: (String) -> Unit,
     onSelectPerson: (Int) -> Unit
 ) {
-    val stageOrderNames: List<String> = listOf("Final", "Third Place", "Semifinal", "Quarterfinal", "Round of 16")
+    val stageOrderNames: List<String> = listOf("Final", "Third Place", "Semifinal", "Quarterfinal", "Stage of 12", "Round of 16")
 
     return Column(modifier = Modifier.fillMaxWidth(), spacing = 16) {
         Row(
@@ -235,7 +235,7 @@ component fun H2HBracketView(
             spacing = 10
         ) {
             Text(
-                text = "Head to Head knockout (Article I): ranked by stage reached, then best single (Reg 9i4).",
+                text = "Head to Head knockout (Article I): ranked by stage reached, then best single (Reg 9f16b; singles record-eligible per Reg 9i4).",
                 style = TextStyle.bodySmall,
                 color = "#616161",
                 modifier = Modifier.Default.fontSize(13)
@@ -389,7 +389,7 @@ component fun H2HBracketView(
                                     }
                                 }
 
-                                Text(text = h2hStageForRank(res.globalPos), style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.flex(1).fontSize(13))
+                                Text(text = h2hStageForRank(res.globalPos, payload.competitors.length), style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.flex(1).fontSize(13))
 
                                 Row(modifier = Modifier.width(104), horizontalArrangement = "end", verticalAlignment = "center", spacing = 5) {
                                     if (res.singleRecordTag.length > 0) {

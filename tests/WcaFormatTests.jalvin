@@ -12,9 +12,11 @@ import src.utils.WcaFormat.formatShowsAverage
 import src.utils.WcaFormat.formatCentiseconds
 import src.utils.WcaFormat.parseTimedInput
 import src.utils.WcaFormat.parseFmcInput
+import src.utils.WcaFormat.parseMbldTimeSeconds
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.computeAverage
 import src.utils.WcaFormat.computeBest
+import src.utils.WcaFormat.compareSingles
 import src.utils.WcaFormat.encodeMbld
 import src.utils.WcaFormat.decodeMbld
 import src.utils.WcaFormat.formatMbld
@@ -69,7 +71,7 @@ fun runWcaFormatTests(runner: TestSuiteRunner): Any {
                 }
             },
             {
-                runner.testSync("WCA Live-style timed input parser handles digits, formatted strings, DNF, DNS, and >=10m truncation") {
+                runner.testSync("WCA Live-style timed input parser handles digits, commas, 3-decimal truncation, invalid seconds, DNF, DNS, and >=10m truncation") {
                     assertEqual(parseTimedInput(""), 0)
                     assertEqual(parseTimedInput("0"), 0)
                     assertEqual(parseTimedInput("d"), -1)
@@ -81,7 +83,15 @@ fun runWcaFormatTests(runner: TestSuiteRunner): Any {
                     assertEqual(parseTimedInput("12345"), 8345)
                     assertEqual(parseTimedInput("1:23.45"), 8345)
                     assertEqual(parseTimedInput("12.3"), 1230)
+                    assertEqual(parseTimedInput("12.678"), 1267)
+                    assertEqual(parseTimedInput("12,67"), 1267)
+                    assertEqual(parseTimedInput("12,3"), 1230)
+                    assertEqual(parseTimedInput("12,678"), 1267)
+                    assertEqual(parseTimedInput("1:02,34"), 6234)
                     assertEqual(parseTimedInput("10:05.87"), 60500)
+                    assertEqual(parseTimedInput("10:05"), 60500)
+                    assertEqual(parseTimedInput("1:85.00"), 0)
+                    assertEqual(parseTimedInput("18500"), 0)
                 }
             },
             {
@@ -98,7 +108,7 @@ fun runWcaFormatTests(runner: TestSuiteRunner): Any {
                 }
             },
             {
-                runner.testSync("Multi-Blind (333mbf) 0DDTTTTTMM encoding, decoding, formatting, and DNF rules (Reg 9f12c & H1b)") {
+                runner.testSync("Multi-Blind (333mbf) 0DDTTTTTMM encoding, decoding, H:MM:SS/decimal parsing, and Reg 9f12c/H1b/H1d rules") {
                     val encoded: Int = encodeMbld(48, 50, 3482)
                     val decoded: Any = decodeMbld(encoded)
                     assertEqual(decoded.solved, 48)
@@ -108,43 +118,81 @@ fun runWcaFormatTests(runner: TestSuiteRunner): Any {
                     assertEqual(decoded.timeSeconds, 3482)
                     assertEqual(formatMbld(encoded), "48/50 58:02")
 
+                    assertEqual(parseMbldTimeSeconds("1:00:04"), 3604)
+                    assertEqual(parseMbldTimeSeconds("1:00:04.89"), 3604)
+                    assertEqual(parseMbldTimeSeconds("45.67"), 45)
+                    assertEqual(parseMbldTimeSeconds("45,99"), 45)
+                    assertEqual(parseMbldTimeSeconds("58:02.99"), 3482)
+                    assertEqual(parseMbldTimeSeconds("10004"), 3604)
+
                     assertEqual(encodeMbld(1, 1, 120), -1)
                     assertEqual(encodeMbld(2, 5, 600), -1)
+                    assertEqual(encodeMbld(2, 2, 0), 0)
+                    assertEqual(encodeMbld(100, 100, 3500), -1)
                     val zeroPts: Int = encodeMbld(2, 4, 600)
                     assertOk(zeroPts > 0, "2/4 should be positive valid encoding")
                     assertEqual(formatMbld(zeroPts), "2/4 10:00")
-                    assertEqual(encodeMbld(2, 2, 1500), -1)
+
+                    // Reg H1b1+ & H1d++: +2 penalties may push final time past 60:00 / 20:00 without DNF
+                    val penalized: Int = encodeMbld(10, 10, 3604)
+                    assertOk(penalized > 0, "10/10 60:04 with +2 penalties must not auto-DNF")
+                    assertEqual(formatMbld(penalized), "10/10 60:04")
+                    val mbldWarn: String = validateAttemptsWarning(listOf(penalized), "333mbf", "1", 0, listOf(), 0, 0)
+                    assertOk(mbldWarn.includes("base limit"), "Expected MBLD base time limit penalty warning")
                 }
             },
             {
-                runner.testSync("Average of 5 (a) and 2026 3BLD Best of 5 (5) compute trimmed averages accurately") {
+                runner.testSync("Average of 5 (a), 2026 3BLD Best of 5 (5), Reg 9f2 >10m rounding, and DNF/DNS tie rules") {
                     assertEqual(computeAverage(listOf(421, 389, 445, 412, 468), "a", "333"), 426)
                     assertEqual(computeAverage(listOf(1284, -1, 1342, 1219, 1390), "5", "333bf"), 1339)
                     assertEqual(computeAverage(listOf(1284, -1, -1, 1219, 1390), "5", "333bf"), -1)
                     assertEqual(computeAverage(listOf(421, 389, 445, 412, 0), "a", "333"), 0)
                     assertEqual(computeAverage(listOf(60100, 60200, 60300, 60400, 60500), "a", "555"), 60300)
+
+                    // Reg 9f2: singles >=10:00 truncated to seconds before averaging; >10:00 average rounds X.49->X, X.50->X+1
+                    assertEqual(computeAverage(listOf(59949, 60100, 60100), "m", "555bf"), 60000)
+                    assertEqual(computeAverage(listOf(59950, 60100, 60100), "m", "555bf"), 60100)
+                    assertEqual(computeAverage(listOf(60099, 60099, 60099), "m", "555bf"), 60000)
+
+                    // Reg 9f7, 9f15, I3c, I3d: DNF and DNS are tied when comparing competitors
+                    assertEqual(compareSingles(-1, -2), 0)
+                    assertEqual(compareSingles(-2, -1), 0)
+                    assertOk(compareSingles(500, -1) < 0, "Positive beats DNF")
+                    assertOk(compareSingles(500, -2) < 0, "Positive beats DNS")
                 }
             },
             {
-                runner.testSync("Mean of 3 (m), Best of 3 (3), and BPA/WPA forecast math") {
+                runner.testSync("Mean of 3 (m), Best of 3 (3), and BPA/WPA forecast math (Ao5 4-of-5 only)") {
                     assertEqual(computeAverage(listOf(6412, 6188, 6340), "m", "666"), 6313)
                     assertEqual(computeAverage(listOf(6412, -1, 6340), "m", "666"), -1)
                     assertEqual(computeBest(listOf(-1, 18625, -2)), 18625)
                     assertEqual(computeBest(listOf(-2, -1, -2)), -1)
+                    assertEqual(computeBest(listOf(-2, -2, -2)), -2)
 
                     val bpaWpa: List<Int> = computeBpaAndWpa(listOf(500, 600, 700, 800, 0), "a", "333")
                     assertEqual(bpaWpa[0], 600)
                     assertEqual(bpaWpa[1], 700)
+
+                    // Mo3 and <4-solve Ao5 must not fabricate bogus 0.01s / 1-move BPAs
+                    val mo3Bpa: List<Int> = computeBpaAndWpa(listOf(22, 24, 0), "m", "333fm")
+                    assertEqual(mo3Bpa[0], 0)
+                    assertEqual(mo3Bpa[1], 0)
+                    val earlyAo5Bpa: List<Int> = computeBpaAndWpa(listOf(500, 600, 700, 0, 0), "a", "333")
+                    assertEqual(earlyAo5Bpa[0], 0)
+                    assertEqual(earlyAo5Bpa[1], 0)
                 }
             },
             {
-                runner.testSync("Cutoff & Time Limit validation catches gaps, missed cutoffs, time limits, and 4x spreads") {
+                runner.testSync("Cutoff, Time Limit, and Reg 9f5a all-DNS validation catches gaps, missed cutoffs, limits, and 4x spreads") {
                     assertEqual(meetsCutoff(listOf(10500, 0, 0), 1, 10000), false)
                     assertEqual(meetsCutoff(listOf(9999, 0, 0), 1, 10000), true)
                     assertEqual(meetsCutoff(listOf(10500, 9500, 0, 0, 0), 2, 10000), true)
 
                     val gapWarn: String = validateAttemptsWarning(listOf(500, 0, 520, 0, 0), "333", "a", 60000, listOf(), 0, 0)
                     assertOk(gapWarn.includes("skipped attempt"), "Expected gap warning")
+
+                    val dnsWarn: String = validateAttemptsWarning(listOf(-2, -2, -2, -2, -2), "333", "a", 60000, listOf(), 0, 0)
+                    assertOk(dnsWarn.includes("Reg 9f5a"), "Expected all-DNS warning")
 
                     val cutWarn: String = validateAttemptsWarning(listOf(10500, 9000, 9100), "666", "m", 30000, listOf(), 1, 10000)
                     assertOk(cutWarn.includes("Cutoff"), "Expected cutoff warning")

@@ -73,6 +73,7 @@ class AppViewModel : ViewModel() {
     // Environment, Sources & Auth
     val apiEnv = MutableStateFlow("production")
     val oauthClientId = MutableStateFlow("")
+    val oauthRedirectUri = MutableStateFlow("")
     val accessToken = MutableStateFlow("")
     val currentUser: Any = MutableStateFlow(null)
     val authModalOpen = MutableStateFlow(false)
@@ -173,14 +174,28 @@ class AppViewModel : ViewModel() {
 
     fun loadSavedSettings() {
         try {
+            val gCfg: Any = globalThis
+            val buildCfg: Any = gCfg["__COMPRESULTS_CONFIG__"]
+            if (buildCfg != null) {
+                val cfgClient: Any = buildCfg["oauthClientId"]
+                if (cfgClient != null && "${cfgClient}".trim().length > 0) {
+                    this.oauthClientId.value = "${cfgClient}".trim()
+                }
+                val cfgRedirect: Any = buildCfg["oauthRedirectUri"]
+                if (cfgRedirect != null && "${cfgRedirect}".trim().length > 0) {
+                    this.oauthRedirectUri.value = "${cfgRedirect}".trim()
+                }
+            }
+        } catch (e: Error) {}
+        try {
             val ls: Any = localStorage
             val savedEnv: Any = ls.getItem("wca_live_env")
             if (savedEnv == "staging" || savedEnv == "production") {
                 this.apiEnv.value = "${savedEnv}"
             }
             val savedClient: Any = ls.getItem("wca_live_client_id")
-            if (savedClient != null) {
-                this.oauthClientId.value = "${savedClient}"
+            if (savedClient != null && "${savedClient}".trim().length > 0) {
+                this.oauthClientId.value = "${savedClient}".trim()
             }
             val savedToken: Any = ls.getItem("wca_live_token")
             if (savedToken != null) {
@@ -533,7 +548,8 @@ class AppViewModel : ViewModel() {
         }
         try {
             val loc: Any = window.location
-            val redirectUri: String = "${loc.origin}${loc.pathname}"
+            val configuredRedirect: String = this.oauthRedirectUri.value.trim()
+            val redirectUri: String = if (configuredRedirect.length > 0) configuredRedirect else "${loc.origin}${loc.pathname}"
             val url: String = buildOAuthImplicitUrl(this.apiEnv.value, cid, redirectUri)
             loc.href = url
         } catch (e: Error) {

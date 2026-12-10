@@ -299,11 +299,13 @@ class DemoSandboxStore {
             sets = listOf(
                 H2hSetInfo(setNumber = 1, attempts = listOf(
                     H2hAttemptInfo(1, 101, 412), H2hAttemptInfo(1, 108, 541),
-                    H2hAttemptInfo(2, 101, 395), H2hAttemptInfo(2, 108, 560)
+                    H2hAttemptInfo(2, 101, 395), H2hAttemptInfo(2, 108, 560),
+                    H2hAttemptInfo(3, 101, 401), H2hAttemptInfo(3, 108, 535)
                 )),
                 H2hSetInfo(setNumber = 2, attempts = listOf(
                     H2hAttemptInfo(1, 101, 408), H2hAttemptInfo(1, 108, -1),
-                    H2hAttemptInfo(2, 101, 384), H2hAttemptInfo(2, 108, 549)
+                    H2hAttemptInfo(2, 101, 384), H2hAttemptInfo(2, 108, 549),
+                    H2hAttemptInfo(3, 101, 399), H2hAttemptInfo(3, 108, 522)
                 ))
             ),
             winnerUserId = 101, scoreA = 2, scoreB = 0
@@ -316,11 +318,13 @@ class DemoSandboxStore {
                 H2hSetInfo(setNumber = 1, attempts = listOf(
                     H2hAttemptInfo(1, 104, 468), H2hAttemptInfo(1, 105, 495),
                     H2hAttemptInfo(2, 104, 512), H2hAttemptInfo(2, 105, 508),
-                    H2hAttemptInfo(3, 104, 459), H2hAttemptInfo(3, 105, 515)
+                    H2hAttemptInfo(3, 104, 459), H2hAttemptInfo(3, 105, 515),
+                    H2hAttemptInfo(4, 104, 470), H2hAttemptInfo(4, 105, 498)
                 )),
                 H2hSetInfo(setNumber = 2, attempts = listOf(
                     H2hAttemptInfo(1, 104, 482), H2hAttemptInfo(1, 105, 512),
-                    H2hAttemptInfo(2, 104, 475), H2hAttemptInfo(2, 105, 502)
+                    H2hAttemptInfo(2, 104, 475), H2hAttemptInfo(2, 105, 502),
+                    H2hAttemptInfo(3, 104, 469), H2hAttemptInfo(3, 105, 499)
                 ))
             ),
             winnerUserId = 104, scoreA = 2, scoreB = 0
@@ -332,11 +336,13 @@ class DemoSandboxStore {
             sets = listOf(
                 H2hSetInfo(setNumber = 1, attempts = listOf(
                     H2hAttemptInfo(1, 102, 421), H2hAttemptInfo(1, 107, 528),
-                    H2hAttemptInfo(2, 102, 435), H2hAttemptInfo(2, 107, 544)
+                    H2hAttemptInfo(2, 102, 435), H2hAttemptInfo(2, 107, 544),
+                    H2hAttemptInfo(3, 102, 419), H2hAttemptInfo(3, 107, 531)
                 )),
                 H2hSetInfo(setNumber = 2, attempts = listOf(
                     H2hAttemptInfo(1, 102, 415), H2hAttemptInfo(1, 107, 536),
-                    H2hAttemptInfo(2, 102, 398), H2hAttemptInfo(2, 107, 540)
+                    H2hAttemptInfo(2, 102, 398), H2hAttemptInfo(2, 107, 540),
+                    H2hAttemptInfo(3, 102, 411), H2hAttemptInfo(3, 107, 525)
                 ))
             ),
             winnerUserId = 102, scoreA = 2, scoreB = 0
@@ -348,12 +354,14 @@ class DemoSandboxStore {
             sets = listOf(
                 H2hSetInfo(setNumber = 1, attempts = listOf(
                     H2hAttemptInfo(1, 103, 442), H2hAttemptInfo(1, 106, 502),
-                    H2hAttemptInfo(2, 103, 461), H2hAttemptInfo(2, 106, 519)
+                    H2hAttemptInfo(2, 103, 461), H2hAttemptInfo(2, 106, 519),
+                    H2hAttemptInfo(3, 103, 448), H2hAttemptInfo(3, 106, 505)
                 )),
                 H2hSetInfo(setNumber = 2, attempts = listOf(
                     H2hAttemptInfo(1, 103, 525), H2hAttemptInfo(1, 106, 508),
                     H2hAttemptInfo(2, 103, 455), H2hAttemptInfo(2, 106, 530),
-                    H2hAttemptInfo(3, 103, 439), H2hAttemptInfo(3, 106, 514)
+                    H2hAttemptInfo(3, 103, 439), H2hAttemptInfo(3, 106, 514),
+                    H2hAttemptInfo(4, 103, 447), H2hAttemptInfo(4, 106, 510)
                 ))
             ),
             winnerUserId = 103, scoreA = 2, scoreB = 0
@@ -365,12 +373,14 @@ class DemoSandboxStore {
             sets = listOf(
                 H2hSetInfo(setNumber = 1, attempts = listOf(
                     H2hAttemptInfo(1, 101, 404), H2hAttemptInfo(1, 104, 471),
-                    H2hAttemptInfo(2, 101, 418), H2hAttemptInfo(2, 104, 465)
+                    H2hAttemptInfo(2, 101, 418), H2hAttemptInfo(2, 104, 465),
+                    H2hAttemptInfo(3, 101, 397), H2hAttemptInfo(3, 104, 462)
                 )),
                 H2hSetInfo(setNumber = 2, attempts = listOf(
                     H2hAttemptInfo(1, 101, 488), H2hAttemptInfo(1, 104, 462),
                     H2hAttemptInfo(2, 101, 391), H2hAttemptInfo(2, 104, 480),
-                    H2hAttemptInfo(3, 101, 389), H2hAttemptInfo(3, 104, 479)
+                    H2hAttemptInfo(3, 101, 389), H2hAttemptInfo(3, 104, 479),
+                    H2hAttemptInfo(4, 101, 402), H2hAttemptInfo(4, 104, 474)
                 ))
             ),
             winnerUserId = 101, scoreA = 2, scoreB = 0
@@ -383,15 +393,18 @@ class DemoSandboxStore {
                 H2hSetInfo(setNumber = 1, attempts = listOf(
                     H2hAttemptInfo(1, 102, 419), H2hAttemptInfo(1, 103, 448),
                     H2hAttemptInfo(2, 102, 452), H2hAttemptInfo(2, 103, 439),
-                    H2hAttemptInfo(3, 102, 405), H2hAttemptInfo(3, 103, 455)
+                    H2hAttemptInfo(3, 102, 405), H2hAttemptInfo(3, 103, 455),
+                    H2hAttemptInfo(4, 102, 414), H2hAttemptInfo(4, 103, 442)
                 )),
                 H2hSetInfo(setNumber = 2, attempts = listOf(
                     H2hAttemptInfo(1, 102, 468), H2hAttemptInfo(1, 103, 441),
-                    H2hAttemptInfo(2, 102, 472), H2hAttemptInfo(2, 103, 450)
+                    H2hAttemptInfo(2, 102, 472), H2hAttemptInfo(2, 103, 450),
+                    H2hAttemptInfo(3, 102, 465), H2hAttemptInfo(3, 103, 438)
                 )),
                 H2hSetInfo(setNumber = 3, attempts = listOf(
                     H2hAttemptInfo(1, 102, 412), H2hAttemptInfo(1, 103, 444),
-                    H2hAttemptInfo(2, 102, 408), H2hAttemptInfo(2, 103, 460)
+                    H2hAttemptInfo(2, 102, 408), H2hAttemptInfo(2, 103, 460),
+                    H2hAttemptInfo(3, 102, 410), H2hAttemptInfo(3, 103, 451)
                 ))
             ),
             winnerUserId = 102, scoreA = 2, scoreB = 1
@@ -403,11 +416,13 @@ class DemoSandboxStore {
             sets = listOf(
                 H2hSetInfo(setNumber = 1, attempts = listOf(
                     H2hAttemptInfo(1, 103, 452), H2hAttemptInfo(1, 104, 481),
-                    H2hAttemptInfo(2, 103, 444), H2hAttemptInfo(2, 104, 468)
+                    H2hAttemptInfo(2, 103, 444), H2hAttemptInfo(2, 104, 468),
+                    H2hAttemptInfo(3, 103, 455), H2hAttemptInfo(3, 104, 479)
                 )),
                 H2hSetInfo(setNumber = 2, attempts = listOf(
                     H2hAttemptInfo(1, 103, 460), H2hAttemptInfo(1, 104, 474),
-                    H2hAttemptInfo(2, 103, 449), H2hAttemptInfo(2, 104, 491)
+                    H2hAttemptInfo(2, 103, 449), H2hAttemptInfo(2, 104, 491),
+                    H2hAttemptInfo(3, 103, 451), H2hAttemptInfo(3, 104, 485)
                 ))
             ),
             winnerUserId = 103, scoreA = 2, scoreB = 0
@@ -420,15 +435,18 @@ class DemoSandboxStore {
                 H2hSetInfo(setNumber = 1, attempts = listOf(
                     H2hAttemptInfo(1, 101, 392), H2hAttemptInfo(1, 102, 418),
                     H2hAttemptInfo(2, 101, 425), H2hAttemptInfo(2, 102, 402),
-                    H2hAttemptInfo(3, 101, 376), H2hAttemptInfo(3, 102, 415)
+                    H2hAttemptInfo(3, 101, 376), H2hAttemptInfo(3, 102, 415),
+                    H2hAttemptInfo(4, 101, 388), H2hAttemptInfo(4, 102, 409)
                 )),
                 H2hSetInfo(setNumber = 2, attempts = listOf(
                     H2hAttemptInfo(1, 101, 441), H2hAttemptInfo(1, 102, 398),
-                    H2hAttemptInfo(2, 101, 430), H2hAttemptInfo(2, 102, 410)
+                    H2hAttemptInfo(2, 101, 430), H2hAttemptInfo(2, 102, 410),
+                    H2hAttemptInfo(3, 101, 422), H2hAttemptInfo(3, 102, 404)
                 )),
                 H2hSetInfo(setNumber = 3, attempts = listOf(
                     H2hAttemptInfo(1, 101, 384), H2hAttemptInfo(1, 102, 421),
-                    H2hAttemptInfo(2, 101, 395), H2hAttemptInfo(2, 102, 412)
+                    H2hAttemptInfo(2, 101, 395), H2hAttemptInfo(2, 102, 412),
+                    H2hAttemptInfo(3, 101, 390), H2hAttemptInfo(3, 102, 407)
                 ))
             ),
             winnerUserId = 101, scoreA = 2, scoreB = 1
@@ -457,7 +475,8 @@ class DemoSandboxStore {
         var out: List<PodiumRoundSummary> = listOf()
         for (id in ids) {
             val p: RoundPayload = this.getRound(id)
-            val top3: List<LiveResultItem> = p.results.filter { r -> r.globalPos >= 1 && r.globalPos <= 3 }
+            // Reg 9p4: competitors with only DNF/DNS cannot podium
+            val top3: List<LiveResultItem> = p.results.filter { r -> r.globalPos >= 1 && r.globalPos <= 3 && r.best > 0 }
             out = out.concat(
                 listOf(
                     PodiumRoundSummary(
@@ -564,13 +583,23 @@ class DemoSandboxStore {
             )
         }
 
-        // Re-rank within round
+        // Re-rank within round with proper tie handling (Reg 9f15) and no DNF/DNS advancement (Reg 9p4)
         val sorted: List<LiveResultItem> = updatedResults.slice().sort { a, b -> compareLiveResults(a, b, p.format) }
         var ranked: List<LiveResultItem> = listOf()
         var rankIdx: Int = 0
+        var prevPos: Int = 0
         while (rankIdx < sorted.length) {
             val item: LiveResultItem = sorted[rankIdx]
-            val pos: Int = if (item.attempts.length > 0) (rankIdx + 1) else 0
+            var pos: Int = 0
+            if (item.attempts.length > 0) {
+                if (rankIdx > 0 && compareLiveResults(sorted[rankIdx - 1], item, p.format) == 0) {
+                    pos = prevPos
+                } else {
+                    pos = rankIdx + 1
+                }
+                prevPos = pos
+            }
+            val canAdvance: Boolean = pos > 0 && pos <= 4 && item.best > 0
             ranked = ranked.concat(
                 listOf(
                     LiveResultItem(
@@ -581,7 +610,7 @@ class DemoSandboxStore {
                         average = item.average,
                         singleRecordTag = item.singleRecordTag,
                         averageRecordTag = item.averageRecordTag,
-                        advancing = pos > 0 && pos <= 4,
+                        advancing = canAdvance,
                         advancingQuestionable = false,
                         lastAttemptEnteredAt = item.lastAttemptEnteredAt,
                         eventId = item.eventId,

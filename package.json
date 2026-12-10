@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build": "jalvin build",
+    "build": "jalvin build && node scripts/inject-oauth-config.mjs",
     "check": "jalvin check src && jalvin check tests",
     "dev": "jalvin dev",
     "preview": "vite preview --host 0.0.0.0 --port 3001",

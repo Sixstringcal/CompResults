@@ -58,8 +58,10 @@ fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
                     assertEqual(payload.id, "333-rf")
                     assertEqual(payload.competitors.length, 2)
                     assertEqual(payload.results[0].registrationId, 1)
+                    assertEqual(payload.results[0].globalPos, 1)
                     assertEqual(payload.results[0].averageRecordTag, "WR")
                     assertEqual(payload.results[1].registrationId, 2)
+                    assertEqual(payload.results[1].globalPos, 2)
                 }
             },
             {

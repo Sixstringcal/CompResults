@@ -122,7 +122,8 @@ fun encodeMbld(solved: Int, attempted: Int, timeSeconds: Int): Int {
     if (solved <= 0 && attempted <= 0) {
         return SKIPPED_VALUE
     }
-    if (solved > attempted || attempted <= 0) {
+    // Reg H1a: at least 2 puzzles must be attempted
+    if (solved > attempted || attempted < 2) {
         return DNF_VALUE
     }
     val missed: Int = attempted - solved
@@ -131,13 +132,17 @@ fun encodeMbld(solved: Int, attempted: Int, timeSeconds: Int): Int {
     if (difference < 0 || solved <= 1) {
         return DNF_VALUE
     }
-    // Reg H1b: max time is min(6, attempted) * 10 min (plus generous +2 buffer)
-    val maxSec: Int = Math.min(6, attempted) * 600 + attempted * 4
-    if (timeSeconds > maxSec && timeSeconds != 99999) {
+    // WCA 0DDTTTTTMM format supports difference 0..99 and missed 0..99
+    if (difference > 99 || missed > 99) {
         return DNF_VALUE
     }
+    // Modern WCA MBLD results require a recorded time (never emit legacy 99999 unknown time)
+    if (timeSeconds <= 0) {
+        return SKIPPED_VALUE
+    }
+    // Reg H1b1+ & H1d++: reaching time limit is NOT a DNF, and +2 penalties may exceed 60:00
     val dd: Int = 99 - difference
-    val clampedTime: Int = if (timeSeconds <= 0) 99999 else Math.min(99999, timeSeconds)
+    val clampedTime: Int = Math.min(99998, timeSeconds)
     return dd * 10000000 + clampedTime * 100 + missed
 }
 
@@ -213,7 +218,9 @@ fun formatCutoffLabel(cutoffAttempts: Int, cutoffResult: Int, eventId: String): 
 
 // Parse user typed input into WCA attempt value:
 // Timed: "d"/"dnf" -> -1, "s"/"dns" -> -2, "" -> 0
-//        "1234" -> 1234 (12.34s), "12345" -> 8345 (1:23.45), "12.34" -> 1234, "1:23.45" -> 8345
+//        Supports decimal period or comma (Reg A7b1), truncates >2 decimal places (Reg 9f1 & A7b2),
+//        and truncates times >= 10:00 to whole seconds (Reg 9f2).
+//        "1234" -> 1234 (12.34s), "12345" -> 8345 (1:23.45), "12.34" -> 1234, "1:23,45" -> 8345
 // FMC: integer moves (>80 -> DNF per Reg E2d1)
 fun parseTimedInput(rawInput: String): Int {
     val trimmed = rawInput.trim().toLowerCase()
@@ -227,16 +234,26 @@ fun parseTimedInput(rawInput: String): Int {
         return DNS_VALUE
     }
 
+    // Reg A7b1: permit regional decimal comma (e.g. 12,67 or 1:02,34)
+    val normalized: String = trimmed.split(",").join(".")
+
     // Check if formatted with ':' or '.'
-    if (trimmed.includes(":") || trimmed.includes(".")) {
+    if (normalized.includes(":") || normalized.includes(".")) {
         var mins: Int = 0
-        var secsPart: String = trimmed
-        if (trimmed.includes(":")) {
-            val parts: Any = trimmed.split(":")
+        var hasColon: Boolean = false
+        var secsPart: String = normalized
+        if (normalized.includes(":")) {
+            hasColon = true
+            val parts: Any = normalized.split(":")
             if (parts.length == 3) {
                 val h: Int = parseInt("${parts[0]}", 10)
                 val m: Int = parseInt("${parts[1]}", 10)
-                mins = (if (isNaN(h)) 0 else h) * 60 + (if (isNaN(m)) 0 else m)
+                val safeH: Int = if (isNaN(h)) 0 else h
+                val safeM: Int = if (isNaN(m)) 0 else m
+                if (safeM >= 60) {
+                    return SKIPPED_VALUE
+                }
+                mins = safeH * 60 + safeM
                 secsPart = "${parts[2]}"
             } else {
                 val m: Int = parseInt("${parts[0]}", 10)
@@ -254,6 +271,7 @@ fun parseTimedInput(rawInput: String): Int {
             if (csRaw.length == 1) {
                 csRaw = "${csRaw}0"
             } else if (csRaw.length > 2) {
+                // Reg 9f1 & A7b2: truncate digits past hundredths
                 csRaw = csRaw.substring(0, 2)
             }
             val cParsed: Int = parseInt(csRaw, 10)
@@ -262,15 +280,19 @@ fun parseTimedInput(rawInput: String): Int {
             val sParsed: Int = parseInt(secsPart, 10)
             secs = if (isNaN(sParsed)) 0 else sParsed
         }
+        if (hasColon && secs >= 60) {
+            return SKIPPED_VALUE
+        }
         val totalCs: Int = (mins * 60 + secs) * 100 + cs
         if (totalCs <= 0) {
             return SKIPPED_VALUE
         }
+        // Reg 9f2: timed results >= 10 minutes are truncated to whole seconds
         return if (totalCs >= 60000) Math.floor(totalCs / 100) * 100 else totalCs
     }
 
     // Pure digits: WCA Live style right-to-left (HHMMSScc)
-    val digitsOnly: String = stripNonDigits(trimmed)
+    val digitsOnly: String = stripNonDigits(normalized)
     if (digitsOnly.length == 0) {
         return SKIPPED_VALUE
     }
@@ -285,6 +307,9 @@ fun parseTimedInput(rawInput: String): Int {
     val mm: Int = parseInt(padded.substring(2, 4), 10)
     val ss: Int = parseInt(padded.substring(4, 6), 10)
     val cc: Int = parseInt(padded.substring(6, 8), 10)
+    if ((hh > 0 && mm >= 60) || ((hh > 0 || mm > 0) && ss >= 60)) {
+        return SKIPPED_VALUE
+    }
     val totalCs: Int = ((hh * 3600 + mm * 60 + ss) * 100) + cc
     if (totalCs <= 0) {
         return SKIPPED_VALUE
@@ -333,27 +358,71 @@ fun parseMbldTimeSeconds(rawTime: String): Int {
     if (trimmed.length == 0) {
         return 0
     }
-    if (trimmed.includes(":")) {
-        val parts: Any = trimmed.split(":")
+    // Reg A7b1 & 9f2: accept decimal comma/period and truncate fractional seconds
+    val normalized: String = trimmed.split(",").join(".")
+    if (normalized.includes(":")) {
+        val parts: Any = normalized.split(":")
+        if (parts.length == 3) {
+            // H:MM:SS(.cc) — e.g. 1:00:04 (Reg A7b1, H1d++)
+            val h: Int = parseInt("${parts[0]}", 10)
+            val m: Int = parseInt("${parts[1]}", 10)
+            val secPart: String = "${parts[2]}".split(".")[0]
+            val s: Int = parseInt(secPart, 10)
+            val hh: Int = if (isNaN(h)) 0 else h
+            val mm: Int = if (isNaN(m)) 0 else m
+            val ss: Int = if (isNaN(s)) 0 else s
+            if (mm >= 60 || ss >= 60) {
+                return 0
+            }
+            return hh * 3600 + mm * 60 + ss
+        }
         val m: Int = parseInt("${parts[0]}", 10)
-        val s: Int = parseInt("${parts[1]}", 10)
+        val secPart2: String = "${parts[1]}".split(".")[0]
+        val s: Int = parseInt(secPart2, 10)
         val mm: Int = if (isNaN(m)) 0 else m
         val ss: Int = if (isNaN(s)) 0 else s
+        if (ss >= 60) {
+            return 0
+        }
         return mm * 60 + ss
     }
-    val digits: String = stripNonDigits(trimmed)
+    // Decimal seconds without colon (e.g. "45.67" -> truncated to 45s per Reg 9f2)
+    if (normalized.includes(".")) {
+        val wholeSecStr: String = "${normalized.split(".")[0]}"
+        val wholeSec: Int = parseInt(wholeSecStr, 10)
+        return if (isNaN(wholeSec) || wholeSec < 0) 0 else wholeSec
+    }
+    val digits: String = stripNonDigits(normalized)
     if (digits.length == 0) {
         return 0
     }
     if (digits.length <= 2) {
         return parseInt(digits, 10)
     }
+    if (digits.length >= 5) {
+        val secsStr5: String = digits.substring(digits.length - 2)
+        val minsStr5: String = digits.substring(digits.length - 4, digits.length - 2)
+        val hrsStr5: String = digits.substring(0, digits.length - 4)
+        val hh5: Int = parseInt(hrsStr5, 10)
+        val mm5: Int = parseInt(minsStr5, 10)
+        val ss5: Int = parseInt(secsStr5, 10)
+        if (mm5 >= 60 || ss5 >= 60) {
+            return 0
+        }
+        return hh5 * 3600 + mm5 * 60 + ss5
+    }
     val secsStr = digits.substring(digits.length - 2)
     val minsStr = digits.substring(0, digits.length - 2)
-    return parseInt(minsStr, 10) * 60 + parseInt(secsStr, 10)
+    val mm4: Int = parseInt(minsStr, 10)
+    val ss4: Int = parseInt(secsStr, 10)
+    if (ss4 >= 60) {
+        return 0
+    }
+    return mm4 * 60 + ss4
 }
 
-// Compare two single values (lower is better; positive beats DNF/DNS; DNF beats DNS; skipped is worst)
+// Compare two single/average values across competitors (Reg 9f7, 9f15, I3c, I3d):
+// Lower positive is better; positive beats DNF/DNS; DNF and DNS are TIED (both worst possible); skipped (0) is worse than any recorded result.
 fun compareSingles(a: Int, b: Int): Int {
     if (a == b) {
         return 0
@@ -373,20 +442,46 @@ fun compareSingles(a: Int, b: Int): Int {
     if (b > 0) {
         return 1
     }
-    // Both negative: -1 (DNF) beats -2 (DNS)
-    return b - a
+    // Both negative (DNF / DNS): tied per Reg 9f7, 9f15, I3c, I3d
+    return 0
 }
 
+// Compute a single competitor's best attempt value.
+// Positive < DNF (-1) < DNS (-2) < SKIPPED (0) so a round with [-2, -1, -2] yields DNF (competed)
+// whereas an all-DNS round yields DNS (Reg 9f5a: no results recorded).
 fun computeBest(values: List<Int>): Int {
-    var bestVal: Int = SKIPPED_VALUE
+    var bestPos: Int = 0
+    var hasDnf: Boolean = false
+    var hasDns: Boolean = false
     for (v in values) {
-        if (v != SKIPPED_VALUE) {
-            if (bestVal == SKIPPED_VALUE || compareSingles(v, bestVal) < 0) {
-                bestVal = v
+        if (v > 0) {
+            if (bestPos == 0 || v < bestPos) {
+                bestPos = v
             }
+        } else if (v == DNF_VALUE) {
+            hasDnf = true
+        } else if (v == DNS_VALUE) {
+            hasDns = true
         }
     }
-    return bestVal
+    if (bestPos > 0) {
+        return bestPos
+    }
+    if (hasDnf) {
+        return DNF_VALUE
+    }
+    if (hasDns) {
+        return DNS_VALUE
+    }
+    return SKIPPED_VALUE
+}
+
+fun normalizeTimedAttempt(v: Int, eventId: String): Int {
+    // Reg 9f2: timed single results >= 10 minutes are truncated to whole seconds before averaging
+    if (v >= 60000 && eventId != "333fm" && eventId != "333mbf") {
+        return Math.floor(v / 100) * 100
+    }
+    return v
 }
 
 fun computeAverage(values: List<Int>, formatId: String, eventId: String): Int {
@@ -403,7 +498,7 @@ fun computeAverage(values: List<Int>, formatId: String, eventId: String): Int {
         // Mean of 3 (formats "m" and "3")
         var sum: Int = 0
         for (i in 0..2) {
-            val v: Int = nonEmpty[i]
+            val v: Int = normalizeTimedAttempt(nonEmpty[i], eventId)
             if (v <= 0) {
                 return DNF_VALUE
             }
@@ -413,6 +508,7 @@ fun computeAverage(values: List<Int>, formatId: String, eventId: String): Int {
             return Math.round((sum * 100) / 3)
         }
         val rawMean: Double = sum / 3
+        // Reg 9f1 (<10m): round to nearest centisecond; Reg 9f2 (>10m): round to nearest second
         return if (rawMean > 60000) Math.round(rawMean / 100) * 100 else Math.round(rawMean)
     }
 
@@ -423,7 +519,7 @@ fun computeAverage(values: List<Int>, formatId: String, eventId: String): Int {
         var minVal: Int = 2147483647
         var maxVal: Int = -1
         for (i in 0..4) {
-            val v: Int = nonEmpty[i]
+            val v: Int = normalizeTimedAttempt(nonEmpty[i], eventId)
             if (v <= 0) {
                 dnfCount = dnfCount + 1
             } else {
@@ -441,6 +537,7 @@ fun computeAverage(values: List<Int>, formatId: String, eventId: String): Int {
         }
         val trimmedSum: Int = if (dnfCount == 1) (sum - minVal) else (sum - minVal - maxVal)
         val rawAvg: Double = trimmedSum / 3
+        // Reg 9f1 (<10m): round to nearest centisecond; Reg 9f2 (>10m): round to nearest second
         return if (rawAvg > 60000) Math.round(rawAvg / 100) * 100 else Math.round(rawAvg)
     }
 
@@ -448,25 +545,17 @@ fun computeAverage(values: List<Int>, formatId: String, eventId: String): Int {
 }
 
 fun computeBpaAndWpa(values: List<Int>, formatId: String, eventId: String): List<Int> {
-    // Returns [bpa, wpa] for incomplete Ao5 / Mo3 rounds
-    if (eventId == "333mbf" || (formatId != "a" && formatId != "m" && formatId != "5" && formatId != "3")) {
+    // BPA/WPA is only mathematically well-defined for Ao5/Bo5 when exactly 4 of 5 attempts are entered
+    // (the 5th attempt drops as best for BPA or as worst for WPA). Mo3 has no finite lower bound for BPA.
+    if (eventId == "333mbf" || (formatId != "a" && formatId != "5")) {
         return listOf(SKIPPED_VALUE, SKIPPED_VALUE)
     }
-    val expected: Int = expectedSolveCount(formatId)
     val entered: List<Int> = values.filter { v -> v != SKIPPED_VALUE }
-    if (entered.length == 0 || entered.length >= expected) {
+    if (entered.length != 4) {
         return listOf(SKIPPED_VALUE, SKIPPED_VALUE)
     }
-    // Only show BPA/WPA when 1 solve remains (classic WCA Live convention) or any incomplete for forecast
-    val missing: Int = expected - entered.length
-    var bestPadded: List<Int> = entered
-    var worstPadded: List<Int> = entered
-    var i: Int = 0
-    while (i < missing) {
-        bestPadded = bestPadded.concat(listOf(1))
-        worstPadded = worstPadded.concat(listOf(DNF_VALUE))
-        i = i + 1
-    }
+    val bestPadded: List<Int> = entered.concat(listOf(1))
+    val worstPadded: List<Int> = entered.concat(listOf(DNF_VALUE))
     val bpa: Int = computeAverage(bestPadded, formatId, eventId)
     val wpa: Int = computeAverage(worstPadded, formatId, eventId)
     return listOf(bpa, wpa)
@@ -496,17 +585,37 @@ fun validateAttemptsWarning(
     cutoffAttempts: Int,
     cutoffResult: Int
 ): String {
+    var warnings: List<String> = listOf()
+
     // Check gaps (omitted attempt followed by entered attempt)
     var seenEmpty: Boolean = false
+    var hasGap: Boolean = false
     for (v in values) {
         if (v == SKIPPED_VALUE) {
             seenEmpty = true
         } else if (seenEmpty) {
-            return "Warning: There is a skipped attempt before a filled attempt."
+            hasGap = true
+        }
+    }
+    if (hasGap) {
+        warnings = warnings.concat(listOf("Warning: There is a skipped attempt before a filled attempt."))
+    }
+
+    // Reg 9f5a: competitor with only DNS results must have no results recorded
+    val nonEmpty: List<Int> = values.filter { v -> v != SKIPPED_VALUE }
+    if (nonEmpty.length > 0) {
+        var allDns: Boolean = true
+        for (v in nonEmpty) {
+            if (v != DNS_VALUE) {
+                allDns = false
+            }
+        }
+        if (allDns) {
+            warnings = warnings.concat(listOf("All entered attempts are DNS — per Reg 9f5a, no results should be recorded (use Clear instead)."))
         }
     }
 
-    // Check cutoff
+    // Check cutoff (Reg 9g)
     if (cutoffAttempts > 0 && cutoffResult > 0) {
         var hasPostCutoff: Boolean = false
         var idx: Int = cutoffAttempts
@@ -517,11 +626,25 @@ fun validateAttemptsWarning(
             idx = idx + 1
         }
         if (hasPostCutoff && !meetsCutoff(values, cutoffAttempts, cutoffResult)) {
-            return "Cutoff (${formatAttemptValue(cutoffResult, eventId, false)}) was not met in the first ${cutoffAttempts} attempt(s)."
+            warnings = warnings.concat(listOf("Cutoff (${formatAttemptValue(cutoffResult, eventId, false)}) was not met in the first ${cutoffAttempts} attempt(s)."))
         }
     }
 
-    // Check time limit
+    // Check Multi-Blind base time limit (Reg H1b, H1b1+, H1d++)
+    if (eventId == "333mbf") {
+        for (v in values) {
+            if (v > 0) {
+                val d = decodeMbld(v)
+                val baseMaxSec: Int = Math.min(6, d.attempted) * 600
+                if (d.timeSeconds > baseMaxSec && d.timeSeconds != 99999) {
+                    val baseMin: Int = Math.floor(baseMaxSec / 60)
+                    warnings = warnings.concat(listOf("Multi-Blind time (${formatMbld(v)}) exceeds ${baseMin}:00 base limit — valid only if cumulative +2 penalties apply (Reg H1b1, H1d)."))
+                }
+            }
+        }
+    }
+
+    // Check time limit (Reg A1a2, A1a4, A1a5)
     if (timeLimitCs > 0 && eventId != "333fm" && eventId != "333mbf") {
         if (cumulativeRoundIds.length > 0) {
             var total: Int = 0
@@ -531,13 +654,17 @@ fun validateAttemptsWarning(
                 }
             }
             if (total >= timeLimitCs) {
-                return "Cumulative time (${formatCentiseconds(total)}) reached/exceeded limit (${formatCentiseconds(timeLimitCs)})."
+                warnings = warnings.concat(listOf("Cumulative time (${formatCentiseconds(total)}) reached/exceeded limit (${formatCentiseconds(timeLimitCs)}) — remaining attempts must be DNS (Reg A1a2, A1a5)."))
             }
         } else {
+            var exceededSingle: Int = 0
             for (v in values) {
-                if (v >= timeLimitCs) {
-                    return "An attempt (${formatCentiseconds(v)}) reached/exceeded the ${formatCentiseconds(timeLimitCs)} time limit — should be DNF."
+                if (v >= timeLimitCs && exceededSingle == 0) {
+                    exceededSingle = v
                 }
+            }
+            if (exceededSingle > 0) {
+                warnings = warnings.concat(listOf("An attempt (${formatCentiseconds(exceededSingle)}) reached/exceeded the ${formatCentiseconds(timeLimitCs)} time limit — should be DNF (Reg A1a4)."))
             }
         }
     }
@@ -552,11 +679,18 @@ fun validateAttemptsWarning(
             if (p > maxV) { maxV = p }
         }
         if (maxV > minV * 4 && minV >= 200) {
-            return "Large spread detected: best ${formatCentiseconds(minV)} vs worst ${formatCentiseconds(maxV)} — please double check."
+            warnings = warnings.concat(listOf("Large spread detected: best ${formatCentiseconds(minV)} vs worst ${formatCentiseconds(maxV)} — please double check."))
         }
     }
 
-    return ""
+    if (warnings.length == 0) {
+        return ""
+    }
+    var joined: String = ""
+    for (w in warnings) {
+        joined = if (joined.length == 0) w else "${joined} • ${w}"
+    }
+    return joined
 }
 
 fun compareLiveResults(a: LiveResultItem, b: LiveResultItem, formatId: String): Int {

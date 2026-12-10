@@ -105,6 +105,17 @@ fun runDemoAndViewModelTests(runner: TestSuiteRunner): Any {
                     assertEqual(tommy.average, 400)
                     assertEqual(tommy.globalPos, 1)
 
+                    // Reg 9f15 tie ranking: identical average & best receive identical globalPos
+                    vm.selectCompetitorForScoretaking(9008)
+                    vm.updateAttemptInput(0, "400")
+                    vm.updateAttemptInput(1, "400")
+                    vm.updateAttemptInput(2, "400")
+                    vm.updateAttemptInput(3, "400")
+                    vm.updateAttemptInput(4, "400")
+                    vm.submitCurrentResult()
+                    val charlieTied: Any = findResultByRegId(demoSandbox.getRound("333-r1").results, 9008)
+                    assertEqual(charlieTied.globalPos, 1)
+
                     vm.selectRound("333mbf-r1")
                     vm.selectCompetitorForScoretaking(9008)
                     assertEqual(vm.mbldSolvedInputs.value[0], "48")

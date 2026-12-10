@@ -762,7 +762,46 @@ fun parseCubingChinaWsBundle(rawBundle: Any, cubingChinaNumericId: Int, eventId:
         }
     }
 
-    val sortedRes: List<LiveResultItem> = results.slice().sort { a, b -> compareLiveResults(a, b, fmtId) }
+    val sortedRaw: List<LiveResultItem> = results.slice().sort { a, b -> compareLiveResults(a, b, fmtId) }
+    var sortedRes: List<LiveResultItem> = listOf()
+    var rIdx: Int = 0
+    var prevPos: Int = 0
+    while (rIdx < sortedRaw.length) {
+        val item: LiveResultItem = sortedRaw[rIdx]
+        var pos: Int = 0
+        if (item.attempts.length > 0 || item.best != 0) {
+            if (rIdx > 0 && compareLiveResults(sortedRaw[rIdx - 1], item, fmtId) == 0) {
+                pos = prevPos
+            } else {
+                pos = rIdx + 1
+            }
+            prevPos = pos
+        }
+        sortedRes = sortedRes.concat(
+            listOf(
+                LiveResultItem(
+                    globalPos = pos,
+                    localPos = pos,
+                    registrationId = item.registrationId,
+                    best = item.best,
+                    average = item.average,
+                    singleRecordTag = item.singleRecordTag,
+                    averageRecordTag = item.averageRecordTag,
+                    advancing = item.advancing,
+                    advancingQuestionable = item.advancingQuestionable,
+                    lastAttemptEnteredAt = item.lastAttemptEnteredAt,
+                    eventId = item.eventId,
+                    roundWcifId = item.roundWcifId,
+                    attempts = item.attempts,
+                    forecastBest = item.forecastBest,
+                    forecastWorst = item.forecastWorst,
+                    forecastProjected = item.forecastProjected,
+                    hasForecast = item.hasForecast
+                )
+            )
+        )
+        rIdx = rIdx + 1
+    }
 
     return RoundPayload(
         id = "${eventId}-r${roundCode}",

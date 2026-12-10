@@ -303,7 +303,7 @@ fun parseRoundPayload(raw: Any): RoundPayload {
     )
 }
 
-fun inferH2hStageName(comps: List<H2hCompetitorInfo>, matchNumber: Int): String {
+fun inferH2hStageName(comps: List<H2hCompetitorInfo>, matchNumber: Int, bracketSize: Int = 16): String {
     var minPos: Int = 999
     var maxPos: Int = 0
     var validCount: Int = 0
@@ -329,6 +329,9 @@ fun inferH2hStageName(comps: List<H2hCompetitorInfo>, matchNumber: Int): String 
     if (maxPos <= 8) {
         return "Quarterfinal"
     }
+    if (maxPos <= 12 && bracketSize <= 12) {
+        return "Stage of 12"
+    }
     if (maxPos <= 16) {
         return "Round of 16"
     }
@@ -338,6 +341,7 @@ fun inferH2hStageName(comps: List<H2hCompetitorInfo>, matchNumber: Int): String 
 fun inferH2hStageOrder(stageName: String): Int {
     return when (stageName) {
         "Round of 16" -> 1
+        "Stage of 12" -> 1
         "Quarterfinal" -> 2
         "Semifinal" -> 3
         "Third Place" -> 4
@@ -346,7 +350,27 @@ fun inferH2hStageOrder(stageName: String): Int {
     }
 }
 
-fun computeSetWinnerUserId(setInfo: H2hSetInfo, userA: Int, userB: Int): Int {
+fun bestSingleInAttemptsForUser(attempts: List<H2hAttemptInfo>, userId: Int): Int {
+    var bestVal: Int = 0
+    for (att in attempts) {
+        if (att.userId == userId && att.value > 0) {
+            if (bestVal == 0 || att.value < bestVal) {
+                bestVal = att.value
+            }
+        }
+    }
+    return bestVal
+}
+
+fun computeSetWinnerUserId(
+    setInfo: H2hSetInfo,
+    userA: Int,
+    userB: Int,
+    matchBestA: Int = 0,
+    matchBestB: Int = 0,
+    seedA: Int = 0,
+    seedB: Int = 0
+): Int {
     var raceNums: List<Int> = listOf()
     for (att in setInfo.attempts) {
         var found: Boolean = false
@@ -357,10 +381,12 @@ fun computeSetWinnerUserId(setInfo: H2hSetInfo, userA: Int, userB: Int): Int {
             raceNums = raceNums.concat(listOf(att.setAttemptNumber))
         }
     }
+    val orderedRaces: List<Int> = raceNums.slice().sort { x, y -> x - y }
 
     var winsA: Int = 0
     var winsB: Int = 0
-    for (rn in raceNums) {
+    var racesPlayed: Int = 0
+    for (rn in orderedRaces) {
         var valA: Int = 0
         var valB: Int = 0
         for (att in setInfo.attempts) {
@@ -370,16 +396,36 @@ fun computeSetWinnerUserId(setInfo: H2hSetInfo, userA: Int, userB: Int): Int {
             }
         }
         if (valA != 0 && valB != 0) {
+            racesPlayed = racesPlayed + 1
+            // Reg I3c & I3d: DNF and DNS are both worst possible; neither wins if tied
             val cmp: Int = compareSingles(valA, valB)
             if (cmp < 0) {
                 winsA = winsA + 1
             } else if (cmp > 0) {
                 winsB = winsB + 1
             }
+            // Reg I3b: first competitor to win 3 points wins the set
+            if (winsA >= 3) { return userA }
+            if (winsB >= 3) { return userB }
         }
     }
-    if (winsA > winsB) { return userA }
-    if (winsB > winsA) { return userB }
+
+    // Reg I3e: after 7 points without reaching 3, most points wins; ties broken by best single in set -> match -> higher seed
+    if (racesPlayed >= 7) {
+        if (winsA > winsB) { return userA }
+        if (winsB > winsA) { return userB }
+        val setBestA: Int = bestSingleInAttemptsForUser(setInfo.attempts, userA)
+        val setBestB: Int = bestSingleInAttemptsForUser(setInfo.attempts, userB)
+        val setCmp: Int = compareSingles(setBestA, setBestB)
+        if (setCmp < 0) { return userA }
+        if (setCmp > 0) { return userB }
+        val matchCmp: Int = compareSingles(matchBestA, matchBestB)
+        if (matchCmp < 0) { return userA }
+        if (matchCmp > 0) { return userB }
+        if (seedA > 0 && seedB > 0 && seedA != seedB) {
+            return if (seedA < seedB) userA else userB
+        }
+    }
     return 0
 }
 
@@ -389,7 +435,25 @@ fun parseH2hRound(raw: Any): H2hRoundData {
     val roundTypeId: String = jsonStr(raw, "round_type_id", "f")
 
     var matches: List<H2hMatchInfo> = listOf()
+    var bracketSize: Int = 0
     val rawMatches: Any = jsonArr(raw, "matches")
+    if (rawMatches != null) {
+        var scanIdx: Int = 0
+        while (scanIdx < rawMatches.length) {
+            val scanComps: Any = jsonArr(rawMatches[scanIdx], "competitors")
+            if (scanComps != null) {
+                var sc: Int = 0
+                while (sc < scanComps.length) {
+                    val fp: Int = jsonInt(scanComps[sc], "final_pos", 0)
+                    if (fp > bracketSize) { bracketSize = fp }
+                    sc = sc + 1
+                }
+            }
+            scanIdx = scanIdx + 1
+        }
+    }
+    if (bracketSize == 0) { bracketSize = 16 }
+
     if (rawMatches != null) {
         var mIdx: Int = 0
         while (mIdx < rawMatches.length) {
@@ -455,15 +519,31 @@ fun parseH2hRound(raw: Any): H2hRoundData {
 
             val userA: Int = if (comps.length > 0) comps[0].userId else 0
             val userB: Int = if (comps.length > 1) comps[1].userId else 0
+            var matchBestA: Int = 0
+            var matchBestB: Int = 0
+            for (stScan in sets) {
+                val bA: Int = bestSingleInAttemptsForUser(stScan.attempts, userA)
+                val bB: Int = bestSingleInAttemptsForUser(stScan.attempts, userB)
+                if (bA > 0 && (matchBestA == 0 || bA < matchBestA)) { matchBestA = bA }
+                if (bB > 0 && (matchBestB == 0 || bB < matchBestB)) { matchBestB = bB }
+            }
             var scoreA: Int = 0
             var scoreB: Int = 0
             for (st in sets) {
-                val sw: Int = computeSetWinnerUserId(st, userA, userB)
+                val sw: Int = computeSetWinnerUserId(st, userA, userB, matchBestA, matchBestB, 0, 0)
                 if (sw == userA && userA > 0) { scoreA = scoreA + 1 }
                 if (sw == userB && userB > 0) { scoreB = scoreB + 1 }
             }
-            val winnerId: Int = if (scoreA > scoreB) userA else if (scoreB > scoreA) userB else 0
-            val stName: String = inferH2hStageName(comps, matchNum)
+            var winnerId: Int = if (scoreA > scoreB) userA else if (scoreB > scoreA) userB else 0
+            // Reg I2h & 9f5b: walkover/withdrawal (0 sets recorded) — infer winner from final_pos if published
+            if (winnerId == 0 && sets.length == 0 && comps.length >= 2) {
+                val fpA: Int = comps[0].finalPos
+                val fpB: Int = comps[1].finalPos
+                if (fpA > 0 && fpB > 0 && fpA != fpB) {
+                    winnerId = if (fpA < fpB) userA else userB
+                }
+            }
+            val stName: String = inferH2hStageName(comps, matchNum, bracketSize)
             val stOrder: Int = inferH2hStageOrder(stName)
 
             matches = matches.concat(

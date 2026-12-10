@@ -36,6 +36,8 @@ jobs:
       - name: Build for GitHub Pages
         env:
           VITE_BASE_PATH: "./"
+          VITE_WCA_OAUTH_CLIENT_ID: ${{ vars.VITE_WCA_OAUTH_CLIENT_ID }}
+          VITE_WCA_OAUTH_REDIRECT_URI: ${{ vars.VITE_WCA_OAUTH_REDIRECT_URI }}
         run: npm run build
 
       - name: Run automated test suites
