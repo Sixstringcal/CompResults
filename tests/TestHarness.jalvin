@@ -1,0 +1,128 @@
+import @jalvin/runtime.listOf
+
+class TestSuiteRunner {
+    var passed: Int = 0
+    var failed: Int = 0
+    var total: Int = 0
+
+    fun recordPass(name: String) {
+        this.total = this.total + 1
+        this.passed = this.passed + 1
+        console.log("ok ${this.total} - ${name}")
+    }
+
+    fun recordFail(name: String, err: Any) {
+        this.total = this.total + 1
+        this.failed = this.failed + 1
+        val msg: String = if (err != null && err.message != null) "${err.message}" else "${err}"
+        console.error("not ok ${this.total} - ${name}: ${msg}")
+    }
+
+    fun testSync(name: String, fn: () -> Unit): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        try {
+            fn()
+            this.recordPass(name)
+        } catch (e: Error) {
+            this.recordFail(name, e)
+        }
+        return PromiseCtor.resolve(null)
+    }
+
+    fun testAsync(name: String, fn: () -> Any): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        try {
+            val p: Any = fn()
+            return PromiseCtor.resolve(p)
+                .then { res ->
+                    this.recordPass(name)
+                    return null
+                }
+                .catch { err ->
+                    this.recordFail(name, err)
+                    return null
+                }
+        } catch (e: Error) {
+            this.recordFail(name, e)
+            return PromiseCtor.resolve(null)
+        }
+    }
+
+    fun finish() {
+        console.log("1..${this.total}")
+        console.log("# tests ${this.total}")
+        console.log("# pass ${this.passed}")
+        console.log("# fail ${this.failed}")
+        if (this.failed > 0) {
+            val g: Any = globalThis
+            val proc: Any = g["process"]
+            if (proc != null) {
+                proc.exitCode = 1
+            }
+        }
+    }
+}
+
+fun failAssert(msg: String) {
+    val g: Any = globalThis
+    val ErrCtor: Any = g["Error"]
+    throw ErrCtor(msg)
+}
+
+fun assertOk(cond: Boolean, msg: String = "Assertion failed") {
+    if (!cond) {
+        failAssert(msg)
+    }
+}
+
+fun assertEqual(actual: Any, expected: Any, label: String = "") {
+    if (actual != expected) {
+        val prefix: String = if (label.length > 0) "${label}: " else ""
+        failAssert("${prefix}Expected ${JSON.stringify(expected)} but got ${JSON.stringify(actual)}")
+    }
+}
+
+fun assertDeepEqual(actual: Any, expected: Any, label: String = "") {
+    val aStr: String = JSON.stringify(actual)
+    val eStr: String = JSON.stringify(expected)
+    if (aStr != eStr) {
+        val prefix: String = if (label.length > 0) "${label}: " else ""
+        failAssert("${prefix}Deep equal failed.\nExpected: ${eStr}\nActual:   ${aStr}")
+    }
+}
+
+fun makeJsonResponse(payload: Any, statusCode: Int = 200): Any {
+    val g: Any = globalThis
+    val ReflectObj: Any = g["Reflect"]
+    val RespCtor: Any = g["Response"]
+    val opts: Any = JSON.parse("{}")
+    opts["status"] = statusCode
+    val hdrs: Any = JSON.parse("{}")
+    hdrs["content-type"] = "application/json"
+    opts["headers"] = hdrs
+    return ReflectObj.construct(RespCtor, listOf(JSON.stringify(payload), opts))
+}
+
+fun sleepMs(ms: Int): Any {
+    val g: Any = globalThis
+    val ReflectObj: Any = g["Reflect"]
+    val PromiseCtor: Any = g["Promise"]
+    val setTO: Any = g["setTimeout"]
+    val executor: Any = { resolve, reject ->
+        setTO({ resolve(null) }, ms)
+    }
+    return ReflectObj.construct(PromiseCtor, listOf(executor))
+}
+
+fun runSequential(tasks: List<() -> Any>): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    var chain: Any = PromiseCtor.resolve(null)
+    for (t in tasks) {
+        val fn: () -> Any = t
+        chain = chain.then { prev -> fn() }
+    }
+    return chain
+}

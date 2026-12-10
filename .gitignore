@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.jalvin-cache/
+.jalvin-test-cache/
+*.js.map
+.env
+.env.local

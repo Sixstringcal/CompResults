@@ -1,0 +1,664 @@
+import @jalvin/runtime.listOf
+import src.models.WcaModels.LiveAttemptItem
+import src.models.WcaModels.LiveResultItem
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.MergedDualRow
+
+const val DNF_VALUE: Int = -1
+const val DNS_VALUE: Int = -2
+const val SKIPPED_VALUE: Int = 0
+
+fun formatName(formatId: String): String {
+    return when (formatId) {
+        "a" -> "Average of 5"
+        "m" -> "Mean of 3"
+        "1" -> "Best of 1"
+        "2" -> "Best of 2"
+        "3" -> "Best of 3"
+        "5" -> "Best of 5"
+        "h" -> "Head to Head"
+        else -> formatId
+    }
+}
+
+fun formatShortName(formatId: String): String {
+    return when (formatId) {
+        "a" -> "Ao5"
+        "m" -> "Mo3"
+        "1" -> "Bo1"
+        "2" -> "Bo2"
+        "3" -> "Bo3"
+        "5" -> "Bo5"
+        "h" -> "H2H"
+        else -> formatId
+    }
+}
+
+fun expectedSolveCount(formatId: String): Int {
+    return when (formatId) {
+        "a" -> 5
+        "5" -> 5
+        "m" -> 3
+        "3" -> 3
+        "2" -> 2
+        "1" -> 1
+        "h" -> 5
+        else -> 5
+    }
+}
+
+fun formatRanksByAverage(formatId: String): Boolean {
+    return formatId == "a" || formatId == "m"
+}
+
+fun formatShowsAverage(formatId: String, eventId: String): Boolean {
+    if (formatId == "h" || eventId == "333mbf") {
+        return false
+    }
+    return formatId == "a" || formatId == "m" || formatId == "3" || formatId == "5"
+}
+
+fun padTwo(n: Int): String {
+    return if (n < 10) "0${n}" else "${n}"
+}
+
+fun formatCentiseconds(cs: Int): String {
+    if (cs == DNF_VALUE) {
+        return "DNF"
+    }
+    if (cs == DNS_VALUE) {
+        return "DNS"
+    }
+    if (cs == SKIPPED_VALUE) {
+        return ""
+    }
+    val totalSeconds: Int = Math.floor(cs / 100)
+    val hundredths: Int = cs % 100
+    val hours: Int = Math.floor(totalSeconds / 3600)
+    val minutes: Int = Math.floor((totalSeconds % 3600) / 60)
+    val seconds: Int = totalSeconds % 60
+
+    // Reg 9f2: times >= 10 minutes are displayed in whole seconds
+    if (cs >= 60000) {
+        if (hours > 0) {
+            return "${hours}:${padTwo(minutes)}:${padTwo(seconds)}"
+        }
+        return "${minutes}:${padTwo(seconds)}"
+    }
+
+    if (minutes > 0) {
+        return "${minutes}:${padTwo(seconds)}.${padTwo(hundredths)}"
+    }
+    return "${seconds}.${padTwo(hundredths)}"
+}
+
+data class DecodedMbld(
+    val solved: Int,
+    val attempted: Int,
+    val missed: Int,
+    val points: Int,
+    val timeSeconds: Int
+)
+
+fun decodeMbld(value: Int): DecodedMbld {
+    if (value <= 0) {
+        return DecodedMbld(solved = 0, attempted = 0, missed = 0, points = 0, timeSeconds = 0)
+    }
+    val missed: Int = value % 100
+    val timeSeconds: Int = Math.floor(value / 100) % 100000
+    val difference: Int = 99 - (Math.floor(value / 10000000) % 100)
+    val solved: Int = difference + missed
+    val attempted: Int = solved + missed
+    return DecodedMbld(
+        solved = solved,
+        attempted = attempted,
+        missed = missed,
+        points = difference,
+        timeSeconds = timeSeconds
+    )
+}
+
+fun encodeMbld(solved: Int, attempted: Int, timeSeconds: Int): Int {
+    if (solved <= 0 && attempted <= 0) {
+        return SKIPPED_VALUE
+    }
+    if (solved > attempted || attempted <= 0) {
+        return DNF_VALUE
+    }
+    val missed: Int = attempted - solved
+    val difference: Int = solved - missed
+    // Reg 9f12c: difference < 0 or solved <= 1 is DNF
+    if (difference < 0 || solved <= 1) {
+        return DNF_VALUE
+    }
+    // Reg H1b: max time is min(6, attempted) * 10 min (plus generous +2 buffer)
+    val maxSec: Int = Math.min(6, attempted) * 600 + attempted * 4
+    if (timeSeconds > maxSec && timeSeconds != 99999) {
+        return DNF_VALUE
+    }
+    val dd: Int = 99 - difference
+    val clampedTime: Int = if (timeSeconds <= 0) 99999 else Math.min(99999, timeSeconds)
+    return dd * 10000000 + clampedTime * 100 + missed
+}
+
+fun formatMbld(value: Int): String {
+    if (value == DNF_VALUE) {
+        return "DNF"
+    }
+    if (value == DNS_VALUE) {
+        return "DNS"
+    }
+    if (value == SKIPPED_VALUE) {
+        return ""
+    }
+    val d = decodeMbld(value)
+    if (d.timeSeconds == 99999) {
+        return "${d.solved}/${d.attempted}"
+    }
+    val mins: Int = Math.floor(d.timeSeconds / 60)
+    val secs: Int = d.timeSeconds % 60
+    return "${d.solved}/${d.attempted} ${mins}:${padTwo(secs)}"
+}
+
+fun formatAttemptValue(value: Int, eventId: String, isAverage: Boolean = false): String {
+    if (value == DNF_VALUE) {
+        return "DNF"
+    }
+    if (value == DNS_VALUE) {
+        return "DNS"
+    }
+    if (value == SKIPPED_VALUE) {
+        return ""
+    }
+    if (eventId == "333fm") {
+        if (isAverage) {
+            val whole: Int = Math.floor(value / 100)
+            val dec: Int = value % 100
+            return "${whole}.${padTwo(dec)}"
+        }
+        return "${value}"
+    }
+    if (eventId == "333mbf") {
+        return formatMbld(value)
+    }
+    return formatCentiseconds(value)
+}
+
+fun formatTimeLimitLabel(centiseconds: Int, cumulativeRoundIds: List<String>, eventId: String): String {
+    if (eventId == "333mbf") {
+        return "10 min / cube (max 60:00)"
+    }
+    if (eventId == "333fm") {
+        return "60:00 / attempt"
+    }
+    if (centiseconds <= 0) {
+        return "No time limit"
+    }
+    val tStr = formatCentiseconds(centiseconds)
+    if (cumulativeRoundIds.length > 1) {
+        return "${tStr} cumulative (${cumulativeRoundIds.length} rounds)"
+    }
+    if (cumulativeRoundIds.length == 1) {
+        return "${tStr} cumulative"
+    }
+    return "${tStr} per solve"
+}
+
+fun formatCutoffLabel(cutoffAttempts: Int, cutoffResult: Int, eventId: String): String {
+    if (cutoffAttempts <= 0 || cutoffResult <= 0) {
+        return ""
+    }
+    return "Best of ${cutoffAttempts} < ${formatAttemptValue(cutoffResult, eventId, false)}"
+}
+
+// Parse user typed input into WCA attempt value:
+// Timed: "d"/"dnf" -> -1, "s"/"dns" -> -2, "" -> 0
+//        "1234" -> 1234 (12.34s), "12345" -> 8345 (1:23.45), "12.34" -> 1234, "1:23.45" -> 8345
+// FMC: integer moves (>80 -> DNF per Reg E2d1)
+fun parseTimedInput(rawInput: String): Int {
+    val trimmed = rawInput.trim().toLowerCase()
+    if (trimmed.length == 0 || trimmed == "0") {
+        return SKIPPED_VALUE
+    }
+    if (trimmed == "d" || trimmed == "dnf" || trimmed == "-1") {
+        return DNF_VALUE
+    }
+    if (trimmed == "s" || trimmed == "dns" || trimmed == "-2") {
+        return DNS_VALUE
+    }
+
+    // Check if formatted with ':' or '.'
+    if (trimmed.includes(":") || trimmed.includes(".")) {
+        var mins: Int = 0
+        var secsPart: String = trimmed
+        if (trimmed.includes(":")) {
+            val parts: Any = trimmed.split(":")
+            if (parts.length == 3) {
+                val h: Int = parseInt("${parts[0]}", 10)
+                val m: Int = parseInt("${parts[1]}", 10)
+                mins = (if (isNaN(h)) 0 else h) * 60 + (if (isNaN(m)) 0 else m)
+                secsPart = "${parts[2]}"
+            } else {
+                val m: Int = parseInt("${parts[0]}", 10)
+                mins = if (isNaN(m)) 0 else m
+                secsPart = "${parts[1]}"
+            }
+        }
+        var secs: Int = 0
+        var cs: Int = 0
+        if (secsPart.includes(".")) {
+            val sp: Any = secsPart.split(".")
+            val sParsed: Int = parseInt("${sp[0]}", 10)
+            secs = if (isNaN(sParsed)) 0 else sParsed
+            var csRaw: String = "${sp[1]}"
+            if (csRaw.length == 1) {
+                csRaw = "${csRaw}0"
+            } else if (csRaw.length > 2) {
+                csRaw = csRaw.substring(0, 2)
+            }
+            val cParsed: Int = parseInt(csRaw, 10)
+            cs = if (isNaN(cParsed)) 0 else cParsed
+        } else {
+            val sParsed: Int = parseInt(secsPart, 10)
+            secs = if (isNaN(sParsed)) 0 else sParsed
+        }
+        val totalCs: Int = (mins * 60 + secs) * 100 + cs
+        if (totalCs <= 0) {
+            return SKIPPED_VALUE
+        }
+        return if (totalCs >= 60000) Math.floor(totalCs / 100) * 100 else totalCs
+    }
+
+    // Pure digits: WCA Live style right-to-left (HHMMSScc)
+    val digitsOnly: String = stripNonDigits(trimmed)
+    if (digitsOnly.length == 0) {
+        return SKIPPED_VALUE
+    }
+    var padded = digitsOnly
+    while (padded.length < 8) {
+        padded = "0${padded}"
+    }
+    if (padded.length > 8) {
+        padded = padded.substring(padded.length - 8)
+    }
+    val hh: Int = parseInt(padded.substring(0, 2), 10)
+    val mm: Int = parseInt(padded.substring(2, 4), 10)
+    val ss: Int = parseInt(padded.substring(4, 6), 10)
+    val cc: Int = parseInt(padded.substring(6, 8), 10)
+    val totalCs: Int = ((hh * 3600 + mm * 60 + ss) * 100) + cc
+    if (totalCs <= 0) {
+        return SKIPPED_VALUE
+    }
+    // Reg 9f2: truncate >= 10 minutes to seconds
+    return if (totalCs >= 60000) Math.floor(totalCs / 100) * 100 else totalCs
+}
+
+fun stripNonDigits(raw: String): String {
+    var out: String = ""
+    var i: Int = 0
+    while (i < raw.length) {
+        val code: Int = raw.charCodeAt(i)
+        if (code >= 48 && code <= 57) {
+            out = "${out}${raw.charAt(i)}"
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fun parseFmcInput(rawInput: String): Int {
+    val trimmed = rawInput.trim().toLowerCase()
+    if (trimmed.length == 0 || trimmed == "0") {
+        return SKIPPED_VALUE
+    }
+    if (trimmed == "d" || trimmed == "dnf" || trimmed == "-1") {
+        return DNF_VALUE
+    }
+    if (trimmed == "s" || trimmed == "dns" || trimmed == "-2") {
+        return DNS_VALUE
+    }
+    val moves: Int = parseInt(trimmed, 10)
+    if (isNaN(moves) || moves <= 0) {
+        return SKIPPED_VALUE
+    }
+    // Reg E2d1: >80 moves is DNF
+    if (moves > 80) {
+        return DNF_VALUE
+    }
+    return moves
+}
+
+fun parseMbldTimeSeconds(rawTime: String): Int {
+    val trimmed = rawTime.trim()
+    if (trimmed.length == 0) {
+        return 0
+    }
+    if (trimmed.includes(":")) {
+        val parts: Any = trimmed.split(":")
+        val m: Int = parseInt("${parts[0]}", 10)
+        val s: Int = parseInt("${parts[1]}", 10)
+        val mm: Int = if (isNaN(m)) 0 else m
+        val ss: Int = if (isNaN(s)) 0 else s
+        return mm * 60 + ss
+    }
+    val digits: String = stripNonDigits(trimmed)
+    if (digits.length == 0) {
+        return 0
+    }
+    if (digits.length <= 2) {
+        return parseInt(digits, 10)
+    }
+    val secsStr = digits.substring(digits.length - 2)
+    val minsStr = digits.substring(0, digits.length - 2)
+    return parseInt(minsStr, 10) * 60 + parseInt(secsStr, 10)
+}
+
+// Compare two single values (lower is better; positive beats DNF/DNS; DNF beats DNS; skipped is worst)
+fun compareSingles(a: Int, b: Int): Int {
+    if (a == b) {
+        return 0
+    }
+    if (a == SKIPPED_VALUE) {
+        return 1
+    }
+    if (b == SKIPPED_VALUE) {
+        return -1
+    }
+    if (a > 0 && b > 0) {
+        return a - b
+    }
+    if (a > 0) {
+        return -1
+    }
+    if (b > 0) {
+        return 1
+    }
+    // Both negative: -1 (DNF) beats -2 (DNS)
+    return b - a
+}
+
+fun computeBest(values: List<Int>): Int {
+    var bestVal: Int = SKIPPED_VALUE
+    for (v in values) {
+        if (v != SKIPPED_VALUE) {
+            if (bestVal == SKIPPED_VALUE || compareSingles(v, bestVal) < 0) {
+                bestVal = v
+            }
+        }
+    }
+    return bestVal
+}
+
+fun computeAverage(values: List<Int>, formatId: String, eventId: String): Int {
+    if (eventId == "333mbf" || formatId == "1" || formatId == "2" || formatId == "h") {
+        return SKIPPED_VALUE
+    }
+    val expected: Int = expectedSolveCount(formatId)
+    val nonEmpty: List<Int> = values.filter { v -> v != SKIPPED_VALUE }
+    if (nonEmpty.length < expected) {
+        return SKIPPED_VALUE
+    }
+
+    if (expected == 3) {
+        // Mean of 3 (formats "m" and "3")
+        var sum: Int = 0
+        for (i in 0..2) {
+            val v: Int = nonEmpty[i]
+            if (v <= 0) {
+                return DNF_VALUE
+            }
+            sum = sum + v
+        }
+        if (eventId == "333fm") {
+            return Math.round((sum * 100) / 3)
+        }
+        val rawMean: Double = sum / 3
+        return if (rawMean > 60000) Math.round(rawMean / 100) * 100 else Math.round(rawMean)
+    }
+
+    if (expected == 5) {
+        // Average of 5 (formats "a" and "5" - 2026 3BLD Ao5!)
+        var dnfCount: Int = 0
+        var sum: Int = 0
+        var minVal: Int = 2147483647
+        var maxVal: Int = -1
+        for (i in 0..4) {
+            val v: Int = nonEmpty[i]
+            if (v <= 0) {
+                dnfCount = dnfCount + 1
+            } else {
+                sum = sum + v
+                if (v < minVal) {
+                    minVal = v
+                }
+                if (v > maxVal) {
+                    maxVal = v
+                }
+            }
+        }
+        if (dnfCount >= 2) {
+            return DNF_VALUE
+        }
+        val trimmedSum: Int = if (dnfCount == 1) (sum - minVal) else (sum - minVal - maxVal)
+        val rawAvg: Double = trimmedSum / 3
+        return if (rawAvg > 60000) Math.round(rawAvg / 100) * 100 else Math.round(rawAvg)
+    }
+
+    return SKIPPED_VALUE
+}
+
+fun computeBpaAndWpa(values: List<Int>, formatId: String, eventId: String): List<Int> {
+    // Returns [bpa, wpa] for incomplete Ao5 / Mo3 rounds
+    if (eventId == "333mbf" || (formatId != "a" && formatId != "m" && formatId != "5" && formatId != "3")) {
+        return listOf(SKIPPED_VALUE, SKIPPED_VALUE)
+    }
+    val expected: Int = expectedSolveCount(formatId)
+    val entered: List<Int> = values.filter { v -> v != SKIPPED_VALUE }
+    if (entered.length == 0 || entered.length >= expected) {
+        return listOf(SKIPPED_VALUE, SKIPPED_VALUE)
+    }
+    // Only show BPA/WPA when 1 solve remains (classic WCA Live convention) or any incomplete for forecast
+    val missing: Int = expected - entered.length
+    var bestPadded: List<Int> = entered
+    var worstPadded: List<Int> = entered
+    var i: Int = 0
+    while (i < missing) {
+        bestPadded = bestPadded.concat(listOf(1))
+        worstPadded = worstPadded.concat(listOf(DNF_VALUE))
+        i = i + 1
+    }
+    val bpa: Int = computeAverage(bestPadded, formatId, eventId)
+    val wpa: Int = computeAverage(worstPadded, formatId, eventId)
+    return listOf(bpa, wpa)
+}
+
+fun meetsCutoff(values: List<Int>, cutoffAttempts: Int, cutoffResult: Int): Boolean {
+    if (cutoffAttempts <= 0 || cutoffResult <= 0) {
+        return true
+    }
+    var i: Int = 0
+    while (i < cutoffAttempts && i < values.length) {
+        val v: Int = values[i]
+        if (v > 0 && v < cutoffResult) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fun validateAttemptsWarning(
+    values: List<Int>,
+    eventId: String,
+    formatId: String,
+    timeLimitCs: Int,
+    cumulativeRoundIds: List<String>,
+    cutoffAttempts: Int,
+    cutoffResult: Int
+): String {
+    // Check gaps (omitted attempt followed by entered attempt)
+    var seenEmpty: Boolean = false
+    for (v in values) {
+        if (v == SKIPPED_VALUE) {
+            seenEmpty = true
+        } else if (seenEmpty) {
+            return "Warning: There is a skipped attempt before a filled attempt."
+        }
+    }
+
+    // Check cutoff
+    if (cutoffAttempts > 0 && cutoffResult > 0) {
+        var hasPostCutoff: Boolean = false
+        var idx: Int = cutoffAttempts
+        while (idx < values.length) {
+            if (values[idx] != SKIPPED_VALUE) {
+                hasPostCutoff = true
+            }
+            idx = idx + 1
+        }
+        if (hasPostCutoff && !meetsCutoff(values, cutoffAttempts, cutoffResult)) {
+            return "Cutoff (${formatAttemptValue(cutoffResult, eventId, false)}) was not met in the first ${cutoffAttempts} attempt(s)."
+        }
+    }
+
+    // Check time limit
+    if (timeLimitCs > 0 && eventId != "333fm" && eventId != "333mbf") {
+        if (cumulativeRoundIds.length > 0) {
+            var total: Int = 0
+            for (v in values) {
+                if (v > 0) {
+                    total = total + v
+                }
+            }
+            if (total >= timeLimitCs) {
+                return "Cumulative time (${formatCentiseconds(total)}) reached/exceeded limit (${formatCentiseconds(timeLimitCs)})."
+            }
+        } else {
+            for (v in values) {
+                if (v >= timeLimitCs) {
+                    return "An attempt (${formatCentiseconds(v)}) reached/exceeded the ${formatCentiseconds(timeLimitCs)} time limit — should be DNF."
+                }
+            }
+        }
+    }
+
+    // Check inconsistency (worst > 4x best for timed events)
+    val positives: List<Int> = values.filter { v -> v > 0 }
+    if (positives.length >= 2 && eventId != "333mbf" && eventId != "333fm") {
+        var minV: Int = positives[0]
+        var maxV: Int = positives[0]
+        for (p in positives) {
+            if (p < minV) { minV = p }
+            if (p > maxV) { maxV = p }
+        }
+        if (maxV > minV * 4 && minV >= 200) {
+            return "Large spread detected: best ${formatCentiseconds(minV)} vs worst ${formatCentiseconds(maxV)} — please double check."
+        }
+    }
+
+    return ""
+}
+
+fun compareLiveResults(a: LiveResultItem, b: LiveResultItem, formatId: String): Int {
+    // Results with globalPos > 0 first if available
+    if (formatId == "h") {
+        if (a.globalPos > 0 && b.globalPos > 0 && a.globalPos != b.globalPos) {
+            return a.globalPos - b.globalPos
+        }
+        return compareSingles(a.best, b.best)
+    }
+
+    val aHasAny = a.attempts.length > 0 || a.best != 0
+    val bHasAny = b.attempts.length > 0 || b.best != 0
+    if (aHasAny && !bHasAny) {
+        return -1
+    }
+    if (!aHasAny && bHasAny) {
+        return 1
+    }
+    if (!aHasAny && !bHasAny) {
+        return 0
+    }
+
+    if (formatRanksByAverage(formatId)) {
+        val avgCmp = compareSingles(a.average, b.average)
+        if (avgCmp != 0) {
+            return avgCmp
+        }
+    }
+    return compareSingles(a.best, b.best)
+}
+
+fun mergeDualRoundResults(
+    allResults: List<LiveResultItem>,
+    competitors: List<LiveCompetitor>,
+    formatId: String
+): List<MergedDualRow> {
+    val compMap: Any = JSON.parse("{}")
+    for (c in competitors) {
+        compMap["${c.id}"] = c
+    }
+
+    val grouped: Any = JSON.parse("{}")
+    var regIds: List<Int> = listOf()
+    for (r in allResults) {
+        val key: String = "${r.registrationId}"
+        if (!grouped[key]) {
+            grouped[key] = listOf<LiveResultItem>()
+            regIds = regIds.concat(listOf(r.registrationId))
+        }
+        val existing: List<LiveResultItem> = grouped[key]
+        grouped[key] = existing.concat(listOf(r))
+    }
+
+    var rows: List<MergedDualRow> = listOf()
+    for (regId in regIds) {
+        if (compMap.hasOwnProperty("${regId}")) {
+            val comp: Any = compMap["${regId}"]
+            val rList: List<LiveResultItem> = grouped["${regId}"]
+            val sorted: List<LiveResultItem> = rList.slice().sort { x, y -> compareLiveResults(x, y, formatId) }
+            val bestRes: LiveResultItem = sorted[0]
+            var others: List<LiveResultItem> = listOf()
+            var idx: Int = 1
+            while (idx < sorted.length) {
+                others = others.concat(listOf(sorted[idx]))
+                idx = idx + 1
+            }
+            var isAdv: Boolean = false
+            var isQuest: Boolean = false
+            var gPos: Int = bestRes.globalPos
+            for (sr in sorted) {
+                if (sr.advancing) { isAdv = true }
+                if (sr.advancingQuestionable) { isQuest = true }
+                if (sr.globalPos > 0 && (gPos == 0 || sr.globalPos < gPos)) {
+                    gPos = sr.globalPos
+                }
+            }
+            rows = rows.concat(
+                listOf(
+                    MergedDualRow(
+                        competitor = comp,
+                        globalPos = gPos,
+                        advancing = isAdv,
+                        advancingQuestionable = isQuest,
+                        bestResult = bestRes,
+                        secondaryResults = others
+                    )
+                )
+            )
+        }
+    }
+
+    return rows.slice().sort { rowA, rowB -> compareMergedDualRows(rowA, rowB, formatId) }
+}
+
+fun compareMergedDualRows(rowA: MergedDualRow, rowB: MergedDualRow, formatId: String): Int {
+    if (rowA.globalPos > 0 && rowB.globalPos > 0 && rowA.globalPos != rowB.globalPos) {
+        return rowA.globalPos - rowB.globalPos
+    }
+    val cmp: Int = compareLiveResults(rowA.bestResult, rowB.bestResult, formatId)
+    if (cmp != 0) {
+        return cmp
+    }
+    return rowA.competitor.name.localeCompare(rowB.competitor.name)
+}

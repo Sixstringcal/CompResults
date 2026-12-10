@@ -1,0 +1,1081 @@
+import @jalvin/runtime.Bibi
+import @jalvin/runtime.timeout
+import @jalvin/runtime.headers
+import @jalvin/runtime.listOf
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.LiveAttemptItem
+import src.models.WcaModels.LiveResultItem
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.H2hCompetitorInfo
+import src.models.WcaModels.H2hAttemptInfo
+import src.models.WcaModels.H2hSetInfo
+import src.models.WcaModels.H2hMatchInfo
+import src.models.WcaModels.H2hRoundData
+import src.models.WcaModels.QueuedSubmission
+import src.models.WcaModels.PodiumRoundSummary
+import src.models.WcaModels.PersonLiveOverview
+import src.models.WcaModels.AuthUser
+import src.models.WcaModels.NewResultHighlight
+import src.utils.WcaEvents.parseRoundEventId
+import src.utils.WcaEvents.parseRoundNumber
+import src.utils.WcaEvents.isOfficialRecordTag
+import src.utils.WcaFormat.compareSingles
+
+const val WCA_PROD_ORIGIN: String = "https://www.worldcubeassociation.org"
+const val WCA_STAGING_ORIGIN: String = "https://staging.worldcubeassociation.org"
+const val WCA_STAGING_DEFAULT_CLIENT_ID: String = "example-application-id"
+
+fun isTruthy(v: Any): Boolean {
+    val g: Any = globalThis
+    val toBool: Any = g["Boolean"]
+    return toBool(v) == true
+}
+
+fun isDef(v: Any): Boolean {
+    return isTruthy(v) || v == 0 || v == false || v == ""
+}
+
+fun jsonObj(raw: Any, key: String): Any {
+    if (!isTruthy(raw)) { return null }
+    val v: Any = raw[key]
+    return if (isTruthy(v)) v else null
+}
+
+fun jsonArr(raw: Any, key: String): Any {
+    val v: Any = jsonObj(raw, key)
+    if (!isTruthy(v)) { return null }
+    return if (isDef(v.length)) v else null
+}
+
+fun jsonStr(raw: Any, key: String, fallback: String): String {
+    if (!isTruthy(raw)) { return fallback }
+    val v: Any = raw[key]
+    if (!isDef(v)) { return fallback }
+    return "${v}"
+}
+
+fun jsonInt(raw: Any, key: String, fallback: Int): Int {
+    if (!isTruthy(raw)) { return fallback }
+    val v: Any = raw[key]
+    if (!isDef(v)) { return fallback }
+    val n: Int = parseInt("${v}", 10)
+    return if (isNaN(n)) fallback else n
+}
+
+fun apiOriginForEnv(env: String): String {
+    return if (env == "staging") WCA_STAGING_ORIGIN else WCA_PROD_ORIGIN
+}
+
+fun buildOAuthImplicitUrl(env: String, clientId: String, redirectUri: String): String {
+    val origin: String = apiOriginForEnv(env)
+    val encodedRedirect: String = encodeURIComponent(redirectUri)
+    val encodedClient: String = encodeURIComponent(clientId)
+    val scope: String = encodeURIComponent("public manage_competitions")
+    return "${origin}/oauth/authorize?client_id=${encodedClient}&redirect_uri=${encodedRedirect}&response_type=token&scope=${scope}"
+}
+
+fun createClient(env: String, accessToken: String): Any {
+    val origin: String = apiOriginForEnv(env)
+    val client: Any = Bibi(origin) {
+        timeout(15_000)
+        headers {
+            "Accept" to "application/json"
+            "Content-Type" to "application/json"
+        }
+    }
+    if (accessToken.length > 0) {
+        client.header("Authorization", "Bearer ${accessToken}")
+    }
+    return client
+}
+
+fun parseCompetitionItem(raw: Any, status: String): CompetitionSummary {
+    val rawEvents: Any = jsonArr(raw, "event_ids")
+    var evIds: List<String> = listOf()
+    if (rawEvents != null) {
+        var i: Int = 0
+        while (i < rawEvents.length) {
+            evIds = evIds.concat(listOf("${rawEvents[i]}"))
+            i = i + 1
+        }
+    }
+    val compId: String = jsonStr(raw, "id", "")
+    val rawName: String = jsonStr(raw, "name", "")
+    val rawShort: String = jsonStr(raw, "short_display_name", rawName)
+    return CompetitionSummary(
+        id = compId,
+        name = rawName,
+        shortName = rawShort,
+        startDate = jsonStr(raw, "start_date", ""),
+        endDate = jsonStr(raw, "end_date", ""),
+        city = jsonStr(raw, "city", ""),
+        countryIso2 = jsonStr(raw, "country_iso2", ""),
+        eventIds = evIds,
+        mainEventId = jsonStr(raw, "main_event_id", "333"),
+        status = status,
+        source = "ilr",
+        externalId = compId,
+        externalUrl = "https://www.worldcubeassociation.org/competitions/${compId}",
+        isDemo = false
+    )
+}
+
+fun parseRoundInfo(raw: Any): RoundInfo {
+    val wcifId: String = jsonStr(raw, "id", "")
+    val evId: String = parseRoundEventId(wcifId)
+    val roundNum: Int = parseRoundNumber(wcifId)
+
+    var tlCs: Int = 0
+    var cumIds: List<String> = listOf()
+    val tl: Any = jsonObj(raw, "timeLimit")
+    if (tl != null) {
+        tlCs = jsonInt(tl, "centiseconds", 0)
+        val rawCum: Any = jsonArr(tl, "cumulativeRoundIds")
+        if (rawCum != null) {
+            var i: Int = 0
+            while (i < rawCum.length) {
+                cumIds = cumIds.concat(listOf("${rawCum[i]}"))
+                i = i + 1
+            }
+        }
+    }
+
+    var cutAtt: Int = 0
+    var cutRes: Int = 0
+    val cut: Any = jsonObj(raw, "cutoff")
+    if (cut != null) {
+        cutAtt = jsonInt(cut, "numberOfAttempts", 0)
+        cutRes = jsonInt(cut, "attemptResult", 0)
+    }
+
+    var linked: List<String> = listOf()
+    val rawLinkedA: Any = jsonArr(raw, "linkedRounds")
+    val rawLinked: Any = if (rawLinkedA != null) rawLinkedA else jsonArr(raw, "linked_round_ids")
+    if (rawLinked != null) {
+        var j: Int = 0
+        while (j < rawLinked.length) {
+            linked = linked.concat(listOf("${rawLinked[j]}"))
+            j = j + 1
+        }
+    }
+
+    var pType: String = "registrations"
+    var advType: String = ""
+    var advLevel: Int = 0
+    val ruleset: Any = jsonObj(raw, "participationRuleset")
+    val ps: Any = jsonObj(ruleset, "participationSource")
+    if (ps != null) {
+        pType = jsonStr(ps, "type", "registrations")
+        val rc: Any = jsonObj(ps, "resultCondition")
+        if (rc != null) {
+            advType = jsonStr(rc, "type", "")
+            advLevel = jsonInt(rc, "level", 0)
+        }
+    }
+
+    return RoundInfo(
+        id = wcifId,
+        eventId = evId,
+        roundNumber = roundNum,
+        format = jsonStr(raw, "format", "a"),
+        state = jsonStr(raw, "state", "open"),
+        totalCompetitors = jsonInt(raw, "total_competitors", 0),
+        completedCompetitors = jsonInt(raw, "completed_competitors", 0),
+        timeLimitCentiseconds = tlCs,
+        cumulativeRoundIds = cumIds,
+        cutoffAttempts = cutAtt,
+        cutoffResult = cutRes,
+        linkedRounds = linked,
+        participationSourceType = pType,
+        advancementType = advType,
+        advancementLevel = advLevel,
+        minCompetitorsToOpen = jsonInt(raw, "min_competitors_to_open", 0),
+        externalRoundId = "",
+        displayName = ""
+    )
+}
+
+fun parseLiveCompetitor(raw: Any): LiveCompetitor {
+    return LiveCompetitor(
+        id = jsonInt(raw, "id", 0),
+        userId = jsonInt(raw, "user_id", 0),
+        registrantId = jsonInt(raw, "registrant_id", 0),
+        name = jsonStr(raw, "name", "Unknown"),
+        countryIso2 = jsonStr(raw, "country_iso2", ""),
+        wcaId = jsonStr(raw, "wca_id", "")
+    )
+}
+
+fun parseLiveResult(raw: Any): LiveResultItem {
+    var attempts: List<LiveAttemptItem> = listOf()
+    val rawAttsA: Any = jsonArr(raw, "attempts")
+    val rawAtts: Any = if (rawAttsA != null) rawAttsA else jsonArr(raw, "live_attempts")
+    if (rawAtts != null) {
+        var i: Int = 0
+        while (i < rawAtts.length) {
+            val a: Any = rawAtts[i]
+            attempts = attempts.concat(
+                listOf(
+                    LiveAttemptItem(
+                        attemptNumber = jsonInt(a, "attempt_number", i + 1),
+                        value = jsonInt(a, "value", 0)
+                    )
+                )
+            )
+            i = i + 1
+        }
+    }
+
+    var fBest: Int = 0
+    var fWorst: Int = 0
+    var fProj: Int = 0
+    var hasF: Boolean = false
+    val fs: Any = jsonObj(raw, "forecast_statistics")
+    if (fs != null) {
+        hasF = true
+        fBest = jsonInt(fs, "best_possible_average", 0)
+        fWorst = jsonInt(fs, "worst_possible_average", 0)
+        fProj = jsonInt(fs, "projected_average", 0)
+    }
+
+    val rwId: String = jsonStr(raw, "round_wcif_id", "")
+    val evId: String = jsonStr(raw, "event_id", parseRoundEventId(rwId))
+
+    return LiveResultItem(
+        globalPos = jsonInt(raw, "global_pos", 0),
+        localPos = jsonInt(raw, "local_pos", 0),
+        registrationId = jsonInt(raw, "registration_id", 0),
+        best = jsonInt(raw, "best", 0),
+        average = jsonInt(raw, "average", 0),
+        singleRecordTag = jsonStr(raw, "single_record_tag", ""),
+        averageRecordTag = jsonStr(raw, "average_record_tag", ""),
+        advancing = isTruthy(raw) && raw["advancing"] == true,
+        advancingQuestionable = isTruthy(raw) && raw["advancing_questionable"] == true,
+        lastAttemptEnteredAt = jsonStr(raw, "last_attempt_entered_at", ""),
+        eventId = evId,
+        roundWcifId = rwId,
+        attempts = attempts,
+        forecastBest = fBest,
+        forecastWorst = fWorst,
+        forecastProjected = fProj,
+        hasForecast = hasF
+    )
+}
+
+fun parseRoundPayload(raw: Any): RoundPayload {
+    val info: RoundInfo = parseRoundInfo(raw)
+    var comps: List<LiveCompetitor> = listOf()
+    val rawComps: Any = jsonArr(raw, "competitors")
+    if (rawComps != null) {
+        var i: Int = 0
+        while (i < rawComps.length) {
+            comps = comps.concat(listOf(parseLiveCompetitor(rawComps[i])))
+            i = i + 1
+        }
+    }
+
+    var resList: List<LiveResultItem> = listOf()
+    val rawRes: Any = jsonArr(raw, "results")
+    if (rawRes != null) {
+        var j: Int = 0
+        while (j < rawRes.length) {
+            resList = resList.concat(listOf(parseLiveResult(rawRes[j])))
+            j = j + 1
+        }
+    }
+
+    return RoundPayload(
+        id = info.id,
+        roundId = jsonInt(raw, "round_id", 0),
+        format = info.format,
+        eventId = info.eventId,
+        timeLimitCentiseconds = info.timeLimitCentiseconds,
+        cumulativeRoundIds = info.cumulativeRoundIds,
+        cutoffAttempts = info.cutoffAttempts,
+        cutoffResult = info.cutoffResult,
+        linkedRounds = info.linkedRounds,
+        completedCompetitors = jsonInt(raw, "completed_competitors", 0),
+        stateHash = jsonStr(raw, "state_hash", ""),
+        competitors = comps,
+        results = resList
+    )
+}
+
+fun inferH2hStageName(comps: List<H2hCompetitorInfo>, matchNumber: Int): String {
+    var minPos: Int = 999
+    var maxPos: Int = 0
+    var validCount: Int = 0
+    for (c in comps) {
+        if (c.finalPos > 0) {
+            validCount = validCount + 1
+            if (c.finalPos < minPos) { minPos = c.finalPos }
+            if (c.finalPos > maxPos) { maxPos = c.finalPos }
+        }
+    }
+    if (validCount < 2) {
+        return "Match #${matchNumber}"
+    }
+    if (maxPos <= 2) {
+        return "Final"
+    }
+    if (minPos == 3 && maxPos == 4) {
+        return "Third Place"
+    }
+    if (maxPos <= 4) {
+        return "Semifinal"
+    }
+    if (maxPos <= 8) {
+        return "Quarterfinal"
+    }
+    if (maxPos <= 16) {
+        return "Round of 16"
+    }
+    return "Match #${matchNumber}"
+}
+
+fun inferH2hStageOrder(stageName: String): Int {
+    return when (stageName) {
+        "Round of 16" -> 1
+        "Quarterfinal" -> 2
+        "Semifinal" -> 3
+        "Third Place" -> 4
+        "Final" -> 5
+        else -> 0
+    }
+}
+
+fun computeSetWinnerUserId(setInfo: H2hSetInfo, userA: Int, userB: Int): Int {
+    var raceNums: List<Int> = listOf()
+    for (att in setInfo.attempts) {
+        var found: Boolean = false
+        for (rn in raceNums) {
+            if (rn == att.setAttemptNumber) { found = true }
+        }
+        if (!found) {
+            raceNums = raceNums.concat(listOf(att.setAttemptNumber))
+        }
+    }
+
+    var winsA: Int = 0
+    var winsB: Int = 0
+    for (rn in raceNums) {
+        var valA: Int = 0
+        var valB: Int = 0
+        for (att in setInfo.attempts) {
+            if (att.setAttemptNumber == rn) {
+                if (att.userId == userA) { valA = att.value }
+                if (att.userId == userB) { valB = att.value }
+            }
+        }
+        if (valA != 0 && valB != 0) {
+            val cmp: Int = compareSingles(valA, valB)
+            if (cmp < 0) {
+                winsA = winsA + 1
+            } else if (cmp > 0) {
+                winsB = winsB + 1
+            }
+        }
+    }
+    if (winsA > winsB) { return userA }
+    if (winsB > winsA) { return userB }
+    return 0
+}
+
+fun parseH2hRound(raw: Any): H2hRoundData {
+    val wcifId: String = jsonStr(raw, "wcif_id", "")
+    val eventId: String = jsonStr(raw, "event_id", parseRoundEventId(wcifId))
+    val roundTypeId: String = jsonStr(raw, "round_type_id", "f")
+
+    var matches: List<H2hMatchInfo> = listOf()
+    val rawMatches: Any = jsonArr(raw, "matches")
+    if (rawMatches != null) {
+        var mIdx: Int = 0
+        while (mIdx < rawMatches.length) {
+            val rm: Any = rawMatches[mIdx]
+            val matchNum: Int = jsonInt(rm, "match_number", mIdx + 1)
+
+            var comps: List<H2hCompetitorInfo> = listOf()
+            val rawComps: Any = jsonArr(rm, "competitors")
+            if (rawComps != null) {
+                var cIdx: Int = 0
+                while (cIdx < rawComps.length) {
+                    val rc: Any = rawComps[cIdx]
+                    comps = comps.concat(
+                        listOf(
+                            H2hCompetitorInfo(
+                                userId = jsonInt(rc, "user_id", 0),
+                                name = jsonStr(rc, "name", "TBD"),
+                                wcaId = jsonStr(rc, "wca_id", ""),
+                                countryIso2 = jsonStr(rc, "country_iso2", ""),
+                                finalPos = jsonInt(rc, "final_pos", 0)
+                            )
+                        )
+                    )
+                    cIdx = cIdx + 1
+                }
+            }
+
+            var sets: List<H2hSetInfo> = listOf()
+            val rawSets: Any = jsonArr(rm, "sets")
+            if (rawSets != null) {
+                var sIdx: Int = 0
+                while (sIdx < rawSets.length) {
+                    val rs: Any = rawSets[sIdx]
+                    var atts: List<H2hAttemptInfo> = listOf()
+                    val rawAtts: Any = jsonArr(rs, "attempts")
+                    if (rawAtts != null) {
+                        var aIdx: Int = 0
+                        while (aIdx < rawAtts.length) {
+                            val ra: Any = rawAtts[aIdx]
+                            atts = atts.concat(
+                                listOf(
+                                    H2hAttemptInfo(
+                                        setAttemptNumber = jsonInt(ra, "set_attempt_number", aIdx + 1),
+                                        userId = jsonInt(ra, "user_id", 0),
+                                        value = jsonInt(ra, "value", 0)
+                                    )
+                                )
+                            )
+                            aIdx = aIdx + 1
+                        }
+                    }
+                    sets = sets.concat(
+                        listOf(
+                            H2hSetInfo(
+                                setNumber = jsonInt(rs, "set_number", sIdx + 1),
+                                attempts = atts
+                            )
+                        )
+                    )
+                    sIdx = sIdx + 1
+                }
+            }
+
+            val userA: Int = if (comps.length > 0) comps[0].userId else 0
+            val userB: Int = if (comps.length > 1) comps[1].userId else 0
+            var scoreA: Int = 0
+            var scoreB: Int = 0
+            for (st in sets) {
+                val sw: Int = computeSetWinnerUserId(st, userA, userB)
+                if (sw == userA && userA > 0) { scoreA = scoreA + 1 }
+                if (sw == userB && userB > 0) { scoreB = scoreB + 1 }
+            }
+            val winnerId: Int = if (scoreA > scoreB) userA else if (scoreB > scoreA) userB else 0
+            val stName: String = inferH2hStageName(comps, matchNum)
+            val stOrder: Int = inferH2hStageOrder(stName)
+
+            matches = matches.concat(
+                listOf(
+                    H2hMatchInfo(
+                        matchNumber = matchNum,
+                        stageName = stName,
+                        stageOrder = stOrder,
+                        competitors = comps,
+                        sets = sets,
+                        winnerUserId = winnerId,
+                        scoreA = scoreA,
+                        scoreB = scoreB
+                    )
+                )
+            )
+            mIdx = mIdx + 1
+        }
+    }
+
+    return H2hRoundData(
+        wcifId = wcifId,
+        eventId = eventId,
+        roundTypeId = roundTypeId,
+        matches = matches
+    )
+}
+
+// =========================================================================
+// Public ILR Read Endpoints (Promise-based for Jalvin runtime)
+// =========================================================================
+
+data class LiveCompetitionsResponse(
+    val inProgress: List<CompetitionSummary>,
+    val past: List<CompetitionSummary>,
+    val upcoming: List<CompetitionSummary>
+)
+
+fun fetchLiveCompetitions(env: String): Any {
+    val client: Any = createClient(env, "")
+    return client.get("/api/v1/competitions/live")
+        .then { res -> res.body() }
+        .then { respData ->
+            var inProg: List<CompetitionSummary> = listOf()
+            val rawInProg: Any = jsonArr(respData, "in_progress")
+            if (rawInProg != null) {
+                var i: Int = 0
+                while (i < rawInProg.length) {
+                    inProg = inProg.concat(listOf(parseCompetitionItem(rawInProg[i], "in_progress")))
+                    i = i + 1
+                }
+            }
+
+            var past: List<CompetitionSummary> = listOf()
+            val rawPast: Any = jsonArr(respData, "past")
+            if (rawPast != null) {
+                var j: Int = 0
+                while (j < rawPast.length) {
+                    past = past.concat(listOf(parseCompetitionItem(rawPast[j], "past")))
+                    j = j + 1
+                }
+            }
+
+            var upcoming: List<CompetitionSummary> = listOf()
+            val rawUp: Any = jsonArr(respData, "upcoming")
+            if (rawUp != null) {
+                var k: Int = 0
+                while (k < rawUp.length) {
+                    upcoming = upcoming.concat(listOf(parseCompetitionItem(rawUp[k], "upcoming")))
+                    k = k + 1
+                }
+            }
+
+            return LiveCompetitionsResponse(inProgress = inProg, past = past, upcoming = upcoming)
+        }
+}
+
+fun fetchCompetitionRounds(env: String, competitionId: String): Any {
+    val client: Any = createClient(env, "")
+    return client.get("/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds")
+        .then { res -> res.body() }
+        .then { respData ->
+            val rawRounds: Any = jsonArr(respData, "rounds")
+            var out: List<RoundInfo> = listOf()
+            if (rawRounds != null) {
+                var i: Int = 0
+                while (i < rawRounds.length) {
+                    out = out.concat(listOf(parseRoundInfo(rawRounds[i])))
+                    i = i + 1
+                }
+            }
+            return out
+        }
+}
+
+fun fetchRoundResults(env: String, competitionId: String, roundId: String): Any {
+    val client: Any = createClient(env, "")
+    return client.get("/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}")
+        .then { res -> res.body() }
+        .then { respData -> parseRoundPayload(respData) }
+}
+
+fun fetchCompetitionPodiums(env: String, competitionId: String): Any {
+    val client: Any = createClient(env, "")
+    return client.get("/api/v1/competitions/${encodeURIComponent(competitionId)}/live/podiums")
+        .then { res -> res.body() }
+        .then { respData ->
+            var out: List<PodiumRoundSummary> = listOf()
+            if (isTruthy(respData) && isDef(respData.length)) {
+                var i: Int = 0
+                while (i < respData.length) {
+                    val p: RoundPayload = parseRoundPayload(respData[i])
+                    out = out.concat(
+                        listOf(
+                            PodiumRoundSummary(
+                                roundId = p.id,
+                                eventId = p.eventId,
+                                format = p.format,
+                                linkedRounds = p.linkedRounds,
+                                competitors = p.competitors,
+                                results = p.results
+                            )
+                        )
+                    )
+                    i = i + 1
+                }
+            }
+            return out
+        }
+}
+
+fun fetchCompetitionH2h(env: String, competitionId: String): Any {
+    val client: Any = createClient(env, "")
+    return client.get("/api/v1/competitions/${encodeURIComponent(competitionId)}/head-to-head")
+        .then { res -> res.body() }
+        .then { respData ->
+            var out: List<H2hRoundData> = listOf()
+            if (isTruthy(respData) && isDef(respData.length)) {
+                var i: Int = 0
+                while (i < respData.length) {
+                    out = out.concat(listOf(parseH2hRound(respData[i])))
+                    i = i + 1
+                }
+            }
+            return out
+        }
+}
+
+fun fetchPersonLiveResults(env: String, competitionId: String, registrationId: Int): Any {
+    val client: Any = createClient(env, "")
+    return client.get("/api/v1/competitions/${encodeURIComponent(competitionId)}/live/registrations/${registrationId}")
+        .then { res -> res.body() }
+        .then { respData ->
+            var resList: List<LiveResultItem> = listOf()
+            val rawRes: Any = jsonArr(respData, "results")
+            if (rawRes != null) {
+                var i: Int = 0
+                while (i < rawRes.length) {
+                    resList = resList.concat(listOf(parseLiveResult(rawRes[i])))
+                    i = i + 1
+                }
+            }
+            return PersonLiveOverview(
+                registrationId = registrationId,
+                registrantId = jsonInt(respData, "registrantId", 0),
+                name = jsonStr(respData, "name", "Competitor"),
+                wcaId = jsonStr(respData, "wcaId", ""),
+                countryIso2 = jsonStr(respData, "countryIso2", ""),
+                results = resList
+            )
+        }
+}
+
+fun continentTagFromId(continentId: String): String {
+    return when (continentId) {
+        "_Africa" -> "AfR"
+        "_Asia" -> "AsR"
+        "_Europe" -> "ER"
+        "_North America" -> "NAR"
+        "_Oceania" -> "OcR"
+        "_South America" -> "SAR"
+        else -> "CR"
+    }
+}
+
+fun parseOfficialCompetitionRecords(
+    rawRounds: Any,
+    competitionId: String,
+    competitionName: String,
+    compEndDate: String
+): List<NewResultHighlight> {
+    var out: List<NewResultHighlight> = listOf()
+    if (!isTruthy(rawRounds) || !isDef(rawRounds.length)) {
+        return out
+    }
+    val enteredIso: String = if (compEndDate.length > 0) "${compEndDate}T23:59:59.000Z" else ""
+    var rIdx: Int = 0
+    while (rIdx < rawRounds.length) {
+        val rd: Any = rawRounds[rIdx]
+        val wcifId: String = jsonStr(rd, "wcif_id", "")
+        val eventId: String = jsonStr(rd, "event_id", parseRoundEventId(wcifId))
+        val formatId: String = jsonStr(rd, "format_id", "a")
+        val rawRes: Any = jsonArr(rd, "results")
+        if (rawRes != null) {
+            var i: Int = 0
+            while (i < rawRes.length) {
+                val r: Any = rawRes[i]
+                val sRaw: String = jsonStr(r, "regional_single_record", "")
+                val aRaw: String = jsonStr(r, "regional_average_record", "")
+                val sTag: String = if (isOfficialRecordTag(sRaw)) sRaw else ""
+                val aTag: String = if (isOfficialRecordTag(aRaw)) aRaw else ""
+                if (sTag.length > 0 || aTag.length > 0) {
+                    val bestVal: Int = jsonInt(r, "best", 0)
+                    val avgVal: Int = jsonInt(r, "average", 0)
+                    if (bestVal > 0 || avgVal > 0) {
+                        out = out.concat(
+                            listOf(
+                                NewResultHighlight(
+                                    competitionId = competitionId,
+                                    competitionName = competitionName,
+                                    eventId = eventId,
+                                    roundId = wcifId,
+                                    format = formatId,
+                                    competitorName = jsonStr(r, "name", "Competitor"),
+                                    countryIso2 = jsonStr(r, "country_iso2", ""),
+                                    wcaId = jsonStr(r, "wca_id", ""),
+                                    registrationId = jsonInt(r, "id", 0),
+                                    best = bestVal,
+                                    average = avgVal,
+                                    singleRecordTag = sTag,
+                                    averageRecordTag = aTag,
+                                    enteredAt = enteredIso,
+                                    kind = "record",
+                                    source = "ilr",
+                                    externalRoundId = wcifId,
+                                    externalCompId = competitionId
+                                )
+                            )
+                        )
+                    }
+                }
+                i = i + 1
+            }
+        }
+        rIdx = rIdx + 1
+    }
+    return out
+}
+
+fun fetchCompetitionOfficialRecords(
+    env: String,
+    competitionId: String,
+    competitionName: String,
+    compEndDate: String
+): Any {
+    val client: Any = createClient(env, "")
+    return client.get("/api/v1/competitions/${encodeURIComponent(competitionId)}/results")
+        .then { res -> res.body() }
+        .then { respData ->
+            return parseOfficialCompetitionRecords(respData, competitionId, competitionName, compEndDate)
+        }
+}
+
+fun fetchGlobalRecordsSnapshot(env: String): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val client: Any = createClient(env, "")
+    return PromiseCtor.all(
+        listOf(
+            client.get("/api/v0/records").then { res -> res.body() }.catch { err -> null },
+            client.get("/api/v0/countries").then { res -> res.body() }.catch { err -> null }
+        )
+    ).then { pair ->
+        val recData: Any = pair[0]
+        val countriesArr: Any = pair[1]
+        val isoMap: Any = JSON.parse("{}")
+        if (isTruthy(countriesArr) && isDef(countriesArr.length)) {
+            var i: Int = 0
+            while (i < countriesArr.length) {
+                val c: Any = countriesArr[i]
+                val iso2: String = jsonStr(c, "iso2", "").toUpperCase()
+                if (iso2.length > 0) {
+                    val info: Any = JSON.parse("{}")
+                    info["id"] = jsonStr(c, "id", "")
+                    info["continentId"] = jsonStr(c, "continentId", "")
+                    isoMap[iso2] = info
+                }
+                i = i + 1
+            }
+        }
+        val out: Any = JSON.parse("{}")
+        out["records"] = recData
+        out["isoMap"] = isoMap
+        return out
+    }
+}
+
+fun detectLiveOfficialRecordTag(
+    eventId: String,
+    countryIso2: String,
+    value: Int,
+    isAverage: Boolean,
+    snapshot: Any
+): String {
+    if (value <= 0 || !isTruthy(snapshot)) { return "" }
+    val recData: Any = snapshot["records"]
+    if (!isTruthy(recData)) { return "" }
+    val kindKey: String = if (isAverage) "average" else "single"
+
+    val worldObj: Any = jsonObj(recData, "world_records")
+    val wrEv: Any = jsonObj(worldObj, eventId)
+    val wrVal: Int = jsonInt(wrEv, kindKey, 0)
+    if (wrVal > 0 && value <= wrVal) {
+        return "WR"
+    }
+
+    val isoMap: Any = snapshot["isoMap"]
+    val isoKey: String = countryIso2.trim().toUpperCase()
+    val countryInfo: Any = if (isoKey.length > 0) jsonObj(isoMap, isoKey) else null
+    if (countryInfo != null) {
+        val contId: String = jsonStr(countryInfo, "continentId", "")
+        val contObj: Any = jsonObj(recData, "continental_records")
+        val contEvs: Any = if (contId.length > 0) jsonObj(contObj, contId) else null
+        val crEv: Any = jsonObj(contEvs, eventId)
+        val crVal: Int = jsonInt(crEv, kindKey, 0)
+        if (crVal > 0 && value <= crVal) {
+            return continentTagFromId(contId)
+        }
+
+        val cId: String = jsonStr(countryInfo, "id", "")
+        val natObj: Any = jsonObj(recData, "national_records")
+        val natEvs: Any = if (cId.length > 0) jsonObj(natObj, cId) else null
+        val nrEv: Any = jsonObj(natEvs, eventId)
+        val nrVal: Int = jsonInt(nrEv, kindKey, 0)
+        if (nrVal > 0 && value <= nrVal) {
+            return "NR"
+        }
+    }
+    return ""
+}
+
+// =========================================================================
+// Authenticated User & ILR Write / Scoretaking Endpoints (NO WCIF WRITES!)
+// =========================================================================
+
+fun fetchMe(env: String, accessToken: String): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.get("/api/v0/me")
+        .then { res -> res.body() }
+        .then { respData ->
+            val meObj: Any = jsonObj(respData, "me")
+            val me: Any = if (meObj != null) meObj else respData
+            val avObj: Any = jsonObj(me, "avatar")
+            val avUrl: String = jsonStr(avObj, "thumb_url", "")
+            return AuthUser(
+                id = jsonInt(me, "id", 0),
+                name = jsonStr(me, "name", "WCA User"),
+                wcaId = jsonStr(me, "wca_id", ""),
+                avatarUrl = avUrl,
+                countryIso2 = jsonStr(me, "country_iso2", "")
+            )
+        }
+}
+
+fun isEditableStaffRole(role: String): Boolean {
+    val r: String = role.trim().toLowerCase()
+    return r == "delegate" ||
+        r == "trainee-delegate" ||
+        r == "organizer" ||
+        r == "staff-dataentry" ||
+        r == "scoretaker"
+}
+
+fun hasAnyEditableStaffRole(roles: List<String>): Boolean {
+    for (r in roles) {
+        if (isEditableStaffRole(r)) {
+            return true
+        }
+    }
+    return false
+}
+
+fun parseUserRolesFromPublicWcif(rawWcif: Any, userId: Int): List<String> {
+    if (userId <= 0 || !isTruthy(rawWcif)) {
+        return listOf()
+    }
+    val persons: Any = jsonArr(rawWcif, "persons")
+    if (persons == null) {
+        return listOf()
+    }
+    var i: Int = 0
+    while (i < persons.length) {
+        val p: Any = persons[i]
+        val pUserId: Int = jsonInt(p, "wcaUserId", 0)
+        if (pUserId == userId) {
+            var out: List<String> = listOf()
+            val rawRoles: Any = jsonArr(p, "roles")
+            if (rawRoles != null) {
+                var ri: Int = 0
+                while (ri < rawRoles.length) {
+                    out = out.concat(listOf("${rawRoles[ri]}"))
+                    ri = ri + 1
+                }
+            }
+            return out
+        }
+        i = i + 1
+    }
+    return listOf()
+}
+
+fun fetchManagedCompetitionIds(env: String, accessToken: String): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.get("/api/v0/competitions?managed_by_me=true&per_page=100")
+        .then { res -> res.body() }
+        .then { respData ->
+            var ids: List<String> = listOf()
+            if (isTruthy(respData) && isDef(respData.length)) {
+                var i: Int = 0
+                while (i < respData.length) {
+                    val cid: String = jsonStr(respData[i], "id", "")
+                    if (cid.length > 0) {
+                        ids = ids.concat(listOf(cid))
+                    }
+                    i = i + 1
+                }
+            }
+            return ids
+        }
+}
+
+fun parseScoretakerUserIds(rawScoretakers: Any): List<Int> {
+    var out: List<Int> = listOf()
+    if (isTruthy(rawScoretakers) && isDef(rawScoretakers.length)) {
+        var i: Int = 0
+        while (i < rawScoretakers.length) {
+            val uid: Int = jsonInt(rawScoretakers[i], "user_id", 0)
+            if (uid > 0) {
+                out = out.concat(listOf(uid))
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
+fun fetchCompetitionScoretakerIds(env: String, accessToken: String, competitionId: String): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.get("/api/v1/competitions/${encodeURIComponent(competitionId)}/scoretakers")
+        .then { res -> res.body() }
+        .then { respData -> parseScoretakerUserIds(respData) }
+}
+
+fun fetchUserRolesForCompetition(env: String, competitionId: String, userId: Int): Any {
+    val client: Any = createClient(env, "")
+    return client.get("/api/v0/competitions/${encodeURIComponent(competitionId)}/wcif/public")
+        .then { res -> res.body() }
+        .then { rawWcif -> parseUserRolesFromPublicWcif(rawWcif, userId) }
+}
+
+fun buildIlrAttemptsPayload(attempts: List<LiveAttemptItem>): List<Any> {
+    var payloadAttempts: List<Any> = listOf()
+    for (att in attempts) {
+        if (att.value != 0) {
+            val attObj: Any = JSON.parse("{}")
+            attObj["attempt_number"] = att.attemptNumber
+            attObj["value"] = att.value
+            payloadAttempts = payloadAttempts.concat(listOf(attObj))
+        }
+    }
+    return payloadAttempts
+}
+
+fun submitLiveResult(
+    env: String,
+    accessToken: String,
+    competitionId: String,
+    roundId: String,
+    registrationId: Int,
+    attempts: List<LiveAttemptItem>
+): Any {
+    val client: Any = createClient(env, accessToken)
+    val body: Any = JSON.parse("{}")
+    body["registration_id"] = registrationId
+    body["attempts"] = buildIlrAttemptsPayload(attempts)
+    return client.post(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}",
+        body
+    ).then { res -> res.body() }
+}
+
+fun batchSubmitLiveResults(
+    env: String,
+    accessToken: String,
+    competitionId: String,
+    roundId: String,
+    submissions: List<QueuedSubmission>
+): Any {
+    var resultsArr: List<Any> = listOf()
+    for (sub in submissions) {
+        val entryObj: Any = JSON.parse("{}")
+        entryObj["registration_id"] = sub.registrationId
+        entryObj["attempts"] = buildIlrAttemptsPayload(sub.attempts)
+        resultsArr = resultsArr.concat(listOf(entryObj))
+    }
+
+    val client: Any = createClient(env, accessToken)
+    val body: Any = JSON.parse("{}")
+    body["results"] = resultsArr
+    return client.post(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/batch",
+        body
+    ).then { res -> res.body() }
+}
+
+fun openLiveRound(env: String, accessToken: String, competitionId: String, roundId: String): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.put(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/open",
+        JSON.parse("{}")
+    ).then { res -> res.body() }
+}
+
+fun clearLiveRound(env: String, accessToken: String, competitionId: String, roundId: String): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.put(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/clear",
+        JSON.parse("{}")
+    ).then { res -> res.body() }
+}
+
+fun closeLiveRound(env: String, accessToken: String, competitionId: String, roundId: String): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.delete(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/close"
+    ).then { res -> res.body() }
+}
+
+fun clearCompetitorResult(
+    env: String,
+    accessToken: String,
+    competitionId: String,
+    roundId: String,
+    registrationId: Int
+): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.put(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/${registrationId}/clear",
+        JSON.parse("{}")
+    ).then { res -> res.body() }
+}
+
+fun quitCompetitorFromRound(
+    env: String,
+    accessToken: String,
+    competitionId: String,
+    roundId: String,
+    registrationId: Int
+): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.delete(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/${registrationId}"
+    ).then { res -> res.body() }
+}
+
+fun addCompetitorToRound(
+    env: String,
+    accessToken: String,
+    competitionId: String,
+    roundId: String,
+    registrationId: Int
+): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.put(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/${registrationId}",
+        JSON.parse("{}")
+    ).then { res -> res.body() }
+}
+
+fun fetchAddableCompetitors(
+    env: String,
+    accessToken: String,
+    competitionId: String,
+    roundId: String
+): Any {
+    val client: Any = createClient(env, accessToken)
+    return client.get(
+        "/api/v1/competitions/${encodeURIComponent(competitionId)}/live/rounds/${encodeURIComponent(roundId)}/addable_competitors"
+    ).then { res -> res.body() }.then { respData ->
+        val rawRegs: Any = jsonArr(respData, "registrations")
+        var out: List<LiveCompetitor> = listOf()
+        if (rawRegs != null) {
+            var i: Int = 0
+            while (i < rawRegs.length) {
+                val r: Any = rawRegs[i]
+                val uObj: Any = jsonObj(r, "user")
+                val userObj: Any = if (uObj != null) uObj else r
+                out = out.concat(
+                    listOf(
+                        LiveCompetitor(
+                            id = jsonInt(r, "id", 0),
+                            userId = jsonInt(r, "user_id", 0),
+                            registrantId = jsonInt(r, "registrant_id", 0),
+                            name = jsonStr(userObj, "name", "Unknown"),
+                            countryIso2 = jsonStr(userObj, "country_iso2", ""),
+                            wcaId = jsonStr(userObj, "wca_id", "")
+                        )
+                    )
+                )
+                i = i + 1
+            }
+        }
+        return out
+    }
+}

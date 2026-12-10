@@ -1,0 +1,185 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertOk
+import tests.TestHarness.assertEqual
+import tests.TestHarness.runSequential
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.LiveResultItem
+import src.utils.WcaFormat.formatName
+import src.utils.WcaFormat.expectedSolveCount
+import src.utils.WcaFormat.formatRanksByAverage
+import src.utils.WcaFormat.formatShowsAverage
+import src.utils.WcaFormat.formatCentiseconds
+import src.utils.WcaFormat.parseTimedInput
+import src.utils.WcaFormat.parseFmcInput
+import src.utils.WcaFormat.formatAttemptValue
+import src.utils.WcaFormat.computeAverage
+import src.utils.WcaFormat.computeBest
+import src.utils.WcaFormat.encodeMbld
+import src.utils.WcaFormat.decodeMbld
+import src.utils.WcaFormat.formatMbld
+import src.utils.WcaFormat.computeBpaAndWpa
+import src.utils.WcaFormat.meetsCutoff
+import src.utils.WcaFormat.validateAttemptsWarning
+import src.utils.WcaFormat.mergeDualRoundResults
+
+fun runWcaFormatTests(runner: TestSuiteRunner): Any {
+    return runSequential(
+        listOf(
+            {
+                runner.testSync("WCA format metadata covers all 7 official round formats (including 2026 Bo5 & H2H)") {
+                    assertEqual(formatName("a"), "Average of 5")
+                    assertEqual(formatName("m"), "Mean of 3")
+                    assertEqual(formatName("1"), "Best of 1")
+                    assertEqual(formatName("2"), "Best of 2")
+                    assertEqual(formatName("3"), "Best of 3")
+                    assertEqual(formatName("5"), "Best of 5")
+                    assertEqual(formatName("h"), "Head to Head")
+
+                    assertEqual(expectedSolveCount("a"), 5)
+                    assertEqual(expectedSolveCount("5"), 5)
+                    assertEqual(expectedSolveCount("m"), 3)
+                    assertEqual(expectedSolveCount("3"), 3)
+                    assertEqual(expectedSolveCount("2"), 2)
+                    assertEqual(expectedSolveCount("1"), 1)
+
+                    assertEqual(formatRanksByAverage("a"), true)
+                    assertEqual(formatRanksByAverage("m"), true)
+                    assertEqual(formatRanksByAverage("5"), false)
+                    assertEqual(formatRanksByAverage("3"), false)
+                    assertEqual(formatRanksByAverage("h"), false)
+
+                    assertEqual(formatShowsAverage("h", "333"), false)
+                    assertEqual(formatShowsAverage("3", "333mbf"), false)
+                    assertEqual(formatShowsAverage("5", "333bf"), true)
+                    assertEqual(formatShowsAverage("3", "444bf"), true)
+                }
+            },
+            {
+                runner.testSync("Centisecond formatting respects sub-minute, minute, and >=10 min truncation (Reg 9f2)") {
+                    assertEqual(formatCentiseconds(0), "")
+                    assertEqual(formatCentiseconds(-1), "DNF")
+                    assertEqual(formatCentiseconds(-2), "DNS")
+                    assertEqual(formatCentiseconds(489), "4.89")
+                    assertEqual(formatCentiseconds(1205), "12.05")
+                    assertEqual(formatCentiseconds(8345), "1:23.45")
+                    assertEqual(formatCentiseconds(60000), "10:00")
+                    assertEqual(formatCentiseconds(61599), "10:15")
+                    assertEqual(formatCentiseconds(366500), "1:01:05")
+                }
+            },
+            {
+                runner.testSync("WCA Live-style timed input parser handles digits, formatted strings, DNF, DNS, and >=10m truncation") {
+                    assertEqual(parseTimedInput(""), 0)
+                    assertEqual(parseTimedInput("0"), 0)
+                    assertEqual(parseTimedInput("d"), -1)
+                    assertEqual(parseTimedInput("DNF"), -1)
+                    assertEqual(parseTimedInput("s"), -2)
+                    assertEqual(parseTimedInput("dns"), -2)
+                    assertEqual(parseTimedInput("845"), 845)
+                    assertEqual(parseTimedInput("1234"), 1234)
+                    assertEqual(parseTimedInput("12345"), 8345)
+                    assertEqual(parseTimedInput("1:23.45"), 8345)
+                    assertEqual(parseTimedInput("12.3"), 1230)
+                    assertEqual(parseTimedInput("10:05.87"), 60500)
+                }
+            },
+            {
+                runner.testSync("Fewest Moves (333fm) parsing & formatting enforces 80-move DNF rule (Reg E2d1)") {
+                    assertEqual(parseFmcInput("24"), 24)
+                    assertEqual(parseFmcInput("80"), 80)
+                    assertEqual(parseFmcInput("81"), -1)
+                    assertEqual(parseFmcInput("d"), -1)
+                    assertEqual(parseFmcInput("s"), -2)
+                    assertEqual(formatAttemptValue(24, "333fm", false), "24")
+                    assertEqual(formatAttemptValue(2533, "333fm", true), "25.33")
+                    assertEqual(computeAverage(listOf(22, 24, 23), "m", "333fm"), 2300)
+                    assertEqual(computeAverage(listOf(22, 24, 25), "m", "333fm"), 2367)
+                }
+            },
+            {
+                runner.testSync("Multi-Blind (333mbf) 0DDTTTTTMM encoding, decoding, formatting, and DNF rules (Reg 9f12c & H1b)") {
+                    val encoded: Int = encodeMbld(48, 50, 3482)
+                    val decoded: Any = decodeMbld(encoded)
+                    assertEqual(decoded.solved, 48)
+                    assertEqual(decoded.attempted, 50)
+                    assertEqual(decoded.missed, 2)
+                    assertEqual(decoded.points, 46)
+                    assertEqual(decoded.timeSeconds, 3482)
+                    assertEqual(formatMbld(encoded), "48/50 58:02")
+
+                    assertEqual(encodeMbld(1, 1, 120), -1)
+                    assertEqual(encodeMbld(2, 5, 600), -1)
+                    val zeroPts: Int = encodeMbld(2, 4, 600)
+                    assertOk(zeroPts > 0, "2/4 should be positive valid encoding")
+                    assertEqual(formatMbld(zeroPts), "2/4 10:00")
+                    assertEqual(encodeMbld(2, 2, 1500), -1)
+                }
+            },
+            {
+                runner.testSync("Average of 5 (a) and 2026 3BLD Best of 5 (5) compute trimmed averages accurately") {
+                    assertEqual(computeAverage(listOf(421, 389, 445, 412, 468), "a", "333"), 426)
+                    assertEqual(computeAverage(listOf(1284, -1, 1342, 1219, 1390), "5", "333bf"), 1339)
+                    assertEqual(computeAverage(listOf(1284, -1, -1, 1219, 1390), "5", "333bf"), -1)
+                    assertEqual(computeAverage(listOf(421, 389, 445, 412, 0), "a", "333"), 0)
+                    assertEqual(computeAverage(listOf(60100, 60200, 60300, 60400, 60500), "a", "555"), 60300)
+                }
+            },
+            {
+                runner.testSync("Mean of 3 (m), Best of 3 (3), and BPA/WPA forecast math") {
+                    assertEqual(computeAverage(listOf(6412, 6188, 6340), "m", "666"), 6313)
+                    assertEqual(computeAverage(listOf(6412, -1, 6340), "m", "666"), -1)
+                    assertEqual(computeBest(listOf(-1, 18625, -2)), 18625)
+                    assertEqual(computeBest(listOf(-2, -1, -2)), -1)
+
+                    val bpaWpa: List<Int> = computeBpaAndWpa(listOf(500, 600, 700, 800, 0), "a", "333")
+                    assertEqual(bpaWpa[0], 600)
+                    assertEqual(bpaWpa[1], 700)
+                }
+            },
+            {
+                runner.testSync("Cutoff & Time Limit validation catches gaps, missed cutoffs, time limits, and 4x spreads") {
+                    assertEqual(meetsCutoff(listOf(10500, 0, 0), 1, 10000), false)
+                    assertEqual(meetsCutoff(listOf(9999, 0, 0), 1, 10000), true)
+                    assertEqual(meetsCutoff(listOf(10500, 9500, 0, 0, 0), 2, 10000), true)
+
+                    val gapWarn: String = validateAttemptsWarning(listOf(500, 0, 520, 0, 0), "333", "a", 60000, listOf(), 0, 0)
+                    assertOk(gapWarn.includes("skipped attempt"), "Expected gap warning")
+
+                    val cutWarn: String = validateAttemptsWarning(listOf(10500, 9000, 9100), "666", "m", 30000, listOf(), 1, 10000)
+                    assertOk(cutWarn.includes("Cutoff"), "Expected cutoff warning")
+
+                    val tlWarn: String = validateAttemptsWarning(listOf(61000, 500, 500, 500, 500), "333", "a", 60000, listOf(), 0, 0)
+                    assertOk(tlWarn.includes("time limit"), "Expected time limit warning")
+
+                    val cumWarn: String = validateAttemptsWarning(listOf(25000, 25000, 15000), "333bf", "3", 60000, listOf("333bf-r1"), 0, 0)
+                    assertOk(cumWarn.includes("Cumulative time"), "Expected cumulative time warning")
+
+                    val spreadWarn: String = validateAttemptsWarning(listOf(500, 2500, 520, 510, 530), "333", "a", 60000, listOf(), 0, 0)
+                    assertOk(spreadWarn.includes("Large spread"), "Expected spread warning")
+                }
+            },
+            {
+                runner.testSync("Dual Round merging (Reg 9v) combines linked rounds and ranks by better global result") {
+                    val c1: LiveCompetitor = LiveCompetitor(1, 101, 1, "Alice", "US", "2020ALIC01")
+                    val c2: LiveCompetitor = LiveCompetitor(2, 102, 2, "Bob", "PL", "2020BOBB01")
+
+                    val r1Alice: LiveResultItem = LiveResultItem(2, 1, 1, 500, 550, "", "", true, false, "", "333", "333-r1", listOf())
+                    val r2Alice: LiveResultItem = LiveResultItem(2, 2, 1, 520, 580, "", "", true, false, "", "333", "333-r2", listOf())
+                    val r1Bob: LiveResultItem = LiveResultItem(1, 2, 2, 600, 620, "", "", true, false, "", "333", "333-r1", listOf())
+                    val r2Bob: LiveResultItem = LiveResultItem(1, 1, 2, 480, 510, "", "", true, false, "", "333", "333-r2", listOf())
+
+                    val merged: Any = mergeDualRoundResults(listOf(r1Alice, r2Alice, r1Bob, r2Bob), listOf(c1, c2), "a")
+                    assertEqual(merged.length, 2)
+                    assertEqual(merged[0].competitor.name, "Bob")
+                    assertEqual(merged[0].globalPos, 1)
+                    assertEqual(merged[0].bestResult.roundWcifId, "333-r2")
+                    assertEqual(merged[0].secondaryResults.length, 1)
+                    assertEqual(merged[0].secondaryResults[0].roundWcifId, "333-r1")
+                    assertEqual(merged[1].competitor.name, "Alice")
+                    assertEqual(merged[1].bestResult.roundWcifId, "333-r1")
+                }
+            }
+        )
+    )
+}

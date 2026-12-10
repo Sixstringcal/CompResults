@@ -1,0 +1,210 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertOk
+import tests.TestHarness.assertEqual
+import tests.TestHarness.assertDeepEqual
+import tests.TestHarness.makeJsonResponse
+import tests.TestHarness.runSequential
+import src.models.WcaModels.LiveAttemptItem
+import src.services.WcaApiService.buildOAuthImplicitUrl
+import src.services.WcaApiService.parseRoundInfo
+import src.services.WcaApiService.parseRoundPayload
+import src.services.WcaApiService.parseH2hRound
+import src.services.WcaApiService.buildIlrAttemptsPayload
+import src.services.WcaApiService.submitLiveResult
+import src.services.WcaApiService.openLiveRound
+import src.services.WcaApiService.clearCompetitorResult
+import src.services.WcaApiService.quitCompetitorFromRound
+import src.services.WcaApiService.isEditableStaffRole
+import src.services.WcaApiService.hasAnyEditableStaffRole
+import src.services.WcaApiService.parseUserRolesFromPublicWcif
+import src.services.WcaApiService.fetchManagedCompetitionIds
+import src.services.WcaApiService.fetchCompetitionScoretakerIds
+import src.services.WcaApiService.fetchUserRolesForCompetition
+
+fun runIlrApiServiceTests(runner: TestSuiteRunner): Any {
+    return runSequential(
+        listOf(
+            {
+                runner.testSync("OAuth Implicit URL builder targets Production & Staging with manage_competitions scope") {
+                    val prodUrl: String = buildOAuthImplicitUrl("production", "my-client-id", "https://user.github.io/wca-live/")
+                    assertOk(prodUrl.startsWith("https://www.worldcubeassociation.org/oauth/authorize?"), "Prod OAuth host")
+                    assertOk(prodUrl.includes("response_type=token"), "Implicit response_type=token")
+                    assertOk(prodUrl.includes("manage_competitions"), "manage_competitions scope")
+                    assertOk(prodUrl.includes(encodeURIComponent("https://user.github.io/wca-live/")), "Encoded redirect URI")
+
+                    val stagingUrl: String = buildOAuthImplicitUrl("staging", "example-application-id", "http://localhost:3001/")
+                    assertOk(stagingUrl.startsWith("https://staging.worldcubeassociation.org/oauth/authorize?"), "Staging OAuth host")
+                }
+            },
+            {
+                runner.testSync("ILR RoundInfo & RoundPayload parsers handle Dual Rounds, Cutoffs, Time Limits, and Forecast Stats") {
+                    val rawRound: Any = JSON.parse("{\"id\":\"333-r1\",\"format\":\"a\",\"state\":\"open\",\"total_competitors\":64,\"completed_competitors\":42,\"timeLimit\":{\"centiseconds\":30000,\"cumulativeRoundIds\":[\"333-r1\"]},\"cutoff\":{\"numberOfAttempts\":2,\"attemptResult\":1500},\"linkedRounds\":[\"333-r1\",\"333-r2\"],\"participationRuleset\":{\"participationSource\":{\"type\":\"round\",\"resultCondition\":{\"type\":\"ranking\",\"level\":16}}}}")
+                    val info: Any = parseRoundInfo(rawRound)
+                    assertEqual(info.id, "333-r1")
+                    assertEqual(info.eventId, "333")
+                    assertEqual(info.roundNumber, 1)
+                    assertEqual(info.format, "a")
+                    assertEqual(info.state, "open")
+                    assertEqual(info.timeLimitCentiseconds, 30000)
+                    assertDeepEqual(info.cumulativeRoundIds, listOf("333-r1"))
+                    assertEqual(info.cutoffAttempts, 2)
+                    assertEqual(info.cutoffResult, 1500)
+                    assertDeepEqual(info.linkedRounds, listOf("333-r1", "333-r2"))
+                    assertEqual(info.advancementType, "ranking")
+                    assertEqual(info.advancementLevel, 16)
+
+                    val rawPayload: Any = JSON.parse("{\"id\":\"333-r1\",\"format\":\"a\",\"state\":\"open\",\"round_id\":999,\"state_hash\":\"abc123\",\"competitors\":[{\"id\":10,\"user_id\":500,\"registrant_id\":1,\"name\":\"Jane Doe\",\"country_iso2\":\"US\",\"wca_id\":\"2022DOEJ01\"}],\"results\":[{\"global_pos\":1,\"local_pos\":1,\"registration_id\":10,\"best\":712,\"average\":0,\"single_record_tag\":\"NR\",\"average_record_tag\":null,\"advancing\":true,\"advancing_questionable\":false,\"last_attempt_entered_at\":\"2026-12-07T18:00:00Z\",\"event_id\":\"333\",\"round_wcif_id\":\"333-r1\",\"attempts\":[{\"attempt_number\":1,\"value\":712},{\"attempt_number\":2,\"value\":745},{\"attempt_number\":3,\"value\":780},{\"attempt_number\":4,\"value\":760}],\"forecast_statistics\":{\"best_possible_average\":739,\"worst_possible_average\":762,\"projected_average\":753}}]}")
+                    val payload: Any = parseRoundPayload(rawPayload)
+                    assertEqual(payload.competitors.length, 1)
+                    assertEqual(payload.results.length, 1)
+                    assertEqual(payload.results[0].singleRecordTag, "NR")
+                    assertEqual(payload.results[0].hasForecast, true)
+                    assertEqual(payload.results[0].forecastBest, 739)
+                    assertEqual(payload.results[0].forecastWorst, 762)
+                }
+            },
+            {
+                runner.testSync("H2H parser computes race winners, set scores, match winners, and bracket stages") {
+                    val rawH2h: Any = JSON.parse("{\"wcif_id\":\"333-r3\",\"event_id\":\"333\",\"round_type_id\":\"f\",\"matches\":[{\"match_number\":8,\"competitors\":[{\"user_id\":101,\"name\":\"Player A\",\"wca_id\":\"2020PLAA01\",\"country_iso2\":\"CN\",\"final_pos\":1},{\"user_id\":102,\"name\":\"Player B\",\"wca_id\":\"2020PLAB01\",\"country_iso2\":\"PL\",\"final_pos\":2}],\"sets\":[{\"set_number\":1,\"attempts\":[{\"set_attempt_number\":1,\"user_id\":101,\"value\":400},{\"set_attempt_number\":1,\"user_id\":102,\"value\":420},{\"set_attempt_number\":2,\"user_id\":101,\"value\":-1},{\"set_attempt_number\":2,\"user_id\":102,\"value\":-2}]},{\"set_number\":2,\"attempts\":[{\"set_attempt_number\":1,\"user_id\":101,\"value\":450},{\"set_attempt_number\":1,\"user_id\":102,\"value\":410}]},{\"set_number\":3,\"attempts\":[{\"set_attempt_number\":1,\"user_id\":101,\"value\":390},{\"set_attempt_number\":1,\"user_id\":102,\"value\":405}]}]},{\"match_number\":7,\"competitors\":[{\"user_id\":103,\"name\":\"Player C\",\"wca_id\":\"2020PLAC01\",\"country_iso2\":\"US\",\"final_pos\":3},{\"user_id\":104,\"name\":\"Player D\",\"wca_id\":\"2020PLAD01\",\"country_iso2\":\"US\",\"final_pos\":4}],\"sets\":[]}]}")
+                    val parsed: Any = parseH2hRound(rawH2h)
+                    assertEqual(parsed.wcifId, "333-r3")
+                    assertEqual(parsed.matches.length, 2)
+                    assertEqual(parsed.matches[0].stageName, "Final")
+                    assertEqual(parsed.matches[0].scoreA, 2)
+                    assertEqual(parsed.matches[0].scoreB, 1)
+                    assertEqual(parsed.matches[0].winnerUserId, 101)
+                    assertEqual(parsed.matches[1].stageName, "Third Place")
+                }
+            },
+            {
+                runner.testAsync("ILR submission payload strictly omits zero (skipped) attempts and uses ILR endpoints (never WCIF)") {
+                    val attempts: List<LiveAttemptItem> = listOf(
+                        LiveAttemptItem(1, 512),
+                        LiveAttemptItem(2, -1),
+                        LiveAttemptItem(3, 0),
+                        LiveAttemptItem(4, 498)
+                    )
+                    val serialized: Any = buildIlrAttemptsPayload(attempts)
+                    assertEqual(serialized.length, 3)
+                    assertDeepEqual(serialized, JSON.parse("[{\"attempt_number\":1,\"value\":512},{\"attempt_number\":2,\"value\":-1},{\"attempt_number\":4,\"value\":498}]"))
+
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+                    val calls: Any = JSON.parse("[]")
+                    val mockFetch: Any = { url, opts ->
+                        val rec: Any = JSON.parse("{}")
+                        rec["url"] = "${url}"
+                        rec["method"] = if (opts != null && opts.method != null) "${opts.method}" else "GET"
+                        rec["body"] = if (opts != null && opts.body != null) "${opts.body}" else ""
+                        calls.push(rec)
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"status\":\"ok\"}"), 202))
+                    }
+                    g["fetch"] = mockFetch
+
+                    return submitLiveResult("production", "tok-123", "TestComp2026", "333-r1", 42, attempts)
+                        .then { r1 -> openLiveRound("production", "tok-123", "TestComp2026", "333-r2") }
+                        .then { r2 -> clearCompetitorResult("production", "tok-123", "TestComp2026", "333-r1", 42) }
+                        .then { r3 -> quitCompetitorFromRound("production", "tok-123", "TestComp2026", "333-r1", 42) }
+                        .then { r4 ->
+                            g["fetch"] = origFetch
+                            assertEqual(calls.length, 4)
+                            var idx: Int = 0
+                            while (idx < calls.length) {
+                                val u: String = "${calls[idx].url}"
+                                assertOk(!u.includes("/wcif"), "Must NEVER modify WCIF directly, saw ${u}")
+                                assertOk(u.includes("/api/v1/competitions/TestComp2026/live/rounds/"), "Must hit ILR rounds endpoint")
+                                idx = idx + 1
+                            }
+                            assertEqual(calls[0].method, "POST")
+                            assertDeepEqual(
+                                JSON.parse("${calls[0].body}"),
+                                JSON.parse("{\"registration_id\":42,\"attempts\":[{\"attempt_number\":1,\"value\":512},{\"attempt_number\":2,\"value\":-1},{\"attempt_number\":4,\"value\":498}]}")
+                            )
+                            assertEqual(calls[1].method, "PUT")
+                            assertOk("${calls[1].url}".endsWith("/333-r2/open"), "Open endpoint")
+                            assertEqual(calls[2].method, "PUT")
+                            assertOk("${calls[2].url}".endsWith("/333-r1/42/clear"), "Clear endpoint")
+                            assertEqual(calls[3].method, "DELETE")
+                            assertOk("${calls[3].url}".endsWith("/333-r1/42"), "Quit endpoint")
+                            return null
+                        }
+                        .catch { err ->
+                            g["fetch"] = origFetch
+                            throw err
+                        }
+                }
+            },
+            {
+                runner.testAsync("Staff edit permission helpers recognize delegate, organizer, and scoretaker roles from read-only public WCIF") {
+                    assertEqual(isEditableStaffRole("delegate"), true)
+                    assertEqual(isEditableStaffRole("trainee-delegate"), true)
+                    assertEqual(isEditableStaffRole("organizer"), true)
+                    assertEqual(isEditableStaffRole("staff-dataentry"), true)
+                    assertEqual(isEditableStaffRole("scoretaker"), true)
+                    assertEqual(isEditableStaffRole("staff-judge"), false)
+                    assertEqual(isEditableStaffRole("staff-scrambler"), false)
+                    assertEqual(isEditableStaffRole("competitor"), false)
+
+                    assertEqual(hasAnyEditableStaffRole(listOf("staff-judge", "staff-scrambler")), false)
+                    assertEqual(hasAnyEditableStaffRole(listOf("staff-judge", "staff-dataentry")), true)
+                    assertEqual(hasAnyEditableStaffRole(listOf("organizer")), true)
+
+                    val publicWcif: Any = JSON.parse("{\"persons\":[{\"wcaUserId\":101,\"name\":\"Delegate User\",\"roles\":[\"delegate\"]},{\"wcaUserId\":102,\"name\":\"Scoretaker User\",\"roles\":[\"staff-dataentry\",\"staff-judge\"]},{\"wcaUserId\":103,\"name\":\"Regular Competitor\",\"roles\":[\"staff-scrambler\"]},{\"wcaUserId\":104,\"name\":\"Plain Competitor\",\"roles\":[]}]}")
+                    assertDeepEqual(parseUserRolesFromPublicWcif(publicWcif, 101), listOf("delegate"))
+                    assertDeepEqual(parseUserRolesFromPublicWcif(publicWcif, 102), listOf("staff-dataentry", "staff-judge"))
+                    assertDeepEqual(parseUserRolesFromPublicWcif(publicWcif, 103), listOf("staff-scrambler"))
+                    assertDeepEqual(parseUserRolesFromPublicWcif(publicWcif, 999), listOf<String>())
+
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+                    val calls: Any = JSON.parse("[]")
+                    val mockFetch2: Any = { url, opts ->
+                        val u: String = "${url}"
+                        val m: String = if (opts != null && opts.method != null) "${opts.method}" else "GET"
+                        val entry: Any = JSON.parse("{}")
+                        entry["url"] = u
+                        entry["method"] = m
+                        calls.push(entry)
+                        if (u.includes("managed_by_me=true")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[{\"id\":\"CompA2026\"},{\"id\":\"CompB2026\"}]"), 200))
+                        } else if (u.includes("/api/v1/competitions/CompC2026/scoretakers")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[{\"user_id\":105,\"name\":\"ILR Scoretaker\"}]"), 200))
+                        } else if (u.includes("/wcif/public")) {
+                            return PromiseCtor.resolve(makeJsonResponse(publicWcif, 200))
+                        } else {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{}"), 404))
+                        }
+                    }
+                    g["fetch"] = mockFetch2
+
+                    return fetchManagedCompetitionIds("production", "tok-123")
+                        .then { managed ->
+                            assertDeepEqual(managed, listOf("CompA2026", "CompB2026"))
+                            return fetchCompetitionScoretakerIds("production", "tok-123", "CompC2026")
+                        }
+                        .then { scoretakers ->
+                            assertDeepEqual(scoretakers, listOf(105))
+                            return fetchUserRolesForCompetition("production", "CompC2026", 102)
+                        }
+                        .then { roles ->
+                            g["fetch"] = origFetch
+                            assertEqual(hasAnyEditableStaffRole(roles), true)
+                            var idx: Int = 0
+                            while (idx < calls.length) {
+                                assertEqual(calls[idx].method, "GET")
+                                idx = idx + 1
+                            }
+                            return null
+                        }
+                        .catch { err ->
+                            g["fetch"] = origFetch
+                            throw err
+                        }
+                }
+            }
+        )
+    )
+}

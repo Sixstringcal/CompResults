@@ -1,0 +1,43 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertOk
+import tests.TestHarness.runSequential
+
+fun runGitHubPagesBuildTests(runner: TestSuiteRunner): Any {
+    return runSequential(
+        listOf(
+            {
+                runner.testSync("GitHub Pages static bundle uses relative asset paths, includes .nojekyll, and has zero compiler regressions") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+
+                    val indexHtmlPath: String = path.join(root, "dist", "index.html")
+                    assertOk(fs.existsSync(indexHtmlPath) == true, "dist/index.html must exist (run npm run build)")
+                    val html: String = "${fs.readFileSync(indexHtmlPath, "utf8")}"
+                    assertOk(html.includes("src=\"./assets/"), "Script src must be relative (./assets/...) for GitHub Pages subpath compatibility")
+                    assertOk(!html.includes("src=\"/assets/"), "Script src must not use absolute /assets/ root path")
+
+                    assertOk(fs.existsSync(path.join(root, "dist", ".nojekyll")) == true, "dist/.nojekyll must exist for GitHub Pages")
+                    assertOk(fs.existsSync(path.join(root, ".github", "workflows", "deploy-pages.yml")) == true, "GitHub Actions Pages workflow must exist")
+
+                    val assetsDir: String = path.join(root, "dist", "assets")
+                    val allFiles: Any = fs.readdirSync(assetsDir)
+                    var jsCount: Int = 0
+                    var i: Int = 0
+                    while (i < allFiles.length) {
+                        val f: String = "${allFiles[i]}"
+                        if (f.endsWith(".js")) {
+                            jsCount = jsCount + 1
+                            val content: String = "${fs.readFileSync(path.join(assetsDir, f), "utf8")}"
+                            assertOk(!content.includes("instanceof unknown"), "${f} must not contain broken 'instanceof unknown' catch guard")
+                        }
+                        i = i + 1
+                    }
+                    assertOk(jsCount > 0, "dist/assets must contain compiled JS chunks")
+                }
+            }
+        )
+    )
+}

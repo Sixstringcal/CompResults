@@ -1,0 +1,850 @@
+import @jalvin/runtime.Bibi
+import @jalvin/runtime.timeout
+import @jalvin/runtime.headers
+import @jalvin/runtime.listOf
+import @jalvin/runtime.error
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.LiveAttemptItem
+import src.models.WcaModels.LiveResultItem
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.NewResultHighlight
+import src.utils.WcaEvents.parseRoundEventId
+import src.utils.WcaEvents.parseRoundNumber
+import src.utils.WcaFormat.computeBest
+import src.utils.WcaFormat.computeAverage
+import src.utils.WcaFormat.compareLiveResults
+import src.services.WcaApiService.isTruthy
+import src.services.WcaApiService.isDef
+import src.services.WcaApiService.jsonObj
+import src.services.WcaApiService.jsonArr
+import src.services.WcaApiService.jsonStr
+import src.services.WcaApiService.jsonInt
+
+const val WCA_LIVE_GRAPHQL_URL: String = "https://live.worldcubeassociation.org"
+const val WCA_API_ORIGIN: String = "https://www.worldcubeassociation.org"
+
+fun todayIsoDate(): String {
+    val iso: String = Date().toISOString()
+    return iso.substring(0, 10)
+}
+
+fun daysAgoIsoDate(days: Int): String {
+    val nowMs: Double = Date().getTime()
+    val pastMs: Double = nowMs - (days * 86400000)
+    val d: Any = Date(pastMs)
+    val iso: String = "${d.toISOString()}"
+    return iso.substring(0, 10)
+}
+
+fun classifyCompStatus(startDate: String, endDate: String, today: String): String {
+    if (startDate.length == 0) {
+        return "past"
+    }
+    val effectiveEnd: String = if (endDate.length > 0) endDate else startDate
+    if (startDate <= today && effectiveEnd >= today) {
+        return "in_progress"
+    }
+    if (startDate > today) {
+        return "upcoming"
+    }
+    return "past"
+}
+
+// =========================================================================
+// WCA Live GraphQL Client (https://live.worldcubeassociation.org/api)
+// CORS enabled (*) — works directly from GitHub Pages!
+// =========================================================================
+
+data class WcaLiveHomeBundle(
+    val competitions: List<CompetitionSummary>,
+    val records: List<NewResultHighlight>
+)
+
+fun parseWcaLiveHomeJson(json: Any, today: String): WcaLiveHomeBundle {
+    val gqlData: Any = jsonObj(json, "data")
+
+    var comps: List<CompetitionSummary> = listOf()
+    val rawComps: Any = jsonArr(gqlData, "competitions")
+    if (rawComps != null) {
+        var i: Int = 0
+        while (i < rawComps.length) {
+            val rc: Any = rawComps[i]
+            val idStr: String = jsonStr(rc, "id", "")
+            val nameStr: String = jsonStr(rc, "name", "")
+            val sDate: String = jsonStr(rc, "startDate", "")
+            val eDate: String = jsonStr(rc, "endDate", sDate)
+            var iso2: String = ""
+            val venues: Any = jsonArr(rc, "venues")
+            if (venues != null && venues.length > 0) {
+                val ctry: Any = jsonObj(venues[0], "country")
+                iso2 = jsonStr(ctry, "iso2", "")
+            }
+            val st: String = classifyCompStatus(sDate, eDate, today)
+            comps = comps.concat(
+                listOf(
+                    CompetitionSummary(
+                        id = "wcalive:${idStr}",
+                        name = nameStr,
+                        shortName = nameStr,
+                        startDate = sDate,
+                        endDate = eDate,
+                        city = "",
+                        countryIso2 = iso2,
+                        eventIds = listOf(),
+                        mainEventId = "333",
+                        status = st,
+                        source = "wca_live",
+                        externalId = idStr,
+                        externalUrl = "https://live.worldcubeassociation.org/competitions/${idStr}",
+                        isDemo = false
+                    )
+                )
+            )
+            i = i + 1
+        }
+    }
+
+    var records: List<NewResultHighlight> = listOf()
+    val rawRecs: Any = jsonArr(gqlData, "recentRecords")
+    if (rawRecs != null) {
+        var j: Int = 0
+        while (j < rawRecs.length) {
+            val rr: Any = rawRecs[j]
+            val rType: String = jsonStr(rr, "type", "single")
+            val tag: String = jsonStr(rr, "tag", "")
+            val attRes: Int = jsonInt(rr, "attemptResult", 0)
+            val resObj: Any = jsonObj(rr, "result")
+            if (resObj != null) {
+                val person: Any = jsonObj(resObj, "person")
+                val rd: Any = jsonObj(resObj, "round")
+                val ce: Any = jsonObj(rd, "competitionEvent")
+                val ev: Any = jsonObj(ce, "event")
+                val cmp: Any = jsonObj(ce, "competition")
+                val fmt: Any = jsonObj(rd, "format")
+
+                val compIdStr: String = jsonStr(cmp, "id", "")
+                val compNameStr: String = jsonStr(cmp, "name", "WCA Live Competition")
+                val rawEnd: String = jsonStr(cmp, "endDate", "")
+                val compEndDate: String = if (rawEnd.length > 0) "${rawEnd}T23:59:00.000Z" else Date().toISOString()
+                val evIdStr: String = jsonStr(ev, "id", "333")
+                val rdNum: Int = jsonInt(rd, "number", 1)
+                val rdExtId: String = jsonStr(rd, "id", "")
+                val fmtId: String = jsonStr(fmt, "id", "a")
+
+                val pName: String = jsonStr(person, "name", "Competitor")
+                val pWcaId: String = jsonStr(person, "wcaId", "")
+                val pCountry: Any = jsonObj(person, "country")
+                val pIso2: String = jsonStr(pCountry, "iso2", "")
+                val pIdNum: Int = jsonInt(person, "id", 0)
+
+                val bestVal: Int = jsonInt(resObj, "best", if (rType == "single") attRes else 0)
+                val avgVal: Int = jsonInt(resObj, "average", if (rType == "average") attRes else 0)
+                val sTag: String = if (rType == "single") tag else jsonStr(resObj, "singleRecordTag", "")
+                val aTag: String = if (rType == "average") tag else jsonStr(resObj, "averageRecordTag", "")
+
+                records = records.concat(
+                    listOf(
+                        NewResultHighlight(
+                            competitionId = "wcalive:${compIdStr}",
+                            competitionName = compNameStr,
+                            eventId = evIdStr,
+                            roundId = "${evIdStr}-r${rdNum}",
+                            format = fmtId,
+                            competitorName = pName,
+                            countryIso2 = pIso2,
+                            wcaId = pWcaId,
+                            registrationId = pIdNum,
+                            best = bestVal,
+                            average = avgVal,
+                            singleRecordTag = sTag,
+                            averageRecordTag = aTag,
+                            enteredAt = compEndDate,
+                            kind = "record",
+                            source = "wca_live",
+                            externalRoundId = rdExtId,
+                            externalCompId = compIdStr
+                        )
+                    )
+                )
+            }
+            j = j + 1
+        }
+    }
+
+    return WcaLiveHomeBundle(competitions = comps, records = records)
+}
+
+fun fetchWcaLiveHomeBundle(): Any {
+    val fromDate: String = daysAgoIsoDate(30)
+    val today: String = todayIsoDate()
+    val queryStr: String = "{ competitions(from: \"${fromDate}\") { id name startDate endDate venues { country { iso2 } } } recentRecords { id type tag attemptResult result { id best average singleRecordTag averageRecordTag person { id name wcaId country { iso2 } } round { id number name format { id numberOfAttempts } competitionEvent { event { id name } competition { id name startDate endDate } } } } } }"
+
+    val bodyObj: Any = JSON.parse("{}")
+    bodyObj["query"] = queryStr
+
+    val client: Any = Bibi(WCA_LIVE_GRAPHQL_URL) {
+        timeout(15_000)
+        headers {
+            "Accept" to "application/json"
+            "Content-Type" to "application/json"
+        }
+    }
+    return client.post("/api", bodyObj)
+        .then { res -> res.body() }
+        .then { json -> parseWcaLiveHomeJson(json, today) }
+}
+
+fun fetchWcaLiveCompetitionRounds(wcaLiveCompId: String): Any {
+    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id name competitionEvents { id event { id name } rounds { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } open finished } } } }"
+    val bodyObj: Any = JSON.parse("{}")
+    bodyObj["query"] = queryStr
+
+    val client: Any = Bibi(WCA_LIVE_GRAPHQL_URL) {
+        timeout(15_000)
+        headers {
+            "Accept" to "application/json"
+            "Content-Type" to "application/json"
+        }
+    }
+    return client.post("/api", bodyObj)
+        .then { res -> res.body() }
+        .then { json ->
+            val dataObj: Any = jsonObj(json, "data")
+            val comp: Any = jsonObj(dataObj, "competition")
+            var out: List<RoundInfo> = listOf()
+            val events: Any = jsonArr(comp, "competitionEvents")
+            if (events != null) {
+                var ei: Int = 0
+                while (ei < events.length) {
+                    val ce: Any = events[ei]
+                    val evObj: Any = jsonObj(ce, "event")
+                    val evId: String = jsonStr(evObj, "id", "333")
+                    val rds: Any = jsonArr(ce, "rounds")
+                    if (rds != null) {
+                        var ri: Int = 0
+                        while (ri < rds.length) {
+                            val rd: Any = rds[ri]
+                            val num: Int = jsonInt(rd, "number", ri + 1)
+                            val extId: String = jsonStr(rd, "id", "")
+                            val fmtObj: Any = jsonObj(rd, "format")
+                            val fmtId: String = jsonStr(fmtObj, "id", "a")
+                            val isOpen: Boolean = isTruthy(rd) && rd["open"] == true
+                            val isFinished: Boolean = isTruthy(rd) && rd["finished"] == true
+                            val stateStr: String = if (isFinished) "locked" else if (isOpen) "open" else "pending"
+
+                            var tlCs: Int = 0
+                            var cumIds: List<String> = listOf()
+                            val tlObj: Any = jsonObj(rd, "timeLimit")
+                            if (tlObj != null) {
+                                tlCs = jsonInt(tlObj, "centiseconds", 0)
+                                val rc: Any = jsonArr(tlObj, "cumulativeRoundWcifIds")
+                                if (rc != null) {
+                                    var ci: Int = 0
+                                    while (ci < rc.length) {
+                                        cumIds = cumIds.concat(listOf("${rc[ci]}"))
+                                        ci = ci + 1
+                                    }
+                                }
+                            }
+                            var cutAtt: Int = 0
+                            var cutRes: Int = 0
+                            val cutObj: Any = jsonObj(rd, "cutoff")
+                            if (cutObj != null) {
+                                cutAtt = jsonInt(cutObj, "numberOfAttempts", 0)
+                                cutRes = jsonInt(cutObj, "attemptResult", 0)
+                            }
+
+                            out = out.concat(
+                                listOf(
+                                    RoundInfo(
+                                        id = "${evId}-r${num}",
+                                        eventId = evId,
+                                        roundNumber = num,
+                                        format = fmtId,
+                                        state = stateStr,
+                                        totalCompetitors = 0,
+                                        completedCompetitors = 0,
+                                        timeLimitCentiseconds = tlCs,
+                                        cumulativeRoundIds = cumIds,
+                                        cutoffAttempts = cutAtt,
+                                        cutoffResult = cutRes,
+                                        linkedRounds = listOf(),
+                                        participationSourceType = "registrations",
+                                        advancementType = "",
+                                        advancementLevel = 0,
+                                        minCompetitorsToOpen = 0,
+                                        externalRoundId = extId,
+                                        displayName = jsonStr(rd, "name", "")
+                                    )
+                                )
+                            )
+                            ri = ri + 1
+                        }
+                    }
+                    ei = ei + 1
+                }
+            }
+            return out
+        }
+}
+
+fun fetchWcaLiveRoundResults(wcaLiveRoundId: String, wcifRoundId: String, eventId: String): Any {
+    val queryStr: String = "{ round(id: \"${wcaLiveRoundId}\") { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } results { id ranking best average singleRecordTag averageRecordTag advancing advancingQuestionable enteredAt attempts { result } person { id registrantId name wcaId country { iso2 } } } } }"
+    val bodyObj: Any = JSON.parse("{}")
+    bodyObj["query"] = queryStr
+
+    val client: Any = Bibi(WCA_LIVE_GRAPHQL_URL) {
+        timeout(15_000)
+        headers {
+            "Accept" to "application/json"
+            "Content-Type" to "application/json"
+        }
+    }
+    return client.post("/api", bodyObj)
+        .then { res -> res.body() }
+        .then { json ->
+            val dataObj: Any = jsonObj(json, "data")
+            val rd: Any = jsonObj(dataObj, "round")
+            if (rd == null) {
+                error("WCA Live round ${wcaLiveRoundId} not found")
+            }
+
+            val fmtObj: Any = jsonObj(rd, "format")
+            val fmtId: String = jsonStr(fmtObj, "id", "a")
+            val tlObj: Any = jsonObj(rd, "timeLimit")
+            val tlCs: Int = jsonInt(tlObj, "centiseconds", 0)
+            val cutObj: Any = jsonObj(rd, "cutoff")
+            val cutAtt: Int = jsonInt(cutObj, "numberOfAttempts", 0)
+            val cutRes: Int = jsonInt(cutObj, "attemptResult", 0)
+
+            var comps: List<LiveCompetitor> = listOf()
+            var results: List<LiveResultItem> = listOf()
+            var completedCnt: Int = 0
+            val rawResults: Any = jsonArr(rd, "results")
+            if (rawResults != null) {
+                var i: Int = 0
+                while (i < rawResults.length) {
+                    val rr: Any = rawResults[i]
+                    val p: Any = jsonObj(rr, "person")
+                    val safeId: Int = jsonInt(p, "id", i + 1)
+                    val regId: Int = jsonInt(p, "registrantId", i + 1)
+                    val pName: String = jsonStr(p, "name", "Competitor")
+                    val pWcaId: String = jsonStr(p, "wcaId", "")
+                    val pCountry: Any = jsonObj(p, "country")
+                    val pIso: String = jsonStr(pCountry, "iso2", "")
+
+                    comps = comps.concat(
+                        listOf(
+                            LiveCompetitor(
+                                id = safeId,
+                                userId = safeId,
+                                registrantId = regId,
+                                name = pName,
+                                countryIso2 = pIso,
+                                wcaId = pWcaId
+                            )
+                        )
+                    )
+
+                    var atts: List<LiveAttemptItem> = listOf()
+                    val rawAtts: Any = jsonArr(rr, "attempts")
+                    if (rawAtts != null) {
+                        var ai: Int = 0
+                        while (ai < rawAtts.length) {
+                            val v: Int = jsonInt(rawAtts[ai], "result", 0)
+                            if (v != 0) {
+                                atts = atts.concat(listOf(LiveAttemptItem(attemptNumber = ai + 1, value = v)))
+                            }
+                            ai = ai + 1
+                        }
+                    }
+                    if (atts.length > 0) {
+                        completedCnt = completedCnt + 1
+                    }
+
+                    val rankVal: Int = jsonInt(rr, "ranking", 0)
+                    results = results.concat(
+                        listOf(
+                            LiveResultItem(
+                                globalPos = rankVal,
+                                localPos = rankVal,
+                                registrationId = safeId,
+                                best = jsonInt(rr, "best", 0),
+                                average = jsonInt(rr, "average", 0),
+                                singleRecordTag = jsonStr(rr, "singleRecordTag", ""),
+                                averageRecordTag = jsonStr(rr, "averageRecordTag", ""),
+                                advancing = isTruthy(rr) && rr["advancing"] == true,
+                                advancingQuestionable = isTruthy(rr) && rr["advancingQuestionable"] == true,
+                                lastAttemptEnteredAt = jsonStr(rr, "enteredAt", ""),
+                                eventId = eventId,
+                                roundWcifId = wcifRoundId,
+                                attempts = atts,
+                                forecastBest = 0,
+                                forecastWorst = 0,
+                                forecastProjected = 0,
+                                hasForecast = false
+                            )
+                        )
+                    )
+                    i = i + 1
+                }
+            }
+
+            return RoundPayload(
+                id = wcifRoundId,
+                roundId = parseInt(wcaLiveRoundId, 10),
+                format = fmtId,
+                eventId = eventId,
+                timeLimitCentiseconds = tlCs,
+                cumulativeRoundIds = listOf(),
+                cutoffAttempts = cutAtt,
+                cutoffResult = cutRes,
+                linkedRounds = listOf(),
+                completedCompetitors = completedCnt,
+                stateHash = "wcalive-${wcaLiveRoundId}",
+                competitors = comps,
+                results = results
+            )
+        }
+}
+
+// =========================================================================
+// CubingChina Integration (Discovery via WCA CN + Results via WCA v1 &
+// Optional Direct CubingChina WebSocket wss://cubing.com/ws)
+// =========================================================================
+
+fun extractCubingChinaAlias(website: String): String {
+    if (!website.includes("cubing.com/competition/")) {
+        return ""
+    }
+    val parts: Any = website.split("cubing.com/competition/")
+    if (parts.length < 2) {
+        return ""
+    }
+    val tail: String = "${parts[1]}"
+    val qSplit: Any = tail.split("?")
+    val sSplit: Any = "${qSplit[0]}".split("/")
+    return "${sSplit[0]}"
+}
+
+fun fetchCubingChinaCompetitions(): Any {
+    val fromDate: String = daysAgoIsoDate(35)
+    val today: String = todayIsoDate()
+    val client: Any = Bibi(WCA_API_ORIGIN) {
+        timeout(15_000)
+        headers { "Accept" to "application/json" }
+    }
+    return client.get("/api/v0/competitions?country_iso2=CN&start=${fromDate}&per_page=30")
+        .then { res -> res.body() }
+        .then { raw ->
+            var out: List<CompetitionSummary> = listOf()
+            if (isTruthy(raw) && isDef(raw.length)) {
+                var i: Int = 0
+                while (i < raw.length) {
+                    val c: Any = raw[i]
+                    val website: String = jsonStr(c, "website", "")
+                    val alias: String = extractCubingChinaAlias(website)
+                    if (alias.length > 0) {
+                        val idStr: String = jsonStr(c, "id", "")
+                        val nameStr: String = jsonStr(c, "name", idStr)
+                        val sDate: String = jsonStr(c, "start_date", "")
+                        val eDate: String = jsonStr(c, "end_date", sDate)
+                        val cityStr: String = jsonStr(c, "city", "China")
+                        var evIds: List<String> = listOf()
+                        val rawEv: Any = jsonArr(c, "event_ids")
+                        if (rawEv != null) {
+                            var ei: Int = 0
+                            while (ei < rawEv.length) {
+                                evIds = evIds.concat(listOf("${rawEv[ei]}"))
+                                ei = ei + 1
+                            }
+                        }
+                        val st: String = classifyCompStatus(sDate, eDate, today)
+                        out = out.concat(
+                            listOf(
+                                CompetitionSummary(
+                                    id = "cc:${idStr}",
+                                    name = nameStr,
+                                    shortName = nameStr,
+                                    startDate = sDate,
+                                    endDate = eDate,
+                                    city = cityStr,
+                                    countryIso2 = "CN",
+                                    eventIds = evIds,
+                                    mainEventId = if (evIds.length > 0) evIds[0] else "333",
+                                    status = st,
+                                    source = "cubingchina",
+                                    externalId = idStr,
+                                    externalUrl = "https://cubing.com/live/${alias}",
+                                    isDemo = false
+                                )
+                            )
+                        )
+                    }
+                    i = i + 1
+                }
+            }
+            return out
+        }
+}
+
+data class CubingChinaCompResults(
+    val rounds: List<RoundInfo>,
+    val payloads: Any,
+    val highlights: List<NewResultHighlight>
+)
+
+fun parseCubingChinaWcaV1Results(rawRounds: Any, wcaCompId: String, compName: String): CubingChinaCompResults {
+    var roundsOut: List<RoundInfo> = listOf()
+    val payloadsMap: Any = JSON.parse("{}")
+    var highlightsOut: List<NewResultHighlight> = listOf()
+
+    if (isTruthy(rawRounds) && isDef(rawRounds.length)) {
+        var i: Int = 0
+        while (i < rawRounds.length) {
+            val rr: Any = rawRounds[i]
+            val wcifId: String = jsonStr(rr, "wcif_id", "")
+            val evId: String = jsonStr(rr, "event_id", parseRoundEventId(wcifId))
+            val fmtId: String = jsonStr(rr, "format_id", "a")
+            val rdNum: Int = parseRoundNumber(wcifId)
+
+            var linked: List<String> = listOf()
+            val rawLinked: Any = jsonArr(rr, "linked_round_wcif_ids")
+            if (rawLinked != null) {
+                var li: Int = 0
+                while (li < rawLinked.length) {
+                    linked = linked.concat(listOf("${rawLinked[li]}"))
+                    li = li + 1
+                }
+            }
+
+            var comps: List<LiveCompetitor> = listOf()
+            var resList: List<LiveResultItem> = listOf()
+            val rawRes: Any = jsonArr(rr, "results")
+            if (rawRes != null) {
+                var ri: Int = 0
+                while (ri < rawRes.length) {
+                    val r: Any = rawRes[ri]
+                    val regId: Int = ri + 1
+                    val pNameA: String = jsonStr(r, "name", "")
+                    val pName: String = if (pNameA.length > 0) pNameA else jsonStr(r, "person_name", "Competitor")
+                    val pWcaA: String = jsonStr(r, "wca_id", "")
+                    val pWca: String = if (pWcaA.length > 0) pWcaA else jsonStr(r, "person_id", "")
+                    val pIso: String = jsonStr(r, "country_iso2", "CN")
+
+                    comps = comps.concat(
+                        listOf(
+                            LiveCompetitor(
+                                id = regId,
+                                userId = regId,
+                                registrantId = regId,
+                                name = pName,
+                                countryIso2 = pIso,
+                                wcaId = pWca
+                            )
+                        )
+                    )
+
+                    var atts: List<LiveAttemptItem> = listOf()
+                    val rawAtts: Any = jsonArr(r, "attempts")
+                    if (rawAtts != null) {
+                        var ai: Int = 0
+                        while (ai < rawAtts.length) {
+                            val aObj: Any = rawAtts[ai]
+                            var v: Int = 0
+                            if (isDef(aObj)) {
+                                if (isTruthy(aObj) && isDef(aObj["value"])) {
+                                    v = jsonInt(aObj, "value", 0)
+                                } else {
+                                    val parsedNum: Int = parseInt("${aObj}", 10)
+                                    v = if (isNaN(parsedNum)) 0 else parsedNum
+                                }
+                            }
+                            if (v != 0) {
+                                atts = atts.concat(listOf(LiveAttemptItem(attemptNumber = ai + 1, value = v)))
+                            }
+                            ai = ai + 1
+                        }
+                    }
+
+                    val sTag: String = jsonStr(r, "regional_single_record", "")
+                    val aTag: String = jsonStr(r, "regional_average_record", "")
+                    val posVal: Int = jsonInt(r, "pos", ri + 1)
+                    val gPosVal: Int = jsonInt(r, "global_pos", posVal)
+                    val bestVal: Int = jsonInt(r, "best", 0)
+                    val avgVal: Int = jsonInt(r, "average", 0)
+
+                    resList = resList.concat(
+                        listOf(
+                            LiveResultItem(
+                                globalPos = gPosVal,
+                                localPos = posVal,
+                                registrationId = regId,
+                                best = bestVal,
+                                average = avgVal,
+                                singleRecordTag = sTag,
+                                averageRecordTag = aTag,
+                                advancing = posVal <= 3,
+                                advancingQuestionable = false,
+                                lastAttemptEnteredAt = "",
+                                eventId = evId,
+                                roundWcifId = wcifId,
+                                attempts = atts,
+                                forecastBest = 0,
+                                forecastWorst = 0,
+                                forecastProjected = 0,
+                                hasForecast = false
+                            )
+                        )
+                    )
+
+                    if (sTag.length > 0 || aTag.length > 0) {
+                        highlightsOut = highlightsOut.concat(
+                            listOf(
+                                NewResultHighlight(
+                                    competitionId = "cc:${wcaCompId}",
+                                    competitionName = compName,
+                                    eventId = evId,
+                                    roundId = wcifId,
+                                    format = fmtId,
+                                    competitorName = pName,
+                                    countryIso2 = pIso,
+                                    wcaId = pWca,
+                                    registrationId = regId,
+                                    best = bestVal,
+                                    average = avgVal,
+                                    singleRecordTag = sTag,
+                                    averageRecordTag = aTag,
+                                    enteredAt = Date().toISOString(),
+                                    kind = "record",
+                                    source = "cubingchina",
+                                    externalRoundId = wcifId,
+                                    externalCompId = wcaCompId
+                                )
+                            )
+                        )
+                    }
+                    ri = ri + 1
+                }
+            }
+
+            roundsOut = roundsOut.concat(
+                listOf(
+                    RoundInfo(
+                        id = wcifId,
+                        eventId = evId,
+                        roundNumber = rdNum,
+                        format = fmtId,
+                        state = "locked",
+                        totalCompetitors = comps.length,
+                        completedCompetitors = resList.length,
+                        timeLimitCentiseconds = 0,
+                        cumulativeRoundIds = listOf(),
+                        cutoffAttempts = 0,
+                        cutoffResult = 0,
+                        linkedRounds = linked,
+                        participationSourceType = "registrations",
+                        advancementType = "",
+                        advancementLevel = 0,
+                        minCompetitorsToOpen = 0,
+                        externalRoundId = wcifId,
+                        displayName = ""
+                    )
+                )
+            )
+
+            payloadsMap[wcifId] = RoundPayload(
+                id = wcifId,
+                roundId = i + 1,
+                format = fmtId,
+                eventId = evId,
+                timeLimitCentiseconds = 0,
+                cumulativeRoundIds = listOf(),
+                cutoffAttempts = 0,
+                cutoffResult = 0,
+                linkedRounds = linked,
+                completedCompetitors = resList.length,
+                stateHash = "cc-${wcifId}",
+                competitors = comps,
+                results = resList
+            )
+            i = i + 1
+        }
+    }
+
+    return CubingChinaCompResults(rounds = roundsOut, payloads = payloadsMap, highlights = highlightsOut)
+}
+
+fun fetchCubingChinaResultsViaWcaV1(wcaCompId: String, compName: String): Any {
+    val client: Any = Bibi(WCA_API_ORIGIN) {
+        timeout(15_000)
+        headers { "Accept" to "application/json" }
+    }
+    return client.get("/api/v1/competitions/${encodeURIComponent(wcaCompId)}/results")
+        .then { res -> res.body() }
+        .then { rawRounds -> parseCubingChinaWcaV1Results(rawRounds, wcaCompId, compName) }
+}
+
+fun parseCubingChinaWsBundle(rawBundle: Any, cubingChinaNumericId: Int, eventId: String, roundCode: String): RoundPayload {
+    val usersObj: Any = jsonObj(rawBundle, "users")
+    val usersMap: Any = if (usersObj != null) usersObj else JSON.parse("{}")
+    val rawList: Any = jsonArr(rawBundle, "results")
+
+    var comps: List<LiveCompetitor> = listOf()
+    var results: List<LiveResultItem> = listOf()
+    var fmtId: String = "a"
+
+    if (rawList != null) {
+        var i: Int = 0
+        while (i < rawList.length) {
+            val r: Any = rawList[i]
+            val num: Int = jsonInt(r, "n", i + 1)
+            val u: Any = jsonObj(usersMap, "${num}")
+            val uName: String = jsonStr(u, "name", "Competitor #${num}")
+            val uWca: String = jsonStr(u, "wcaid", "")
+            val fRaw: String = jsonStr(r, "f", "")
+            if (fRaw.length > 0) { fmtId = fRaw }
+
+            comps = comps.concat(
+                listOf(
+                    LiveCompetitor(
+                        id = num,
+                        userId = num,
+                        registrantId = num,
+                        name = uName,
+                        countryIso2 = "CN",
+                        wcaId = uWca
+                    )
+                )
+            )
+
+            var atts: List<LiveAttemptItem> = listOf()
+            var vals: List<Int> = listOf()
+            val vArr: Any = jsonArr(r, "v")
+            if (vArr != null) {
+                var vi: Int = 0
+                while (vi < vArr.length) {
+                    val v: Int = vArr[vi]
+                    vals = vals.concat(listOf(v))
+                    if (v != 0) {
+                        atts = atts.concat(listOf(LiveAttemptItem(attemptNumber = vi + 1, value = v)))
+                    }
+                    vi = vi + 1
+                }
+            }
+
+            results = results.concat(
+                listOf(
+                    LiveResultItem(
+                        globalPos = i + 1,
+                        localPos = i + 1,
+                        registrationId = num,
+                        best = jsonInt(r, "b", computeBest(vals)),
+                        average = jsonInt(r, "a", computeAverage(vals, fmtId, eventId)),
+                        singleRecordTag = jsonStr(r, "sr", ""),
+                        averageRecordTag = jsonStr(r, "ar", ""),
+                        advancing = false,
+                        advancingQuestionable = false,
+                        lastAttemptEnteredAt = Date().toISOString(),
+                        eventId = eventId,
+                        roundWcifId = "${eventId}-r${roundCode}",
+                        attempts = atts,
+                        forecastBest = 0,
+                        forecastWorst = 0,
+                        forecastProjected = 0,
+                        hasForecast = false
+                    )
+                )
+            )
+            i = i + 1
+        }
+    }
+
+    val sortedRes: List<LiveResultItem> = results.slice().sort { a, b -> compareLiveResults(a, b, fmtId) }
+
+    return RoundPayload(
+        id = "${eventId}-r${roundCode}",
+        roundId = cubingChinaNumericId,
+        format = fmtId,
+        eventId = eventId,
+        timeLimitCentiseconds = 0,
+        cumulativeRoundIds = listOf(),
+        cutoffAttempts = 0,
+        cutoffResult = 0,
+        linkedRounds = listOf(),
+        completedCompetitors = sortedRes.filter { r -> r.attempts.length > 0 }.length,
+        stateHash = "cc-ws-${cubingChinaNumericId}",
+        competitors = comps,
+        results = sortedRes
+    )
+}
+
+fun fetchCubingChinaViaWebSocket(
+    wsEndpoint: String,
+    cubingChinaNumericId: Int,
+    eventId: String,
+    roundCode: String
+): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val WsCtor: Any = g["WebSocket"]
+    val url: String = if (wsEndpoint.length > 0) wsEndpoint else "wss://cubing.com/ws"
+
+    val wsPromise: Any = PromiseCtor.race(
+        listOf(
+            PromiseCtor { resolve, reject ->
+                try {
+                    val ws: Any = WsCtor(url)
+                    val stateObj: Any = JSON.parse("{}")
+                    stateObj["users"] = null
+                    stateObj["results"] = null
+
+                    ws.onopen = {
+                        val initMsg: Any = JSON.parse("{}")
+                        initMsg["type"] = "competition"
+                        initMsg["competitionId"] = cubingChinaNumericId
+                        ws.send(JSON.stringify(initMsg))
+
+                        val fetchMsg: Any = JSON.parse("{}")
+                        fetchMsg["type"] = "result"
+                        fetchMsg["action"] = "fetch"
+                        val paramsObj: Any = JSON.parse("{}")
+                        paramsObj["event"] = eventId
+                        paramsObj["round"] = roundCode
+                        paramsObj["filter"] = "all"
+                        fetchMsg["params"] = paramsObj
+                        ws.send(JSON.stringify(fetchMsg))
+                    }
+
+                    ws.onmessage = { ev ->
+                        try {
+                            val msg: Any = JSON.parse("${ev.data}")
+                            if (msg["type"] == "users") {
+                                stateObj["users"] = msg["result"]
+                            }
+                            if (msg["type"] == "result.all") {
+                                stateObj["results"] = msg["result"]
+                                ws.close()
+                                resolve(stateObj)
+                            }
+                        } catch (e: Error) {}
+                    }
+
+                    ws.onerror = {
+                        reject("CubingChina WebSocket connection blocked or unreachable from this network.")
+                    }
+                } catch (e: Error) {
+                    reject("WebSocket unavailable: ${e}")
+                }
+            },
+            PromiseCtor { resolve, reject ->
+                g.setTimeout({
+                    reject("Timed out waiting for CubingChina WebSocket response (8s).")
+                }, 8000)
+            }
+        )
+    )
+    return wsPromise.then { bundle -> parseCubingChinaWsBundle(bundle, cubingChinaNumericId, eventId, roundCode) }
+}

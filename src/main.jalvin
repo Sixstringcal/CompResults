@@ -1,0 +1,453 @@
+import @jalvin/runtime.collectAsState
+import @jalvin/ui.Scaffold
+import @jalvin/ui.Box
+import @jalvin/ui.Column
+import @jalvin/ui.Row
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.NewResultHighlight
+import src.models.WcaModels.CompetitionActivityBadge
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.H2hRoundData
+import src.models.WcaModels.PodiumRoundSummary
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.QueuedSubmission
+import src.services.DemoDataService.demoCompetitionSummary
+import src.viewmodels.AppViewModel.appViewModel
+import src.components.AppHeader.AppHeader
+import src.components.AuthModal.AuthModal
+import src.components.LegalModal.LegalModal
+import src.components.HomePage.HomePage
+import src.components.CompetitionPage.CompetitionPage
+import src.components.CompetitorModalView.CompetitorModalView
+
+fun injectGlobalStyles() {
+    try {
+        val doc: Any = document
+        val existing: Any = doc.getElementById("compresults-styles")
+        if (existing == null) {
+            val styleEl: Any = doc.createElement("style")
+            styleEl.id = "compresults-styles"
+            styleEl.textContent = """
+                @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');
+
+                :root {
+                    --bg: #FAFAFA;
+                    --surface: #FFFFFF;
+                    --surface-alt: #F5F5F5;
+                    --border: #E0E0E0;
+                    --divider: #EEEEEE;
+                    --text: #212121;
+                    --text-secondary: #616161;
+                    --text-muted: #757575;
+                    --text-faint: #9E9E9E;
+                    --header-bg: #1565C0;
+                    --accent: #1565C0;
+                    --accent-soft: #E3F2FD;
+                    --input-bg: #FFFFFF;
+                    --input-border: #CFD8DC;
+                }
+
+                :root[data-theme="dark"] {
+                    --bg: #121212;
+                    --surface: #1E1E1E;
+                    --surface-alt: #252525;
+                    --border: #333333;
+                    --divider: #2A2A2A;
+                    --text: #ECEFF1;
+                    --text-secondary: #B0BEC5;
+                    --text-muted: #90A4AE;
+                    --text-faint: #78909C;
+                    --header-bg: #0D47A1;
+                    --accent: #64B5F6;
+                    --accent-soft: #1A3352;
+                    --input-bg: #262626;
+                    --input-border: #424242;
+                    color-scheme: dark;
+                }
+
+                * {
+                    box-sizing: border-box;
+                }
+
+                html, body {
+                    margin: 0;
+                    padding: 0;
+                    background-color: var(--bg) !important;
+                    color: var(--text);
+                    font-family: 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+                    -webkit-font-smoothing: antialiased;
+                    -moz-osx-font-smoothing: grayscale;
+                    font-variant-numeric: tabular-nums;
+                }
+
+                ::selection {
+                    background: #BBDEFB;
+                    color: #0D47A1;
+                }
+
+                input, textarea {
+                    font-family: 'Roboto', 'Helvetica Neue', Arial, sans-serif !important;
+                    background-color: var(--input-bg) !important;
+                    border: 1px solid var(--input-border) !important;
+                    border-radius: 4px !important;
+                    color: var(--text) !important;
+                    padding: 7px 10px !important;
+                    font-size: 14px !important;
+                    transition: border-color 0.12s ease !important;
+                }
+
+                input:focus, textarea:focus {
+                    outline: none !important;
+                    border-color: var(--accent) !important;
+                }
+
+                label {
+                    font-family: 'Roboto', 'Helvetica Neue', Arial, sans-serif !important;
+                    font-size: 12px !important;
+                    font-weight: 500 !important;
+                    color: var(--text-secondary) !important;
+                    margin-bottom: 4px !important;
+                    display: block !important;
+                }
+
+                button {
+                    border: none;
+                    background: transparent;
+                    font-family: 'Roboto', 'Helvetica Neue', Arial, sans-serif !important;
+                    transition: background-color 0.12s ease, color 0.12s ease !important;
+                }
+
+                :root[data-theme="dark"] [style*="background: rgb(250, 250, 250)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(250, 250, 250)"] {
+                    background-color: #121212 !important;
+                }
+                :root[data-theme="dark"] [style*="background: rgb(255, 255, 255)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(255, 255, 255)"] {
+                    background-color: #1E1E1E !important;
+                }
+                :root[data-theme="dark"] [style*="background: rgb(245, 245, 245)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(245, 245, 245)"] {
+                    background-color: #252525 !important;
+                }
+                :root[data-theme="dark"] [style*="background: rgb(227, 242, 253)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(227, 242, 253)"] {
+                    background-color: #1A3352 !important;
+                }
+                :root[data-theme="dark"] [style*="background: rgb(238, 238, 238)"],
+                :root[data-theme="dark"] [style*="background-color: rgb(238, 238, 238)"] {
+                    background-color: #2C2C2C !important;
+                }
+                :root[data-theme="dark"] [style*="color: rgb(33, 33, 33)"] {
+                    color: #ECEFF1 !important;
+                }
+                :root[data-theme="dark"] [style*="color: rgb(66, 66, 66)"],
+                :root[data-theme="dark"] [style*="color: rgb(97, 97, 97)"] {
+                    color: #B0BEC5 !important;
+                }
+                :root[data-theme="dark"] [style*="color: rgb(117, 117, 117)"] {
+                    color: #90A4AE !important;
+                }
+                :root[data-theme="dark"] [style*="color: rgb(21, 101, 192)"] {
+                    color: #64B5F6 !important;
+                }
+                :root[data-theme="dark"] [style*="border: 1px solid rgb(224, 224, 224)"],
+                :root[data-theme="dark"] [style*="border: 1px solid rgb(207, 216, 220)"] {
+                    border-color: #333333 !important;
+                }
+                :root[data-theme="dark"] [style*="box-shadow: rgb(238, 238, 238)"] {
+                    box-shadow: 0 1px 0 #2A2A2A !important;
+                }
+                :root[data-theme="dark"] [style*="box-shadow: rgb(224, 224, 224)"] {
+                    box-shadow: 0 1px 0 #333333 !important;
+                }
+            """
+            doc.head.appendChild(styleEl)
+        }
+    } catch (e: Error) {}
+}
+
+fun main() {
+    injectGlobalStyles()
+    appViewModel.initApp()
+}
+
+component fun AppFooter(onOpenLegal: () -> Unit) {
+    return Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .marginTop(40)
+            .padding("18px 20px 28px 20px")
+            .boxShadow("0 -1px 0 var(--border, #E0E0E0)")
+            .background("var(--bg, #FAFAFA)")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().maxWidth(1200).margin("0 auto"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            wrap = true,
+            spacing = 12
+        ) {
+            Text(
+                text = "CompResults — Independent community app, not affiliated with the World Cube Association (WCA).",
+                style = TextStyle.bodySmall,
+                color = "var(--text-muted, #757575)",
+                modifier = Modifier.Default.fontSize(12)
+            )
+            Button(
+                onClick = onOpenLegal,
+                variant = "text",
+                modifier = Modifier.padding("2px 4px").cursor("pointer")
+            ) {
+                Text(
+                    text = "Privacy & Data Policy · Licenses",
+                    style = TextStyle.bodySmall,
+                    color = "var(--accent, #1565C0)",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                )
+            }
+        }
+    }
+}
+
+component fun CompResultsApp() {
+    injectGlobalStyles()
+    appViewModel.initApp()
+
+    val theme: String = collectAsState(appViewModel.theme)
+    val locale: String = collectAsState(appViewModel.locale)
+    val langMenuOpen: Boolean = collectAsState(appViewModel.langMenuOpen)
+    val apiEnv: String = collectAsState(appViewModel.apiEnv)
+    val oauthClientId: String = collectAsState(appViewModel.oauthClientId)
+    val accessToken: String = collectAsState(appViewModel.accessToken)
+    val currentUser: Any = collectAsState(appViewModel.currentUser)
+    val authModalOpen: Boolean = collectAsState(appViewModel.authModalOpen)
+    val legalModalOpen: Boolean = collectAsState(appViewModel.legalModalOpen)
+    val authStatusMessage: String = collectAsState(appViewModel.authStatusMessage)
+    val cubingChinaWsUrl: String = collectAsState(appViewModel.cubingChinaWsUrl)
+
+    val currentView: String = collectAsState(appViewModel.currentView)
+    val competitionTab: String = collectAsState(appViewModel.competitionTab)
+    val dualViewMode: String = collectAsState(appViewModel.dualViewMode)
+    val h2hViewMode: String = collectAsState(appViewModel.h2hViewMode)
+    val showForecast: Boolean = collectAsState(appViewModel.showForecast)
+    val autoRefresh: Boolean = collectAsState(appViewModel.autoRefresh)
+    val lastUpdatedAt: String = collectAsState(appViewModel.lastUpdatedAt)
+
+    val isLoadingHome: Boolean = collectAsState(appViewModel.isLoadingHome)
+    val homeError: String = collectAsState(appViewModel.homeError)
+    val compFilterTab: String = collectAsState(appViewModel.compFilterTab)
+    val platformFilter: String = collectAsState(appViewModel.platformFilter)
+    val compSearchQuery: String = collectAsState(appViewModel.compSearchQuery)
+    val inProgressComps: List<CompetitionSummary> = collectAsState(appViewModel.inProgressComps)
+    val pastComps: List<CompetitionSummary> = collectAsState(appViewModel.pastComps)
+    val upcomingComps: List<CompetitionSummary> = collectAsState(appViewModel.upcomingComps)
+
+    val isLoadingHighlights: Boolean = collectAsState(appViewModel.isLoadingHighlights)
+    val newResultHighlights: List<NewResultHighlight> = collectAsState(appViewModel.newResultHighlights)
+    val activityBadges: List<CompetitionActivityBadge> = collectAsState(appViewModel.activityBadges)
+    val highlightFilter: String = collectAsState(appViewModel.highlightFilter)
+    val highlightPlatformFilter: String = collectAsState(appViewModel.highlightPlatformFilter)
+    val ilrCount: Int = collectAsState(appViewModel.ilrCount)
+    val wcaLiveCount: Int = collectAsState(appViewModel.wcaLiveCount)
+    val cubingChinaCount: Int = collectAsState(appViewModel.cubingChinaCount)
+
+    val selectedCompetition: Any = collectAsState(appViewModel.selectedCompetition)
+    val isLoadingComp: Boolean = collectAsState(appViewModel.isLoadingComp)
+    val compError: String = collectAsState(appViewModel.compError)
+    val compRounds: List<RoundInfo> = collectAsState(appViewModel.compRounds)
+    val selectedRoundId: String = collectAsState(appViewModel.selectedRoundId)
+    val isLoadingRound: Boolean = collectAsState(appViewModel.isLoadingRound)
+    val currentRoundPayload: Any = collectAsState(appViewModel.currentRoundPayload)
+    val linkedPayloads: List<RoundPayload> = collectAsState(appViewModel.linkedPayloads)
+    val h2hRounds: List<H2hRoundData> = collectAsState(appViewModel.h2hRounds)
+    val compPodiums: List<PodiumRoundSummary> = collectAsState(appViewModel.compPodiums)
+    val competitorSearch: String = collectAsState(appViewModel.competitorSearch)
+    val canEditSelectedComp: Boolean = collectAsState(appViewModel.canEditSelectedComp)
+
+    val selectedPerson: Any = collectAsState(appViewModel.selectedPerson)
+    val isLoadingPerson: Boolean = collectAsState(appViewModel.isLoadingPerson)
+
+    val scoretakeRegId: Int = collectAsState(appViewModel.scoretakeRegId)
+    val scoretakeCompFilter: String = collectAsState(appViewModel.scoretakeCompFilter)
+    val attemptInputs: List<String> = collectAsState(appViewModel.attemptInputs)
+    val mbldSolvedInputs: List<String> = collectAsState(appViewModel.mbldSolvedInputs)
+    val mbldAttemptedInputs: List<String> = collectAsState(appViewModel.mbldAttemptedInputs)
+    val mbldTimeInputs: List<String> = collectAsState(appViewModel.mbldTimeInputs)
+    val isSubmittingResult: Boolean = collectAsState(appViewModel.isSubmittingResult)
+    val scoretakeFeedback: String = collectAsState(appViewModel.scoretakeFeedback)
+    val scoretakeFeedbackIsError: Boolean = collectAsState(appViewModel.scoretakeFeedbackIsError)
+    val batchQueue: List<QueuedSubmission> = collectAsState(appViewModel.batchQueue)
+    val addableCompetitors: List<LiveCompetitor> = collectAsState(appViewModel.addableCompetitors)
+    val adminActionStatus: String = collectAsState(appViewModel.adminActionStatus)
+
+    val ccManualId: String = collectAsState(appViewModel.cubingChinaManualId)
+    val ccManualEvent: String = collectAsState(appViewModel.cubingChinaManualEvent)
+    val ccManualRound: String = collectAsState(appViewModel.cubingChinaManualRound)
+
+    val demoComp: CompetitionSummary = demoCompetitionSummary()
+    val parsedValues: List<Int> = appViewModel.parsedCurrentAttemptValues()
+
+    return Scaffold(
+        modifier = Modifier.fillMaxSize().background("var(--bg, #FAFAFA)"),
+        topBar = AppHeader(
+            currentView = currentView,
+            apiEnv = apiEnv,
+            currentUser = currentUser,
+            hasToken = accessToken.length > 0,
+            theme = theme,
+            locale = locale,
+            langMenuOpen = langMenuOpen,
+            onGoHome = { appViewModel.navigateHome() },
+            onOpenAuth = { appViewModel.authModalOpen.value = true },
+            onToggleTheme = { appViewModel.toggleTheme() },
+            onToggleLangMenu = { appViewModel.langMenuOpen.value = !appViewModel.langMenuOpen.value },
+            onSelectLocale = { loc ->
+                appViewModel.setLocale(loc)
+                appViewModel.langMenuOpen.value = false
+            }
+        )
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().background("var(--bg, #FAFAFA)")) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .maxWidth(1200)
+                    .margin("0 auto")
+                    .padding("24px 20px 24px 20px"),
+                spacing = 16
+            ) {
+                if (currentView == "competition" && selectedCompetition != null) {
+                    CompetitionPage(
+                        comp = selectedCompetition,
+                        locale = locale,
+                        isLoadingComp = isLoadingComp,
+                        compError = compError,
+                        rounds = compRounds,
+                        selectedRoundId = selectedRoundId,
+                        competitionTab = competitionTab,
+                        currentRoundPayload = currentRoundPayload,
+                        linkedPayloads = linkedPayloads,
+                        h2hRounds = h2hRounds,
+                        podiums = compPodiums,
+                        isLoadingRound = isLoadingRound,
+                        dualViewMode = dualViewMode,
+                        h2hViewMode = h2hViewMode,
+                        showForecast = showForecast,
+                        autoRefresh = autoRefresh,
+                        lastUpdatedAt = lastUpdatedAt,
+                        competitorSearch = competitorSearch,
+                        hasToken = accessToken.length > 0,
+                        canEdit = canEditSelectedComp,
+                        scoretakeRegId = scoretakeRegId,
+                        scoretakeCompFilter = scoretakeCompFilter,
+                        attemptInputs = attemptInputs,
+                        mbldSolvedInputs = mbldSolvedInputs,
+                        mbldAttemptedInputs = mbldAttemptedInputs,
+                        mbldTimeInputs = mbldTimeInputs,
+                        parsedValues = parsedValues,
+                        isSubmittingResult = isSubmittingResult,
+                        scoretakeFeedback = scoretakeFeedback,
+                        scoretakeFeedbackIsError = scoretakeFeedbackIsError,
+                        batchQueue = batchQueue,
+                        addableCompetitors = addableCompetitors,
+                        adminActionStatus = adminActionStatus,
+                        ccManualId = ccManualId,
+                        ccManualEvent = ccManualEvent,
+                        ccManualRound = ccManualRound,
+                        onTabChange = { tab -> appViewModel.setCompetitionTab(tab) },
+                        onSelectRound = { rid -> appViewModel.selectRound(rid) },
+                        onSearchChange = { q -> appViewModel.competitorSearch.value = q },
+                        onDualModeChange = { m -> appViewModel.dualViewMode.value = m },
+                        onH2hModeChange = { m -> appViewModel.h2hViewMode.value = m },
+                        onToggleForecast = { appViewModel.showForecast.value = !appViewModel.showForecast.value },
+                        onToggleAutoRefresh = { appViewModel.autoRefresh.value = !appViewModel.autoRefresh.value },
+                        onManualRefresh = { appViewModel.loadRoundData(selectedCompetition, selectedRoundId, false) },
+                        onSelectPerson = { regId -> appViewModel.openPersonModal(regId) },
+                        onScoreCompetitor = { regId -> appViewModel.selectCompetitorForScoretaking(regId) },
+                        onFilterChange = { q -> appViewModel.scoretakeCompFilter.value = q },
+                        onAttemptChange = { idx, v -> appViewModel.updateAttemptInput(idx, v) },
+                        onMbldChange = { field, idx, v -> appViewModel.updateMbldField(field, idx, v) },
+                        onSubmitSingle = { appViewModel.submitCurrentResult() },
+                        onAddToBatch = { appViewModel.addCurrentToBatchQueue() },
+                        onRemoveFromBatch = { regId, rid -> appViewModel.removeFromBatchQueue(regId, rid) },
+                        onFlushBatch = { appViewModel.flushBatchQueue() },
+                        onClearCompetitor = { appViewModel.clearSelectedCompetitor() },
+                        onOpenAuth = { appViewModel.authModalOpen.value = true },
+                        onRoundLifecycle = { rid, act -> appViewModel.runRoundLifecycleAction(rid, act) },
+                        onLoadAddable = { appViewModel.loadAddableForCurrentRound() },
+                        onAddPerson = { regId -> appViewModel.addPersonToCurrentRound(regId) },
+                        onQuitPerson = { regId -> appViewModel.quitPersonFromCurrentRound(regId) },
+                        onCcIdChange = { v -> appViewModel.cubingChinaManualId.value = v },
+                        onCcEventChange = { v -> appViewModel.cubingChinaManualEvent.value = v },
+                        onCcRoundChange = { v -> appViewModel.cubingChinaManualRound.value = v },
+                        onConnectCcWs = { appViewModel.connectCubingChinaLiveWs() }
+                    )
+                } else {
+                    HomePage(
+                        locale = locale,
+                        theme = theme,
+                        isLoadingHome = isLoadingHome,
+                        homeError = homeError,
+                        isLoadingHighlights = isLoadingHighlights,
+                        inProgressComps = inProgressComps,
+                        pastComps = pastComps,
+                        upcomingComps = upcomingComps,
+                        highlights = newResultHighlights,
+                        activityBadges = activityBadges,
+                        compFilterTab = compFilterTab,
+                        platformFilter = platformFilter,
+                        compSearchQuery = compSearchQuery,
+                        highlightFilter = highlightFilter,
+                        highlightPlatformFilter = highlightPlatformFilter,
+                        ilrCount = ilrCount,
+                        wcaLiveCount = wcaLiveCount,
+                        cubingChinaCount = cubingChinaCount,
+                        demoComp = demoComp,
+                        onSearchChange = { q -> appViewModel.compSearchQuery.value = q },
+                        onCompTabChange = { t -> appViewModel.compFilterTab.value = t },
+                        onPlatformFilterChange = { p -> appViewModel.platformFilter.value = p },
+                        onHighlightFilterChange = { f -> appViewModel.highlightFilter.value = f },
+                        onHighlightPlatformChange = { p -> appViewModel.highlightPlatformFilter.value = p },
+                        onRefresh = { appViewModel.loadHomeData() },
+                        onOpenComp = { c -> appViewModel.openCompetition(c, "", "results") },
+                        onOpenHighlight = { h -> appViewModel.openCompetitionById(h.competitionId, h.roundId, "results") }
+                    )
+                }
+            }
+
+            AppFooter(onOpenLegal = { appViewModel.legalModalOpen.value = true })
+
+            AuthModal(
+                isOpen = authModalOpen,
+                locale = locale,
+                apiEnv = apiEnv,
+                oauthClientId = oauthClientId,
+                currentUser = currentUser,
+                hasToken = accessToken.length > 0,
+                statusMessage = authStatusMessage,
+                onClose = { appViewModel.authModalOpen.value = false },
+                onSwitchEnv = { e -> appViewModel.switchApiEnv(e) },
+                onClientIdChange = { cid -> appViewModel.updateOauthClientId(cid) },
+                onStartOAuth = { appViewModel.startWcaOAuthLogin() },
+                onSignOut = { appViewModel.signOut() }
+            )
+
+            LegalModal(
+                isOpen = legalModalOpen,
+                onClose = { appViewModel.legalModalOpen.value = false }
+            )
+
+            CompetitorModalView(
+                person = selectedPerson,
+                isLoading = isLoadingPerson,
+                onClose = { appViewModel.closePersonModal() },
+                onJumpRound = { rid -> appViewModel.selectRound(rid) }
+            )
+        }
+    }
+}

@@ -1,0 +1,15 @@
+# Jalvin project configuration
+name = compresults
+version = 1.0.0
+
+rootDir = src
+outDir = dist
+
+# Enable TypeScript type annotations in emitted code
+emitTypes = false
+
+# UI / Vite options for 'jalvin dev'
+entryFile = src/main.jalvin
+entryComponent = CompResultsApp
+title = CompResults
+port = 3001

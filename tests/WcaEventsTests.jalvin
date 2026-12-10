@@ -1,0 +1,85 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertOk
+import tests.TestHarness.assertEqual
+import tests.TestHarness.runSequential
+import src.utils.WcaEvents.eventName
+import src.utils.WcaEvents.eventShortName
+import src.utils.WcaEvents.eventAccentColor
+import src.utils.WcaEvents.eventIconDataUri
+import src.utils.WcaEvents.eventRank
+import src.utils.WcaEvents.parseRoundEventId
+import src.utils.WcaEvents.parseRoundNumber
+import src.utils.WcaEvents.formatRoundLabel
+import src.utils.WcaEvents.countryFlag
+import src.utils.WcaEvents.formatDateRange
+import src.utils.WcaEvents.roundStateLabel
+import src.utils.WcaEvents.recordTagBg
+import src.utils.WcaEvents.isOfficialRecordTag
+
+fun runWcaEventsTests(runner: TestSuiteRunner): Any {
+    return runSequential(
+        listOf(
+            {
+                runner.testSync("All 17 official WCA events have names, short labels, strict ordering, and accent colors") {
+                    val all17: List<String> = listOf(
+                        "333", "222", "444", "555", "666", "777",
+                        "333bf", "333fm", "333oh", "clock", "minx",
+                        "pyram", "skewb", "sq1", "444bf", "555bf", "333mbf"
+                    )
+                    var prevRank: Int = 0
+                    for (id in all17) {
+                        assertOk(eventName(id).length > 0, "Missing eventName for ${id}")
+                        assertOk(eventShortName(id).length > 0, "Missing eventShortName for ${id}")
+                        assertOk(eventAccentColor(id).startsWith("#"), "Invalid accent color for ${id}")
+                        assertOk(eventIconDataUri(id, "#616161").startsWith("data:image/svg+xml;charset=utf-8,"), "Invalid icon URI for ${id}")
+                        val rank: Int = eventRank(id)
+                        assertOk(rank > prevRank, "Expected rank(${id})=${rank} > ${prevRank}")
+                        prevRank = rank
+                    }
+                }
+            },
+            {
+                runner.testSync("WCIF round ID parsing and round labeling handles standard, Dual, and H2H rounds") {
+                    assertEqual(parseRoundEventId("333-r1"), "333")
+                    assertEqual(parseRoundNumber("333-r1"), 1)
+                    assertEqual(parseRoundEventId("333mbf-r3"), "333mbf")
+                    assertEqual(parseRoundNumber("333mbf-r3"), 3)
+
+                    assertEqual(formatRoundLabel(1, 1, "a", false), "Final")
+                    assertEqual(formatRoundLabel(1, 3, "a", true), "Round 1 · Dual")
+                    assertEqual(formatRoundLabel(3, 3, "h", false), "Final · H2H")
+                    assertEqual(formatRoundLabel(3, 4, "a", false), "Semi Final")
+                }
+            },
+            {
+                runner.testSync("Country flags, date ranges, round states, and record tag colors") {
+                    assertEqual(countryFlag("US"), "🇺🇸")
+                    assertEqual(countryFlag("PL"), "🇵🇱")
+                    assertEqual(countryFlag("XW"), "🌐")
+                    assertEqual(countryFlag(""), "🌐")
+
+                    assertEqual(formatDateRange("2026-12-07", "2026-12-07"), "Dec 7, 2026")
+                    assertEqual(formatDateRange("2026-12-05", "2026-12-07"), "Dec 5–7, 2026")
+                    assertEqual(formatDateRange("2026-11-30", "2026-12-02"), "Nov 30 – Dec 2, 2026")
+
+                    assertEqual(roundStateLabel("open"), "LIVE")
+                    assertEqual(roundStateLabel("locked"), "FINAL")
+                    assertEqual(roundStateLabel("ready"), "READY")
+                    assertEqual(recordTagBg("WR"), "#DC2626")
+                    assertEqual(recordTagBg("CR"), "#D97706")
+                    assertEqual(recordTagBg("NR"), "#059669")
+                    assertEqual(isOfficialRecordTag("WR"), true)
+                    assertEqual(isOfficialRecordTag("CR"), true)
+                    assertEqual(isOfficialRecordTag("NR"), true)
+                    assertEqual(isOfficialRecordTag("NAR"), true)
+                    assertEqual(isOfficialRecordTag("ER"), true)
+                    assertEqual(isOfficialRecordTag("AsR"), true)
+                    assertEqual(isOfficialRecordTag("PR"), false)
+                    assertEqual(isOfficialRecordTag("PB"), false)
+                    assertEqual(isOfficialRecordTag(""), false)
+                }
+            }
+        )
+    )
+}

@@ -1,0 +1,421 @@
+import @jalvin/runtime.listOf
+import @jalvin/ui.Box
+import @jalvin/ui.Row
+import @jalvin/ui.Column
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import src.models.WcaModels.H2hRoundData
+import src.models.WcaModels.H2hMatchInfo
+import src.models.WcaModels.H2hSetInfo
+import src.models.WcaModels.H2hAttemptInfo
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.LiveResultItem
+import src.models.WcaModels.LiveCompetitor
+import src.utils.WcaEvents.recordTagBg
+import src.utils.WcaFormat.formatAttemptValue
+import src.utils.WcaFormat.compareSingles
+
+fun findRaceValue(attempts: List<H2hAttemptInfo>, raceNum: Int, userId: Int): Int {
+    for (a in attempts) {
+        if (a.setAttemptNumber == raceNum && a.userId == userId) {
+            return a.value
+        }
+    }
+    return 0
+}
+
+fun collectRaceNumbers(setInfo: H2hSetInfo): List<Int> {
+    var nums: List<Int> = listOf()
+    for (a in setInfo.attempts) {
+        var exists: Boolean = false
+        for (n in nums) {
+            if (n == a.setAttemptNumber) { exists = true }
+        }
+        if (!exists) {
+            nums = nums.concat(listOf(a.setAttemptNumber))
+        }
+    }
+    return nums.slice().sort { x, y -> x - y }
+}
+
+component fun H2hMatchCard(
+    match: H2hMatchInfo,
+    eventId: String
+) {
+    val compA: Any = if (match.competitors.length > 0) match.competitors[0] else null
+    val compB: Any = if (match.competitors.length > 1) match.competitors[1] else null
+    val aWon: Boolean = compA != null && match.winnerUserId == compA.userId && match.winnerUserId > 0
+    val bWon: Boolean = compB != null && match.winnerUserId == compB.userId && match.winnerUserId > 0
+    val isFinal: Boolean = match.stageName == "Final"
+
+    return Box(
+        modifier = Modifier
+            .width("310px")
+            .flex(1)
+            .minWidth("270px")
+            .background("#FFFFFF")
+            .border(if (isFinal) "1px solid #1565C0" else "1px solid #E0E0E0")
+            .borderRadius(4)
+            .overflow("hidden")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("7px 12px")
+                    .background(if (isFinal) "#E3F2FD" else "#F5F5F5")
+                    .boxShadow("0 1px 0 #E0E0E0"),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center"
+            ) {
+                Text(
+                    text = match.stageName,
+                    style = TextStyle.labelSmall,
+                    color = if (isFinal) "#1565C0" else "#616161",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                )
+                Text(
+                    text = "Match ${match.matchNumber}",
+                    style = TextStyle.bodySmall,
+                    color = "#9E9E9E",
+                    modifier = Modifier.Default.fontSize(11)
+                )
+            }
+
+            if (compA != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding("8px 12px")
+                        .background(if (aWon) "#F1F8E9" else "#FFFFFF")
+                        .boxShadow("0 1px 0 #EEEEEE"),
+                    horizontalArrangement = "spaceBetween",
+                    verticalAlignment = "center"
+                ) {
+                    Row(spacing = 6, verticalAlignment = "center") {
+                        Text(
+                            text = compA.name,
+                            style = TextStyle.bodyMedium,
+                            color = if (aWon) "#212121" else "#616161",
+                            modifier = Modifier.Default.fontWeight(if (aWon) 700 else 400).fontSize(14)
+                        )
+                        if (compA.countryIso2.length > 0) {
+                            Text(text = compA.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(11))
+                        }
+                    }
+                    Text(
+                        text = "${match.scoreA}",
+                        style = TextStyle.bodyMedium,
+                        color = if (aWon) "#2E7D32" else "#757575",
+                        modifier = Modifier.Default.fontWeight(700).fontSize(15)
+                    )
+                }
+            }
+
+            if (compB != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding("8px 12px")
+                        .background(if (bWon) "#F1F8E9" else "#FFFFFF")
+                        .boxShadow("0 1px 0 #EEEEEE"),
+                    horizontalArrangement = "spaceBetween",
+                    verticalAlignment = "center"
+                ) {
+                    Row(spacing = 6, verticalAlignment = "center") {
+                        Text(
+                            text = compB.name,
+                            style = TextStyle.bodyMedium,
+                            color = if (bWon) "#212121" else "#616161",
+                            modifier = Modifier.Default.fontWeight(if (bWon) 700 else 400).fontSize(14)
+                        )
+                        if (compB.countryIso2.length > 0) {
+                            Text(text = compB.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(11))
+                        }
+                    }
+                    Text(
+                        text = "${match.scoreB}",
+                        style = TextStyle.bodyMedium,
+                        color = if (bWon) "#2E7D32" else "#757575",
+                        modifier = Modifier.Default.fontWeight(700).fontSize(15)
+                    )
+                }
+            }
+
+            if (match.sets.length > 0 && compA != null && compB != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding("8px 12px").background("#FAFAFA"),
+                    spacing = 5
+                ) {
+                    for (setInfo in match.sets) {
+                        val races: List<Int> = collectRaceNumbers(setInfo)
+                        Column(modifier = Modifier.fillMaxWidth(), spacing = 2) {
+                            Text(
+                                text = "Set ${setInfo.setNumber}",
+                                style = TextStyle.bodySmall,
+                                color = "#9E9E9E",
+                                modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                            )
+                            for (rn in races) {
+                                val vA: Int = findRaceValue(setInfo.attempts, rn, compA.userId)
+                                val vB: Int = findRaceValue(setInfo.attempts, rn, compB.userId)
+                                val cmp: Int = if (vA != 0 && vB != 0) compareSingles(vA, vB) else 0
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = "spaceBetween",
+                                    verticalAlignment = "center"
+                                ) {
+                                    Text(text = "Race ${rn}", style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(12).width(46))
+                                    Text(
+                                        text = if (vA != 0) formatAttemptValue(vA, eventId, false) else "—",
+                                        style = TextStyle.bodySmall,
+                                        color = if (cmp < 0) "#2E7D32" else if (vA == -1) "#D32F2F" else "#616161",
+                                        modifier = Modifier.Default.fontWeight(if (cmp < 0) 700 else 400).fontSize(13)
+                                    )
+                                    Text(text = "–", style = TextStyle.bodySmall, color = "#BDBDBD", modifier = Modifier.Default.fontSize(12))
+                                    Text(
+                                        text = if (vB != 0) formatAttemptValue(vB, eventId, false) else "—",
+                                        style = TextStyle.bodySmall,
+                                        color = if (cmp > 0) "#2E7D32" else if (vB == -1) "#D32F2F" else "#616161",
+                                        modifier = Modifier.Default.fontWeight(if (cmp > 0) 700 else 400).fontSize(13)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun h2hStageForRank(rank: Int): String {
+    return when (rank) {
+        1 -> "Winner"
+        2 -> "Finalist"
+        3 -> "3rd place"
+        4 -> "4th place"
+        else -> if (rank >= 5 && rank <= 8) "Quarterfinal" else if (rank >= 9 && rank <= 16) "Round of 16" else "Participant"
+    }
+}
+
+fun findCompObj(comps: List<LiveCompetitor>, regId: Int): Any {
+    for (c in comps) {
+        if (c.id == regId) {
+            return c
+        }
+    }
+    return null
+}
+
+fun compareH2hStandings(a: LiveResultItem, b: LiveResultItem): Int {
+    if (a.globalPos > 0 && b.globalPos > 0 && a.globalPos != b.globalPos) {
+        return a.globalPos - b.globalPos
+    }
+    return compareSingles(a.best, b.best)
+}
+
+component fun H2HBracketView(
+    payload: RoundPayload,
+    h2hData: Any,
+    viewMode: String,
+    onViewModeChange: (String) -> Unit,
+    onSelectPerson: (Int) -> Unit
+) {
+    val stageOrderNames: List<String> = listOf("Final", "Third Place", "Semifinal", "Quarterfinal", "Round of 16")
+
+    return Column(modifier = Modifier.fillMaxWidth(), spacing = 16) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            wrap = true,
+            spacing = 10
+        ) {
+            Text(
+                text = "Head to Head knockout (Article I): ranked by stage reached, then best single (Reg 9i4).",
+                style = TextStyle.bodySmall,
+                color = "#616161",
+                modifier = Modifier.Default.fontSize(13)
+            )
+
+            Row(spacing = 4) {
+                Button(
+                    onClick = { onViewModeChange("bracket") },
+                    variant = "text",
+                    modifier = Modifier
+                        .padding("5px 12px")
+                        .borderRadius(4)
+                        .background(if (viewMode == "bracket") "#1565C0" else "#EEEEEE")
+                        .cursor("pointer")
+                ) {
+                    Text(
+                        text = "Bracket",
+                        style = TextStyle.labelSmall,
+                        color = if (viewMode == "bracket") "#FFFFFF" else "#424242",
+                        modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                    )
+                }
+                Button(
+                    onClick = { onViewModeChange("standings") },
+                    variant = "text",
+                    modifier = Modifier
+                        .padding("5px 12px")
+                        .borderRadius(4)
+                        .background(if (viewMode == "standings") "#1565C0" else "#EEEEEE")
+                        .cursor("pointer")
+                ) {
+                    Text(
+                        text = "Standings",
+                        style = TextStyle.labelSmall,
+                        color = if (viewMode == "standings") "#FFFFFF" else "#424242",
+                        modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                    )
+                }
+            }
+        }
+
+        if (viewMode == "bracket") {
+            if (h2hData == null || h2hData.matches.length == 0) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(20).background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4)
+                ) {
+                    Text(
+                        text = "No bracket matches published via /head-to-head yet. Switch to Standings to view live singles.",
+                        style = TextStyle.bodySmall,
+                        color = "#757575"
+                    )
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 18) {
+                    for (stageLabel in stageOrderNames) {
+                        val stageMatches: List<H2hMatchInfo> = h2hData.matches.filter { m -> m.stageName == stageLabel }
+                        if (stageMatches.length > 0) {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                                Text(
+                                    text = "${stageLabel} (${stageMatches.length})",
+                                    style = TextStyle.labelMedium,
+                                    color = "#424242",
+                                    modifier = Modifier.Default.fontWeight(500).fontSize(14)
+                                )
+                                Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
+                                    for (m in stageMatches) {
+                                        H2hMatchCard(match = m, eventId = payload.eventId)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val otherMatches: List<H2hMatchInfo> = h2hData.matches.filter { m -> m.stageOrder == 0 }
+                    if (otherMatches.length > 0) {
+                        Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                            Text(
+                                text = "In progress (${otherMatches.length})",
+                                style = TextStyle.labelMedium,
+                                color = "#424242",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(14)
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
+                                for (m in otherMatches) {
+                                    H2hMatchCard(match = m, eventId = payload.eventId)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            val sorted: List<LiveResultItem> = payload.results.slice().sort { a, b -> compareH2hStandings(a, b) }
+
+            Box(
+                modifier = Modifier.fillMaxWidth().background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4).overflowX("auto")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding("10px 14px").background("#F5F5F5").boxShadow("0 1px 0 #E0E0E0"),
+                        verticalAlignment = "center",
+                        spacing = 12
+                    ) {
+                        Text(text = "#", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(30).textAlign("center").fontWeight(500).fontSize(12))
+                        Text(text = "Name", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).fontWeight(500).fontSize(12))
+                        Text(text = "Stage", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(1).fontWeight(500).fontSize(12))
+                        Text(text = "Best single", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(104).textAlign("right").fontWeight(500).fontSize(12))
+                        Text(text = "Solves", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).textAlign("right").fontWeight(500).fontSize(12))
+                    }
+
+                    for (res in sorted) {
+                        val compObj: Any = findCompObj(payload.competitors, res.registrationId)
+                        if (compObj != null) {
+                            var solvesStr: String = ""
+                            for (a in res.attempts) {
+                                val fv: String = formatAttemptValue(a.value, payload.eventId, false)
+                                solvesStr = if (solvesStr.length == 0) fv else "${solvesStr}   ${fv}"
+                            }
+                            val isPodium: Boolean = res.globalPos >= 1 && res.globalPos <= 3
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding("9px 14px").boxShadow("0 1px 0 #EEEEEE").background("#FFFFFF"),
+                                verticalAlignment = "center",
+                                spacing = 12
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(30)
+                                        .height(24)
+                                        .borderRadius(4)
+                                        .background(if (isPodium) "#4CAF50" else "transparent"),
+                                    contentAlignment = "center"
+                                ) {
+                                    Text(
+                                        text = if (res.globalPos > 0) "${res.globalPos}" else "—",
+                                        style = TextStyle.bodySmall,
+                                        color = if (isPodium) "#FFFFFF" else "#616161",
+                                        modifier = Modifier.Default.fontWeight(if (isPodium) 700 else 500).fontSize(13)
+                                    )
+                                }
+
+                                Row(modifier = Modifier.flex(2), spacing = 6, verticalAlignment = "center") {
+                                    Button(
+                                        onClick = { onSelectPerson(compObj.id) },
+                                        variant = "text",
+                                        modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                                    ) {
+                                        Text(text = compObj.name, style = TextStyle.bodyMedium, color = "#212121", modifier = Modifier.Default.fontWeight(400).fontSize(14))
+                                    }
+                                    if (compObj.countryIso2.length > 0) {
+                                        Text(text = compObj.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(12))
+                                    }
+                                }
+
+                                Text(text = h2hStageForRank(res.globalPos), style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.flex(1).fontSize(13))
+
+                                Row(modifier = Modifier.width(104), horizontalArrangement = "end", verticalAlignment = "center", spacing = 5) {
+                                    if (res.singleRecordTag.length > 0) {
+                                        Box(modifier = Modifier.background(recordTagBg(res.singleRecordTag)).borderRadius(3).padding("1px 5px")) {
+                                            Text(text = res.singleRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
+                                        }
+                                    }
+                                    Text(
+                                        text = formatAttemptValue(res.best, payload.eventId, false),
+                                        style = TextStyle.bodyMedium,
+                                        color = "#212121",
+                                        modifier = Modifier.Default.fontWeight(700).fontSize(14)
+                                    )
+                                }
+
+                                Text(
+                                    text = if (solvesStr.length > 0) solvesStr else "—",
+                                    style = TextStyle.bodySmall,
+                                    color = "#757575",
+                                    modifier = Modifier.Default.flex(2).textAlign("right").fontSize(13)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

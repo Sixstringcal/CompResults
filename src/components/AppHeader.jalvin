@@ -1,0 +1,224 @@
+import @jalvin/ui.Box
+import @jalvin/ui.Row
+import @jalvin/ui.Column
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Image
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import @jalvin/ui.useMutableInteractionSource
+import @jalvin/ui.useIsHovered
+import src.utils.I18n.SUPPORTED_LOCALES
+import src.utils.I18n.localeNativeName
+import src.utils.I18n.tr
+
+fun themeIconDataUri(isDark: Boolean): String {
+    val svg: String = if (isDark) {
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='#FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'/></svg>"
+    } else {
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='#FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z'/></svg>"
+    }
+    return "data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"
+}
+
+component fun AppHeader(
+    currentView: String,
+    apiEnv: String,
+    currentUser: Any,
+    hasToken: Boolean,
+    theme: String,
+    locale: String,
+    langMenuOpen: Boolean,
+    onGoHome: () -> Unit,
+    onOpenAuth: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onToggleLangMenu: () -> Unit,
+    onSelectLocale: (String) -> Unit
+) {
+    val authHover = useMutableInteractionSource()
+    val isAuthHovered = useIsHovered(authHover)
+
+    return Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background("var(--header-bg, #1565C0)")
+            .boxShadow("0 2px 4px rgba(0, 0, 0, 0.16)")
+            .position("sticky")
+            .top(0)
+            .zIndex(50)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .maxWidth(1200)
+                .margin("0 auto")
+                .padding("0 20px")
+                .height(54),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 12
+        ) {
+            Row(spacing = 20, verticalAlignment = "center") {
+                Button(
+                    onClick = onGoHome,
+                    variant = "text",
+                    modifier = Modifier
+                        .padding("4px 0")
+                        .background("transparent")
+                        .cursor("pointer")
+                ) {
+                    Text(
+                        text = "CompResults",
+                        style = TextStyle.titleMedium,
+                        color = "#FFFFFF",
+                        modifier = Modifier.Default
+                            .fontWeight(500)
+                            .fontSize(18)
+                    )
+                }
+
+                if (currentView != "home") {
+                    Button(
+                        onClick = onGoHome,
+                        variant = "text",
+                        modifier = Modifier
+                            .padding("6px 10px")
+                            .borderRadius(4)
+                            .background("transparent")
+                            .cursor("pointer")
+                    ) {
+                        Text(
+                            text = tr(locale, "competitions"),
+                            style = TextStyle.labelMedium,
+                            color = "#E3F2FD",
+                            modifier = Modifier.Default.fontWeight(400).fontSize(14)
+                        )
+                    }
+                }
+            }
+
+            Row(spacing = 8, verticalAlignment = "center") {
+                if (apiEnv == "staging") {
+                    Box(
+                        modifier = Modifier
+                            .padding("2px 7px")
+                            .borderRadius(3)
+                            .background("#FFB300")
+                    ) {
+                        Text(
+                            text = "Staging",
+                            style = TextStyle.labelSmall,
+                            color = "#212121",
+                            modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                        )
+                    }
+                }
+
+                Box(modifier = Modifier.Default.position("relative")) {
+                    Button(
+                        onClick = onToggleLangMenu,
+                        variant = "text",
+                        modifier = Modifier
+                            .padding("6px 10px")
+                            .borderRadius(4)
+                            .background("rgba(255,255,255,0.1)")
+                            .cursor("pointer")
+                    ) {
+                        Text(
+                            text = "${locale.toUpperCase()} ▾",
+                            style = TextStyle.labelMedium,
+                            color = "#FFFFFF",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(12)
+                        )
+                    }
+
+                    if (langMenuOpen) {
+                        Box(
+                            modifier = Modifier.Default
+                                .position("absolute")
+                                .top(36)
+                                .right(0)
+                                .width(156)
+                                .background("var(--surface, #FFFFFF)")
+                                .border("1px solid var(--border, #E0E0E0)")
+                                .borderRadius(4)
+                                .boxShadow("0 6px 20px rgba(0, 0, 0, 0.2)")
+                                .zIndex(100)
+                                .overflow("hidden")
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                                for (code in SUPPORTED_LOCALES) {
+                                    val isSel: Boolean = code == locale
+                                    Button(
+                                        onClick = {
+                                            onSelectLocale(code)
+                                        },
+                                        variant = "text",
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding("7px 12px")
+                                            .background(if (isSel) "var(--accent-soft, #E3F2FD)" else "var(--surface, #FFFFFF)")
+                                            .cursor("pointer")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = "spaceBetween",
+                                            verticalAlignment = "center"
+                                        ) {
+                                            Text(
+                                                text = localeNativeName(code),
+                                                style = TextStyle.bodySmall,
+                                                color = if (isSel) "var(--accent, #1565C0)" else "var(--text, #212121)",
+                                                modifier = Modifier.Default.fontSize(13).fontWeight(if (isSel) 500 else 400)
+                                            )
+                                            Text(
+                                                text = code.toUpperCase(),
+                                                style = TextStyle.labelSmall,
+                                                color = "var(--text-faint, #9E9E9E)",
+                                                modifier = Modifier.Default.fontSize(11)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onToggleTheme,
+                    variant = "text",
+                    modifier = Modifier
+                        .padding("6px 8px")
+                        .borderRadius(4)
+                        .background("rgba(255,255,255,0.1)")
+                        .cursor("pointer")
+                ) {
+                    Image(
+                        src = themeIconDataUri(theme == "dark"),
+                        alt = if (theme == "dark") tr(locale, "light_mode") else tr(locale, "dark_mode"),
+                        modifier = Modifier.width(16).height(16)
+                    )
+                }
+
+                Button(
+                    onClick = onOpenAuth,
+                    variant = "text",
+                    modifier = Modifier
+                        .padding("6px 12px")
+                        .borderRadius(4)
+                        .background(if (isAuthHovered) "rgba(255,255,255,0.18)" else "rgba(255,255,255,0.1)")
+                        .cursor("pointer")
+                        .hoverable(authHover)
+                ) {
+                    Text(
+                        text = if (currentUser != null) "${currentUser.name}" else if (hasToken) tr(locale, "connected") else tr(locale, "sign_in"),
+                        style = TextStyle.labelMedium,
+                        color = "#FFFFFF",
+                        modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                    )
+                }
+            }
+        }
+    }
+}

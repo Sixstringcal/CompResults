@@ -1,0 +1,204 @@
+import @jalvin/runtime.listOf
+
+data class CompetitionSummary(
+    val id: String,
+    val name: String,
+    val shortName: String,
+    val startDate: String,
+    val endDate: String,
+    val city: String,
+    val countryIso2: String,
+    val eventIds: List<String>,
+    val mainEventId: String,
+    val status: String,
+    val source: String = "ilr",
+    val externalId: String = "",
+    val externalUrl: String = "",
+    val isDemo: Boolean = false
+)
+
+data class LiveAttemptItem(
+    val attemptNumber: Int,
+    val value: Int
+)
+
+data class LiveResultItem(
+    val globalPos: Int,
+    val localPos: Int,
+    val registrationId: Int,
+    val best: Int,
+    val average: Int,
+    val singleRecordTag: String,
+    val averageRecordTag: String,
+    val advancing: Boolean,
+    val advancingQuestionable: Boolean,
+    val lastAttemptEnteredAt: String,
+    val eventId: String,
+    val roundWcifId: String,
+    val attempts: List<LiveAttemptItem>,
+    val forecastBest: Int = 0,
+    val forecastWorst: Int = 0,
+    val forecastProjected: Int = 0,
+    val hasForecast: Boolean = false
+)
+
+data class LiveCompetitor(
+    val id: Int,
+    val userId: Int,
+    val registrantId: Int,
+    val name: String,
+    val countryIso2: String,
+    val wcaId: String
+)
+
+data class RoundInfo(
+    val id: String,
+    val eventId: String,
+    val roundNumber: Int,
+    val format: String,
+    val state: String,
+    val totalCompetitors: Int,
+    val completedCompetitors: Int,
+    val timeLimitCentiseconds: Int,
+    val cumulativeRoundIds: List<String>,
+    val cutoffAttempts: Int,
+    val cutoffResult: Int,
+    val linkedRounds: List<String>,
+    val participationSourceType: String,
+    val advancementType: String,
+    val advancementLevel: Int,
+    val minCompetitorsToOpen: Int,
+    val externalRoundId: String = "",
+    val displayName: String = ""
+)
+
+data class RoundPayload(
+    val id: String,
+    val roundId: Int,
+    val format: String,
+    val eventId: String,
+    val timeLimitCentiseconds: Int,
+    val cumulativeRoundIds: List<String>,
+    val cutoffAttempts: Int,
+    val cutoffResult: Int,
+    val linkedRounds: List<String>,
+    val completedCompetitors: Int,
+    val stateHash: String,
+    val competitors: List<LiveCompetitor>,
+    val results: List<LiveResultItem>
+)
+
+data class MergedDualRow(
+    val competitor: LiveCompetitor,
+    val globalPos: Int,
+    val advancing: Boolean,
+    val advancingQuestionable: Boolean,
+    val bestResult: LiveResultItem,
+    val secondaryResults: List<LiveResultItem>
+)
+
+data class H2hCompetitorInfo(
+    val userId: Int,
+    val name: String,
+    val wcaId: String,
+    val countryIso2: String,
+    val finalPos: Int
+)
+
+data class H2hAttemptInfo(
+    val setAttemptNumber: Int,
+    val userId: Int,
+    val value: Int
+)
+
+data class H2hSetInfo(
+    val setNumber: Int,
+    val attempts: List<H2hAttemptInfo>
+)
+
+data class H2hMatchInfo(
+    val matchNumber: Int,
+    val stageName: String,
+    val stageOrder: Int,
+    val competitors: List<H2hCompetitorInfo>,
+    val sets: List<H2hSetInfo>,
+    val winnerUserId: Int,
+    val scoreA: Int,
+    val scoreB: Int
+)
+
+data class H2hRoundData(
+    val wcifId: String,
+    val eventId: String,
+    val roundTypeId: String,
+    val matches: List<H2hMatchInfo>
+)
+
+data class NewResultHighlight(
+    val competitionId: String,
+    val competitionName: String,
+    val eventId: String,
+    val roundId: String,
+    val format: String,
+    val competitorName: String,
+    val countryIso2: String,
+    val wcaId: String,
+    val registrationId: Int,
+    val best: Int,
+    val average: Int,
+    val singleRecordTag: String,
+    val averageRecordTag: String,
+    val enteredAt: String,
+    val kind: String,
+    val source: String = "ilr",
+    val externalRoundId: String = "",
+    val externalCompId: String = ""
+)
+
+data class CompetitionActivityBadge(
+    val competitionId: String,
+    val openRounds: Int,
+    val lockedRounds: Int,
+    val totalRounds: Int,
+    val completedResults: Int,
+    val totalEntries: Int,
+    val hasDual: Boolean,
+    val hasH2h: Boolean,
+    val latestUpdate: String
+)
+
+data class QueuedSubmission(
+    val registrationId: Int,
+    val competitorName: String,
+    val registrantId: Int,
+    val roundId: String,
+    val attempts: List<LiveAttemptItem>,
+    val bestPreview: String,
+    val averagePreview: String
+)
+
+data class PodiumRoundSummary(
+    val roundId: String,
+    val eventId: String,
+    val format: String,
+    val linkedRounds: List<String>,
+    val competitors: List<LiveCompetitor>,
+    val results: List<LiveResultItem>
+)
+
+data class PersonLiveOverview(
+    val registrationId: Int,
+    val registrantId: Int,
+    val name: String,
+    val wcaId: String,
+    val countryIso2: String,
+    val results: List<LiveResultItem>
+)
+
+data class AuthUser(
+    val id: Int,
+    val name: String,
+    val wcaId: String,
+    val avatarUrl: String,
+    val countryIso2: String
+)

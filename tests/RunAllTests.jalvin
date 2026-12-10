@@ -1,0 +1,29 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.runSequential
+import tests.WcaFormatTests.runWcaFormatTests
+import tests.WcaEventsTests.runWcaEventsTests
+import tests.I18nAndThemeTests.runI18nAndThemeTests
+import tests.IlrApiServiceTests.runIlrApiServiceTests
+import tests.ExternalPlatformsTests.runExternalPlatformsTests
+import tests.DemoAndViewModelTests.runDemoAndViewModelTests
+import tests.GitHubPagesBuildTests.runGitHubPagesBuildTests
+
+fun main(): Any {
+    val runner: TestSuiteRunner = TestSuiteRunner()
+    console.log("TAP version 13")
+    return runSequential(
+        listOf(
+            { runWcaFormatTests(runner) },
+            { runWcaEventsTests(runner) },
+            { runI18nAndThemeTests(runner) },
+            { runIlrApiServiceTests(runner) },
+            { runExternalPlatformsTests(runner) },
+            { runDemoAndViewModelTests(runner) },
+            { runGitHubPagesBuildTests(runner) }
+        )
+    ).then { done ->
+        runner.finish()
+        return null
+    }
+}

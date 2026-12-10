@@ -1,0 +1,615 @@
+import @jalvin/runtime.listOf
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.LiveAttemptItem
+import src.models.WcaModels.LiveResultItem
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.H2hCompetitorInfo
+import src.models.WcaModels.H2hAttemptInfo
+import src.models.WcaModels.H2hSetInfo
+import src.models.WcaModels.H2hMatchInfo
+import src.models.WcaModels.H2hRoundData
+import src.models.WcaModels.PodiumRoundSummary
+import src.models.WcaModels.PersonLiveOverview
+import src.utils.WcaFormat.computeBest
+import src.utils.WcaFormat.computeAverage
+import src.utils.WcaFormat.encodeMbld
+import src.utils.WcaFormat.compareLiveResults
+
+const val DEMO_COMP_ID: String = "ShowcaseDualH2H2026"
+
+fun demoCompetitionSummary(): CompetitionSummary {
+    return CompetitionSummary(
+        id = DEMO_COMP_ID,
+        name = "Format Showcase: Dual & H2H 2026",
+        shortName = "Format Showcase (Dual + H2H)",
+        startDate = "2026-12-07",
+        endDate = "2026-12-07",
+        city = "Interactive Sandbox · All 2026 Formats",
+        countryIso2 = "US",
+        eventIds = listOf("333", "333bf", "666", "333fm", "333mbf"),
+        mainEventId = "333",
+        status = "in_progress",
+        source = "demo",
+        externalId = DEMO_COMP_ID,
+        externalUrl = "",
+        isDemo = true
+    )
+}
+
+fun demoCompetitors(): List<LiveCompetitor> {
+    return listOf(
+        LiveCompetitor(id = 9001, userId = 101, registrantId = 1, name = "Yiheng Wang", countryIso2 = "CN", wcaId = "2019WANG36"),
+        LiveCompetitor(id = 9002, userId = 102, registrantId = 2, name = "Tymon Kolasiński", countryIso2 = "PL", wcaId = "2016KOLA02"),
+        LiveCompetitor(id = 9003, userId = 103, registrantId = 3, name = "Max Park", countryIso2 = "US", wcaId = "2012PARK03"),
+        LiveCompetitor(id = 9004, userId = 104, registrantId = 4, name = "Luke Garrett", countryIso2 = "US", wcaId = "2017GARR05"),
+        LiveCompetitor(id = 9005, userId = 105, registrantId = 5, name = "Matty Hiroto Inaba", countryIso2 = "US", wcaId = "2016INAB01"),
+        LiveCompetitor(id = 9006, userId = 106, registrantId = 6, name = "Ruihang Xu", countryIso2 = "CN", wcaId = "2017XURU04"),
+        LiveCompetitor(id = 9007, userId = 107, registrantId = 7, name = "Tommy Cherry", countryIso2 = "US", wcaId = "2015CHER07"),
+        LiveCompetitor(id = 9008, userId = 108, registrantId = 8, name = "Charlie Eggins", countryIso2 = "AU", wcaId = "2018EGGI02")
+    )
+}
+
+fun buildDemoResult(
+    regId: Int,
+    eventId: String,
+    roundId: String,
+    format: String,
+    vals: List<Int>,
+    globalPos: Int,
+    localPos: Int,
+    advancing: Boolean,
+    singleTag: String,
+    avgTag: String,
+    enteredAt: String
+): LiveResultItem {
+    var atts: List<LiveAttemptItem> = listOf()
+    var i: Int = 0
+    while (i < vals.length) {
+        if (vals[i] != 0) {
+            atts = atts.concat(listOf(LiveAttemptItem(attemptNumber = i + 1, value = vals[i])))
+        }
+        i = i + 1
+    }
+    val bestVal: Int = computeBest(vals)
+    val avgVal: Int = computeAverage(vals, format, eventId)
+    return LiveResultItem(
+        globalPos = globalPos,
+        localPos = localPos,
+        registrationId = regId,
+        best = bestVal,
+        average = avgVal,
+        singleRecordTag = singleTag,
+        averageRecordTag = avgTag,
+        advancing = advancing,
+        advancingQuestionable = false,
+        lastAttemptEnteredAt = enteredAt,
+        eventId = eventId,
+        roundWcifId = roundId,
+        attempts = atts,
+        forecastBest = 0,
+        forecastWorst = 0,
+        forecastProjected = 0,
+        hasForecast = false
+    )
+}
+
+class DemoSandboxStore {
+    var roundsInfo: List<RoundInfo> = listOf()
+    var roundPayloads: Any = JSON.parse("{}")
+    var h2hRounds: List<H2hRoundData> = listOf()
+
+    constructor() {
+        this.reset()
+    }
+
+    fun reset() {
+        val comps: List<LiveCompetitor> = demoCompetitors()
+        val nowIso: String = Date().toISOString()
+
+        this.roundsInfo = listOf(
+            RoundInfo(
+                id = "333-r1", eventId = "333", roundNumber = 1, format = "a", state = "open",
+                totalCompetitors = 8, completedCompetitors = 7, timeLimitCentiseconds = 60000,
+                cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                linkedRounds = listOf("333-r1", "333-r2"), participationSourceType = "registrations",
+                advancementType = "ranking", advancementLevel = 8, minCompetitorsToOpen = 0,
+                externalRoundId = "", displayName = ""
+            ),
+            RoundInfo(
+                id = "333-r2", eventId = "333", roundNumber = 2, format = "a", state = "open",
+                totalCompetitors = 8, completedCompetitors = 6, timeLimitCentiseconds = 60000,
+                cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                linkedRounds = listOf("333-r1", "333-r2"), participationSourceType = "registrations",
+                advancementType = "ranking", advancementLevel = 8, minCompetitorsToOpen = 0,
+                externalRoundId = "", displayName = ""
+            ),
+            RoundInfo(
+                id = "333-r3", eventId = "333", roundNumber = 3, format = "h", state = "open",
+                totalCompetitors = 8, completedCompetitors = 8, timeLimitCentiseconds = 60000,
+                cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                linkedRounds = listOf(), participationSourceType = "round",
+                advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0,
+                externalRoundId = "", displayName = ""
+            ),
+            RoundInfo(
+                id = "333bf-r1", eventId = "333bf", roundNumber = 1, format = "5", state = "open",
+                totalCompetitors = 4, completedCompetitors = 4, timeLimitCentiseconds = 60000,
+                cumulativeRoundIds = listOf("333bf-r1"), cutoffAttempts = 0, cutoffResult = 0,
+                linkedRounds = listOf(), participationSourceType = "registrations",
+                advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0,
+                externalRoundId = "", displayName = ""
+            ),
+            RoundInfo(
+                id = "666-r1", eventId = "666", roundNumber = 1, format = "m", state = "open",
+                totalCompetitors = 4, completedCompetitors = 4, timeLimitCentiseconds = 30000,
+                cumulativeRoundIds = listOf(), cutoffAttempts = 1, cutoffResult = 10000,
+                linkedRounds = listOf(), participationSourceType = "registrations",
+                advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0,
+                externalRoundId = "", displayName = ""
+            ),
+            RoundInfo(
+                id = "333fm-r1", eventId = "333fm", roundNumber = 1, format = "m", state = "open",
+                totalCompetitors = 4, completedCompetitors = 4, timeLimitCentiseconds = 0,
+                cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                linkedRounds = listOf(), participationSourceType = "registrations",
+                advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0,
+                externalRoundId = "", displayName = ""
+            ),
+            RoundInfo(
+                id = "333mbf-r1", eventId = "333mbf", roundNumber = 1, format = "3", state = "open",
+                totalCompetitors = 4, completedCompetitors = 4, timeLimitCentiseconds = 0,
+                cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                linkedRounds = listOf(), participationSourceType = "registrations",
+                advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0,
+                externalRoundId = "", displayName = ""
+            )
+        )
+
+        // 333-r1 (Dual Round A)
+        val r333_1: List<LiveResultItem> = listOf(
+            buildDemoResult(9001, "333", "333-r1", "a", listOf(421, 389, 445, 412, 468), 1, 1, true, "", "CR", nowIso),
+            buildDemoResult(9002, "333", "333-r1", "a", listOf(485, 452, 510, 474, 461), 2, 2, true, "", "", nowIso),
+            buildDemoResult(9003, "333", "333-r1", "a", listOf(498, 463, 521, 488, 504), 3, 3, true, "", "", nowIso),
+            buildDemoResult(9004, "333", "333-r1", "a", listOf(512, 495, -1, 502, 534), 4, 4, true, "", "", nowIso),
+            buildDemoResult(9005, "333", "333-r1", "a", listOf(540, 518, 562, 529, 511), 5, 5, true, "", "", nowIso),
+            buildDemoResult(9006, "333", "333-r1", "a", listOf(432, 578, 541, -1, 519), 6, 6, true, "", "", nowIso),
+            buildDemoResult(9007, "333", "333-r1", "a", listOf(580, 549, 602, 565, 571), 7, 7, true, "", "", nowIso),
+            buildDemoResult(9008, "333", "333-r1", "a", listOf(595, 610, 574, 588, 0), 8, 8, false, "", "", nowIso)
+        )
+
+        // 333-r2 (Dual Round B — linked with 333-r1!)
+        val r333_2: List<LiveResultItem> = listOf(
+            buildDemoResult(9002, "333", "333-r2", "a", listOf(418, 439, 441, 465, 429), 2, 1, true, "", "NR", nowIso),
+            buildDemoResult(9001, "333", "333-r2", "a", listOf(462, 405, -1, 433, 451), 1, 2, true, "", "", nowIso),
+            buildDemoResult(9004, "333", "333-r2", "a", listOf(472, 491, 483, 519, 465), 3, 3, true, "", "", nowIso),
+            buildDemoResult(9003, "333", "333-r2", "a", listOf(505, 479, 530, 492, 511), 4, 4, true, "", "", nowIso),
+            buildDemoResult(9006, "333", "333-r2", "a", listOf(495, 512, 488, 522, 501), 5, 5, true, "", "", nowIso),
+            buildDemoResult(9005, "333", "333-r2", "a", listOf(535, 558, 520, 544, 515), 6, 6, true, "", "", nowIso),
+            buildDemoResult(9007, "333", "333-r2", "a", listOf(560, 542, 0, 0, 0), 7, 7, true, "", "", nowIso),
+            buildDemoResult(9008, "333", "333-r2", "a", listOf(0, 0, 0, 0, 0), 8, 8, false, "", "", nowIso)
+        )
+
+        // 333-r3 (H2H Final — Reg 9i4: single eligible for records, no average!)
+        val r333_h2h: List<LiveResultItem> = listOf(
+            buildDemoResult(9001, "333", "333-r3", "h", listOf(384, 412, 395, 408, 376), 1, 1, true, "CR", "", nowIso),
+            buildDemoResult(9002, "333", "333-r3", "h", listOf(421, 398, 435, 415, 440), 2, 2, true, "", "", nowIso),
+            buildDemoResult(9003, "333", "333-r3", "h", listOf(442, 461, 455, 439, 470), 3, 3, true, "", "", nowIso),
+            buildDemoResult(9004, "333", "333-r3", "h", listOf(468, 482, 459, 491, 475), 4, 4, false, "", "", nowIso),
+            buildDemoResult(9005, "333", "333-r3", "h", listOf(495, 512, 508, 0, 0), 5, 5, false, "", "", nowIso),
+            buildDemoResult(9006, "333", "333-r3", "h", listOf(502, 519, 530, 0, 0), 6, 6, false, "", "", nowIso),
+            buildDemoResult(9007, "333", "333-r3", "h", listOf(528, 544, 536, 0, 0), 7, 7, false, "", "", nowIso),
+            buildDemoResult(9008, "333", "333-r3", "h", listOf(541, 560, -1, 0, 0), 8, 8, false, "", "", nowIso)
+        )
+
+        // 333bf-r1 (2026 Bo5 + Ao5!)
+        val bldComps: List<LiveCompetitor> = listOf(comps[6], comps[7], comps[1], comps[3])
+        val r333bf: List<LiveResultItem> = listOf(
+            buildDemoResult(9007, "333bf", "333bf-r1", "5", listOf(1284, -1, 1342, 1219, 1390), 1, 1, true, "WR", "WR", nowIso),
+            buildDemoResult(9008, "333bf", "333bf-r1", "5", listOf(1410, 1388, -1, 1465, 1325), 2, 2, true, "CR", "CR", nowIso),
+            buildDemoResult(9002, "333bf", "333bf-r1", "5", listOf(-1, 2140, 1985, -1, 2210), 3, 3, true, "", "", nowIso),
+            buildDemoResult(9004, "333bf", "333bf-r1", "5", listOf(-1, -1, 2890, -1, -2), 4, 4, false, "", "", nowIso)
+        )
+
+        // 666-r1 (Mo3 with Bo1 cutoff of 1:40.00)
+        val bigComps: List<LiveCompetitor> = listOf(comps[2], comps[1], comps[4], comps[3])
+        val r666: List<LiveResultItem> = listOf(
+            buildDemoResult(9003, "666", "666-r1", "m", listOf(6412, 6188, 6340), 1, 1, true, "", "NR", nowIso),
+            buildDemoResult(9002, "666", "666-r1", "m", listOf(7120, 6894, 7015), 2, 2, true, "", "", nowIso),
+            buildDemoResult(9005, "666", "666-r1", "m", listOf(8450, 8210, 8690), 3, 3, true, "", "", nowIso),
+            buildDemoResult(9004, "666", "666-r1", "m", listOf(10540, 0, 0), 4, 4, false, "", "", nowIso)
+        )
+
+        // 333fm-r1 (Fewest Moves Mo3)
+        val fmcComps: List<LiveCompetitor> = listOf(comps[1], comps[6], comps[3], comps[7])
+        val r333fm: List<LiveResultItem> = listOf(
+            buildDemoResult(9002, "333fm", "333fm-r1", "m", listOf(22, 24, 23), 1, 1, true, "", "NR", nowIso),
+            buildDemoResult(9007, "333fm", "333fm-r1", "m", listOf(25, 21, 26), 2, 2, true, "", "", nowIso),
+            buildDemoResult(9004, "333fm", "333fm-r1", "m", listOf(27, 26, 28), 3, 3, true, "", "", nowIso),
+            buildDemoResult(9008, "333fm", "333fm-r1", "m", listOf(29, -1, 25), 4, 4, false, "", "", nowIso)
+        )
+
+        // 333mbf-r1 (Multi-Blind Bo3)
+        val mbfComps: List<LiveCompetitor> = listOf(comps[7], comps[6], comps[1], comps[3])
+        val r333mbf: List<LiveResultItem> = listOf(
+            buildDemoResult(9008, "333mbf", "333mbf-r1", "3", listOf(encodeMbld(48, 50, 3482), encodeMbld(51, 52, 3554), -1), 1, 1, true, "CR", "", nowIso),
+            buildDemoResult(9007, "333mbf", "333mbf-r1", "3", listOf(encodeMbld(39, 41, 3310), -1, encodeMbld(41, 42, 3490)), 2, 2, true, "", "", nowIso),
+            buildDemoResult(9002, "333mbf", "333mbf-r1", "3", listOf(encodeMbld(20, 22, 2740), encodeMbld(22, 23, 2895), -2), 3, 3, true, "", "", nowIso),
+            buildDemoResult(9004, "333mbf", "333mbf-r1", "3", listOf(-1, encodeMbld(12, 14, 2110), -2), 4, 4, false, "", "", nowIso)
+        )
+
+        this.roundPayloads = JSON.parse("{}")
+        this.roundPayloads["333-r1"] = RoundPayload(
+            id = "333-r1", roundId = 1, format = "a", eventId = "333", timeLimitCentiseconds = 60000,
+            cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+            linkedRounds = listOf("333-r1", "333-r2"), completedCompetitors = 7, stateHash = "demo-333-r1",
+            competitors = comps, results = r333_1
+        )
+        this.roundPayloads["333-r2"] = RoundPayload(
+            id = "333-r2", roundId = 2, format = "a", eventId = "333", timeLimitCentiseconds = 60000,
+            cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+            linkedRounds = listOf("333-r1", "333-r2"), completedCompetitors = 6, stateHash = "demo-333-r2",
+            competitors = comps, results = r333_2
+        )
+        this.roundPayloads["333-r3"] = RoundPayload(
+            id = "333-r3", roundId = 3, format = "h", eventId = "333", timeLimitCentiseconds = 60000,
+            cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+            linkedRounds = listOf(), completedCompetitors = 8, stateHash = "demo-333-r3",
+            competitors = comps, results = r333_h2h
+        )
+        this.roundPayloads["333bf-r1"] = RoundPayload(
+            id = "333bf-r1", roundId = 4, format = "5", eventId = "333bf", timeLimitCentiseconds = 60000,
+            cumulativeRoundIds = listOf("333bf-r1"), cutoffAttempts = 0, cutoffResult = 0,
+            linkedRounds = listOf(), completedCompetitors = 4, stateHash = "demo-333bf-r1",
+            competitors = bldComps, results = r333bf
+        )
+        this.roundPayloads["666-r1"] = RoundPayload(
+            id = "666-r1", roundId = 5, format = "m", eventId = "666", timeLimitCentiseconds = 30000,
+            cumulativeRoundIds = listOf(), cutoffAttempts = 1, cutoffResult = 10000,
+            linkedRounds = listOf(), completedCompetitors = 4, stateHash = "demo-666-r1",
+            competitors = bigComps, results = r666
+        )
+        this.roundPayloads["333fm-r1"] = RoundPayload(
+            id = "333fm-r1", roundId = 6, format = "m", eventId = "333fm", timeLimitCentiseconds = 0,
+            cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+            linkedRounds = listOf(), completedCompetitors = 4, stateHash = "demo-333fm-r1",
+            competitors = fmcComps, results = r333fm
+        )
+        this.roundPayloads["333mbf-r1"] = RoundPayload(
+            id = "333mbf-r1", roundId = 7, format = "3", eventId = "333mbf", timeLimitCentiseconds = 0,
+            cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+            linkedRounds = listOf(), completedCompetitors = 4, stateHash = "demo-333mbf-r1",
+            competitors = mbfComps, results = r333mbf
+        )
+
+        // Build complete Article I 8-player Head-to-Head Knockout Bracket for 333-r3
+        val c1 = H2hCompetitorInfo(userId = 101, name = "Yiheng Wang", wcaId = "2019WANG36", countryIso2 = "CN", finalPos = 1)
+        val c2 = H2hCompetitorInfo(userId = 102, name = "Tymon Kolasiński", wcaId = "2016KOLA02", countryIso2 = "PL", finalPos = 2)
+        val c3 = H2hCompetitorInfo(userId = 103, name = "Max Park", wcaId = "2012PARK03", countryIso2 = "US", finalPos = 3)
+        val c4 = H2hCompetitorInfo(userId = 104, name = "Luke Garrett", wcaId = "2017GARR05", countryIso2 = "US", finalPos = 4)
+        val c5 = H2hCompetitorInfo(userId = 105, name = "Matty Hiroto Inaba", wcaId = "2016INAB01", countryIso2 = "US", finalPos = 5)
+        val c6 = H2hCompetitorInfo(userId = 106, name = "Ruihang Xu", wcaId = "2017XURU04", countryIso2 = "CN", finalPos = 6)
+        val c7 = H2hCompetitorInfo(userId = 107, name = "Tommy Cherry", wcaId = "2015CHER07", countryIso2 = "US", finalPos = 7)
+        val c8 = H2hCompetitorInfo(userId = 108, name = "Charlie Eggins", wcaId = "2018EGGI02", countryIso2 = "AU", finalPos = 8)
+
+        val qf1 = H2hMatchInfo(
+            matchNumber = 1, stageName = "Quarterfinal", stageOrder = 2,
+            competitors = listOf(c1, c8),
+            sets = listOf(
+                H2hSetInfo(setNumber = 1, attempts = listOf(
+                    H2hAttemptInfo(1, 101, 412), H2hAttemptInfo(1, 108, 541),
+                    H2hAttemptInfo(2, 101, 395), H2hAttemptInfo(2, 108, 560)
+                )),
+                H2hSetInfo(setNumber = 2, attempts = listOf(
+                    H2hAttemptInfo(1, 101, 408), H2hAttemptInfo(1, 108, -1),
+                    H2hAttemptInfo(2, 101, 384), H2hAttemptInfo(2, 108, 549)
+                ))
+            ),
+            winnerUserId = 101, scoreA = 2, scoreB = 0
+        )
+
+        val qf2 = H2hMatchInfo(
+            matchNumber = 2, stageName = "Quarterfinal", stageOrder = 2,
+            competitors = listOf(c4, c5),
+            sets = listOf(
+                H2hSetInfo(setNumber = 1, attempts = listOf(
+                    H2hAttemptInfo(1, 104, 468), H2hAttemptInfo(1, 105, 495),
+                    H2hAttemptInfo(2, 104, 512), H2hAttemptInfo(2, 105, 508),
+                    H2hAttemptInfo(3, 104, 459), H2hAttemptInfo(3, 105, 515)
+                )),
+                H2hSetInfo(setNumber = 2, attempts = listOf(
+                    H2hAttemptInfo(1, 104, 482), H2hAttemptInfo(1, 105, 512),
+                    H2hAttemptInfo(2, 104, 475), H2hAttemptInfo(2, 105, 502)
+                ))
+            ),
+            winnerUserId = 104, scoreA = 2, scoreB = 0
+        )
+
+        val qf3 = H2hMatchInfo(
+            matchNumber = 3, stageName = "Quarterfinal", stageOrder = 2,
+            competitors = listOf(c2, c7),
+            sets = listOf(
+                H2hSetInfo(setNumber = 1, attempts = listOf(
+                    H2hAttemptInfo(1, 102, 421), H2hAttemptInfo(1, 107, 528),
+                    H2hAttemptInfo(2, 102, 435), H2hAttemptInfo(2, 107, 544)
+                )),
+                H2hSetInfo(setNumber = 2, attempts = listOf(
+                    H2hAttemptInfo(1, 102, 415), H2hAttemptInfo(1, 107, 536),
+                    H2hAttemptInfo(2, 102, 398), H2hAttemptInfo(2, 107, 540)
+                ))
+            ),
+            winnerUserId = 102, scoreA = 2, scoreB = 0
+        )
+
+        val qf4 = H2hMatchInfo(
+            matchNumber = 4, stageName = "Quarterfinal", stageOrder = 2,
+            competitors = listOf(c3, c6),
+            sets = listOf(
+                H2hSetInfo(setNumber = 1, attempts = listOf(
+                    H2hAttemptInfo(1, 103, 442), H2hAttemptInfo(1, 106, 502),
+                    H2hAttemptInfo(2, 103, 461), H2hAttemptInfo(2, 106, 519)
+                )),
+                H2hSetInfo(setNumber = 2, attempts = listOf(
+                    H2hAttemptInfo(1, 103, 525), H2hAttemptInfo(1, 106, 508),
+                    H2hAttemptInfo(2, 103, 455), H2hAttemptInfo(2, 106, 530),
+                    H2hAttemptInfo(3, 103, 439), H2hAttemptInfo(3, 106, 514)
+                ))
+            ),
+            winnerUserId = 103, scoreA = 2, scoreB = 0
+        )
+
+        val sf1 = H2hMatchInfo(
+            matchNumber = 5, stageName = "Semifinal", stageOrder = 3,
+            competitors = listOf(c1, c4),
+            sets = listOf(
+                H2hSetInfo(setNumber = 1, attempts = listOf(
+                    H2hAttemptInfo(1, 101, 404), H2hAttemptInfo(1, 104, 471),
+                    H2hAttemptInfo(2, 101, 418), H2hAttemptInfo(2, 104, 465)
+                )),
+                H2hSetInfo(setNumber = 2, attempts = listOf(
+                    H2hAttemptInfo(1, 101, 488), H2hAttemptInfo(1, 104, 462),
+                    H2hAttemptInfo(2, 101, 391), H2hAttemptInfo(2, 104, 480),
+                    H2hAttemptInfo(3, 101, 389), H2hAttemptInfo(3, 104, 479)
+                ))
+            ),
+            winnerUserId = 101, scoreA = 2, scoreB = 0
+        )
+
+        val sf2 = H2hMatchInfo(
+            matchNumber = 6, stageName = "Semifinal", stageOrder = 3,
+            competitors = listOf(c2, c3),
+            sets = listOf(
+                H2hSetInfo(setNumber = 1, attempts = listOf(
+                    H2hAttemptInfo(1, 102, 419), H2hAttemptInfo(1, 103, 448),
+                    H2hAttemptInfo(2, 102, 452), H2hAttemptInfo(2, 103, 439),
+                    H2hAttemptInfo(3, 102, 405), H2hAttemptInfo(3, 103, 455)
+                )),
+                H2hSetInfo(setNumber = 2, attempts = listOf(
+                    H2hAttemptInfo(1, 102, 468), H2hAttemptInfo(1, 103, 441),
+                    H2hAttemptInfo(2, 102, 472), H2hAttemptInfo(2, 103, 450)
+                )),
+                H2hSetInfo(setNumber = 3, attempts = listOf(
+                    H2hAttemptInfo(1, 102, 412), H2hAttemptInfo(1, 103, 444),
+                    H2hAttemptInfo(2, 102, 408), H2hAttemptInfo(2, 103, 460)
+                ))
+            ),
+            winnerUserId = 102, scoreA = 2, scoreB = 1
+        )
+
+        val thirdMatch = H2hMatchInfo(
+            matchNumber = 7, stageName = "Third Place", stageOrder = 4,
+            competitors = listOf(c3, c4),
+            sets = listOf(
+                H2hSetInfo(setNumber = 1, attempts = listOf(
+                    H2hAttemptInfo(1, 103, 452), H2hAttemptInfo(1, 104, 481),
+                    H2hAttemptInfo(2, 103, 444), H2hAttemptInfo(2, 104, 468)
+                )),
+                H2hSetInfo(setNumber = 2, attempts = listOf(
+                    H2hAttemptInfo(1, 103, 460), H2hAttemptInfo(1, 104, 474),
+                    H2hAttemptInfo(2, 103, 449), H2hAttemptInfo(2, 104, 491)
+                ))
+            ),
+            winnerUserId = 103, scoreA = 2, scoreB = 0
+        )
+
+        val finalMatch = H2hMatchInfo(
+            matchNumber = 8, stageName = "Final", stageOrder = 5,
+            competitors = listOf(c1, c2),
+            sets = listOf(
+                H2hSetInfo(setNumber = 1, attempts = listOf(
+                    H2hAttemptInfo(1, 101, 392), H2hAttemptInfo(1, 102, 418),
+                    H2hAttemptInfo(2, 101, 425), H2hAttemptInfo(2, 102, 402),
+                    H2hAttemptInfo(3, 101, 376), H2hAttemptInfo(3, 102, 415)
+                )),
+                H2hSetInfo(setNumber = 2, attempts = listOf(
+                    H2hAttemptInfo(1, 101, 441), H2hAttemptInfo(1, 102, 398),
+                    H2hAttemptInfo(2, 101, 430), H2hAttemptInfo(2, 102, 410)
+                )),
+                H2hSetInfo(setNumber = 3, attempts = listOf(
+                    H2hAttemptInfo(1, 101, 384), H2hAttemptInfo(1, 102, 421),
+                    H2hAttemptInfo(2, 101, 395), H2hAttemptInfo(2, 102, 412)
+                ))
+            ),
+            winnerUserId = 101, scoreA = 2, scoreB = 1
+        )
+
+        this.h2hRounds = listOf(
+            H2hRoundData(
+                wcifId = "333-r3",
+                eventId = "333",
+                roundTypeId = "f",
+                matches = listOf(qf1, qf2, qf3, qf4, sf1, sf2, thirdMatch, finalMatch)
+            )
+        )
+    }
+
+    fun getRound(roundId: String): RoundPayload {
+        val p: Any = this.roundPayloads[roundId]
+        if (p != null) {
+            return p
+        }
+        return this.roundPayloads["333-r1"]
+    }
+
+    fun getPodiums(): List<PodiumRoundSummary> {
+        val ids: List<String> = listOf("333-r3", "333bf-r1", "666-r1", "333fm-r1", "333mbf-r1")
+        var out: List<PodiumRoundSummary> = listOf()
+        for (id in ids) {
+            val p: RoundPayload = this.getRound(id)
+            val top3: List<LiveResultItem> = p.results.filter { r -> r.globalPos >= 1 && r.globalPos <= 3 }
+            out = out.concat(
+                listOf(
+                    PodiumRoundSummary(
+                        roundId = p.id,
+                        eventId = p.eventId,
+                        format = p.format,
+                        linkedRounds = p.linkedRounds,
+                        competitors = p.competitors,
+                        results = top3
+                    )
+                )
+            )
+        }
+        return out
+    }
+
+    fun getPersonOverview(registrationId: Int): PersonLiveOverview {
+        var foundComp: LiveCompetitor = demoCompetitors()[0]
+        for (c in demoCompetitors()) {
+            if (c.id == registrationId) {
+                foundComp = c
+            }
+        }
+        var personResults: List<LiveResultItem> = listOf()
+        for (ri in this.roundsInfo) {
+            val p: RoundPayload = this.getRound(ri.id)
+            for (r in p.results) {
+                if (r.registrationId == registrationId) {
+                    personResults = personResults.concat(listOf(r))
+                }
+            }
+        }
+        return PersonLiveOverview(
+            registrationId = foundComp.id,
+            registrantId = foundComp.registrantId,
+            name = foundComp.name,
+            wcaId = foundComp.wcaId,
+            countryIso2 = foundComp.countryIso2,
+            results = personResults
+        )
+    }
+
+    fun updateDemoResult(roundId: String, registrationId: Int, attempts: List<LiveAttemptItem>) {
+        val p: RoundPayload = this.getRound(roundId)
+        var vals: List<Int> = listOf()
+        var filteredAtts: List<LiveAttemptItem> = listOf()
+        for (a in attempts) {
+            if (a.value != 0) {
+                vals = vals.concat(listOf(a.value))
+                filteredAtts = filteredAtts.concat(listOf(a))
+            }
+        }
+        val bestVal: Int = computeBest(vals)
+        val avgVal: Int = computeAverage(vals, p.format, p.eventId)
+        val nowIso: String = Date().toISOString()
+
+        var updatedResults: List<LiveResultItem> = listOf()
+        var found: Boolean = false
+        for (r in p.results) {
+            if (r.registrationId == registrationId) {
+                found = true
+                updatedResults = updatedResults.concat(
+                    listOf(
+                        LiveResultItem(
+                            globalPos = r.globalPos,
+                            localPos = r.localPos,
+                            registrationId = r.registrationId,
+                            best = bestVal,
+                            average = avgVal,
+                            singleRecordTag = r.singleRecordTag,
+                            averageRecordTag = r.averageRecordTag,
+                            advancing = r.advancing,
+                            advancingQuestionable = r.advancingQuestionable,
+                            lastAttemptEnteredAt = nowIso,
+                            eventId = r.eventId,
+                            roundWcifId = r.roundWcifId,
+                            attempts = filteredAtts
+                        )
+                    )
+                )
+            } else {
+                updatedResults = updatedResults.concat(listOf(r))
+            }
+        }
+        if (!found) {
+            updatedResults = updatedResults.concat(
+                listOf(
+                    LiveResultItem(
+                        globalPos = updatedResults.length + 1,
+                        localPos = updatedResults.length + 1,
+                        registrationId = registrationId,
+                        best = bestVal,
+                        average = avgVal,
+                        singleRecordTag = "",
+                        averageRecordTag = "",
+                        advancing = false,
+                        advancingQuestionable = false,
+                        lastAttemptEnteredAt = nowIso,
+                        eventId = p.eventId,
+                        roundWcifId = p.id,
+                        attempts = filteredAtts
+                    )
+                )
+            )
+        }
+
+        // Re-rank within round
+        val sorted: List<LiveResultItem> = updatedResults.slice().sort { a, b -> compareLiveResults(a, b, p.format) }
+        var ranked: List<LiveResultItem> = listOf()
+        var rankIdx: Int = 0
+        while (rankIdx < sorted.length) {
+            val item: LiveResultItem = sorted[rankIdx]
+            val pos: Int = if (item.attempts.length > 0) (rankIdx + 1) else 0
+            ranked = ranked.concat(
+                listOf(
+                    LiveResultItem(
+                        globalPos = pos,
+                        localPos = pos,
+                        registrationId = item.registrationId,
+                        best = item.best,
+                        average = item.average,
+                        singleRecordTag = item.singleRecordTag,
+                        averageRecordTag = item.averageRecordTag,
+                        advancing = pos > 0 && pos <= 4,
+                        advancingQuestionable = false,
+                        lastAttemptEnteredAt = item.lastAttemptEnteredAt,
+                        eventId = item.eventId,
+                        roundWcifId = item.roundWcifId,
+                        attempts = item.attempts
+                    )
+                )
+            )
+            rankIdx = rankIdx + 1
+        }
+
+        val completedCount: Int = ranked.filter { r -> r.attempts.length > 0 }.length
+        this.roundPayloads[roundId] = RoundPayload(
+            id = p.id,
+            roundId = p.roundId,
+            format = p.format,
+            eventId = p.eventId,
+            timeLimitCentiseconds = p.timeLimitCentiseconds,
+            cumulativeRoundIds = p.cumulativeRoundIds,
+            cutoffAttempts = p.cutoffAttempts,
+            cutoffResult = p.cutoffResult,
+            linkedRounds = p.linkedRounds,
+            completedCompetitors = completedCount,
+            stateHash = "demo-${nowIso}",
+            competitors = p.competitors,
+            results = ranked
+        )
+    }
+}
+
+val demoSandbox = DemoSandboxStore()

@@ -1,0 +1,59 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertOk
+import tests.TestHarness.assertEqual
+import tests.TestHarness.runSequential
+import src.utils.I18n.SUPPORTED_LOCALES
+import src.utils.I18n.localeNativeName
+import src.utils.I18n.normalizeLocale
+import src.utils.I18n.tr
+import src.utils.I18n.trRoundState
+import src.viewmodels.AppViewModel.AppViewModel
+
+fun runI18nAndThemeTests(runner: TestSuiteRunner): Any {
+    return runSequential(
+        listOf(
+            {
+                runner.testSync("I18n supports 11 global languages with native labels, normalization, and English fallback") {
+                    assertEqual(SUPPORTED_LOCALES.length, 11)
+                    for (loc in SUPPORTED_LOCALES) {
+                        assertOk(localeNativeName(loc).length > 0, "Missing native name for ${loc}")
+                        assertOk(tr(loc, "competitions").length > 0, "Missing competitions for ${loc}")
+                        assertOk(tr(loc, "results").length > 0, "Missing results for ${loc}")
+                        assertOk(tr(loc, "gold").length > 0, "Missing gold for ${loc}")
+                        assertOk(tr(loc, "sign_in").length > 0, "Missing sign_in for ${loc}")
+                        assertOk(trRoundState(loc, "open").length > 0, "Missing open for ${loc}")
+                        assertOk(trRoundState(loc, "locked").length > 0, "Missing locked for ${loc}")
+                    }
+                    assertEqual(normalizeLocale("es-MX"), "es")
+                    assertEqual(normalizeLocale("zh_CN"), "zh")
+                    assertEqual(normalizeLocale("ja-JP"), "ja")
+                    assertEqual(normalizeLocale("unknown-ZZ"), "en")
+                    assertEqual(tr("zh", "competitions"), "比赛列表")
+                    assertEqual(tr("es", "competitions"), "Competiciones")
+                    assertEqual(tr("ja", "results"), "結果")
+                    assertEqual(tr("en", "missing_key_xyz"), "missing_key_xyz")
+                }
+            },
+            {
+                runner.testSync("AppViewModel toggles dark/light theme and switches global locale cleanly") {
+                    val vm: AppViewModel = AppViewModel()
+                    assertEqual(vm.theme.value, "light")
+                    vm.toggleTheme()
+                    assertEqual(vm.theme.value, "dark")
+                    vm.toggleTheme()
+                    assertEqual(vm.theme.value, "light")
+                    vm.setTheme("dark")
+                    assertEqual(vm.theme.value, "dark")
+
+                    vm.setLocale("fr-FR")
+                    assertEqual(vm.locale.value, "fr")
+                    vm.setLocale("ko-KR")
+                    assertEqual(vm.locale.value, "ko")
+                    vm.setLocale("xx")
+                    assertEqual(vm.locale.value, "en")
+                }
+            }
+        )
+    )
+}

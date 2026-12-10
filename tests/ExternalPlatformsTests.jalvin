@@ -1,0 +1,93 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertEqual
+import tests.TestHarness.assertDeepEqual
+import tests.TestHarness.runSequential
+import src.services.ExternalPlatformsService.parseWcaLiveHomeJson
+import src.services.ExternalPlatformsService.extractCubingChinaAlias
+import src.services.ExternalPlatformsService.parseCubingChinaWcaV1Results
+import src.services.ExternalPlatformsService.parseCubingChinaWsBundle
+import src.services.WcaApiService.parseRoundInfo
+import src.services.DemoDataService.demoSandbox
+
+fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
+    return runSequential(
+        listOf(
+            {
+                runner.testSync("WCA Live GraphQL parser extracts competitions and WR/CR/NR recentRecords") {
+                    val sampleJson: Any = JSON.parse("{\"data\":{\"competitions\":[{\"id\":\"11792\",\"name\":\"Malaysia Cube Championship 2026\",\"startDate\":\"2026-12-04\",\"endDate\":\"2026-12-06\",\"venues\":[{\"country\":{\"iso2\":\"MY\"}}]},{\"id\":\"11999\",\"name\":\"Today Live Open 2026\",\"startDate\":\"2026-12-07\",\"endDate\":\"2026-12-07\",\"venues\":[{\"country\":{\"iso2\":\"US\"}}]},{\"id\":\"12000\",\"name\":\"Next Week Open 2026\",\"startDate\":\"2026-12-14\",\"endDate\":\"2026-12-15\",\"venues\":[{\"country\":{\"iso2\":\"JP\"}}]}],\"recentRecords\":[{\"id\":\"5271831-single\",\"type\":\"single\",\"tag\":\"WR\",\"attemptResult\":5661,\"result\":{\"best\":5661,\"average\":6563,\"singleRecordTag\":\"WR\",\"averageRecordTag\":\"NR\",\"person\":{\"id\":\"1011351\",\"name\":\"Tymon Kolasiński\",\"wcaId\":\"2016KOLA02\",\"country\":{\"iso2\":\"PL\"}},\"round\":{\"id\":\"155815\",\"number\":2,\"name\":\"Final\",\"format\":{\"id\":\"m\",\"numberOfAttempts\":3},\"competitionEvent\":{\"event\":{\"id\":\"666\",\"name\":\"6x6x6 Cube\"},\"competition\":{\"id\":\"11792\",\"name\":\"Malaysia Cube Championship 2026\",\"startDate\":\"2026-12-04\",\"endDate\":\"2026-12-06\"}}}}}]}}")
+                    val bundle: Any = parseWcaLiveHomeJson(sampleJson, "2026-12-07")
+                    assertEqual(bundle.competitions.length, 3)
+                    assertEqual(bundle.competitions[0].source, "wca_live")
+                    assertEqual(bundle.competitions[0].status, "past")
+                    assertEqual(bundle.competitions[1].status, "in_progress")
+                    assertEqual(bundle.competitions[2].status, "upcoming")
+                    assertEqual(bundle.competitions[0].externalUrl, "https://live.worldcubeassociation.org/competitions/11792")
+
+                    assertEqual(bundle.records.length, 1)
+                    assertEqual(bundle.records[0].source, "wca_live")
+                    assertEqual(bundle.records[0].singleRecordTag, "WR")
+                    assertEqual(bundle.records[0].averageRecordTag, "NR")
+                    assertEqual(bundle.records[0].best, 5661)
+                    assertEqual(bundle.records[0].eventId, "666")
+                    assertEqual(bundle.records[0].competitorName, "Tymon Kolasiński")
+                }
+            },
+            {
+                runner.testSync("CubingChina alias extraction & WCA v1 results/records parser") {
+                    assertEqual(
+                        extractCubingChinaAlias("https://cubing.com/competition/Beijing-Winter-2027?k=FIy7mMiSiNY"),
+                        "Beijing-Winter-2027"
+                    )
+                    assertEqual(extractCubingChinaAlias("https://www.worldcubeassociation.org/competitions/Other"), "")
+
+                    val rawV1Rounds: Any = JSON.parse("[{\"wcif_id\":\"333-r1\",\"event_id\":\"333\",\"format_id\":\"a\",\"linked_round_wcif_ids\":[\"333-r1\",\"333-r2\"],\"results\":[{\"pos\":1,\"global_pos\":1,\"name\":\"Yiheng Wang\",\"wca_id\":\"2019WANG36\",\"country_iso2\":\"CN\",\"best\":365,\"average\":394,\"regional_single_record\":null,\"regional_average_record\":\"WR\",\"attempts\":[{\"value\":365},{\"value\":401},{\"value\":390},{\"value\":391},{\"value\":420}]}]}]")
+                    val parsed: Any = parseCubingChinaWcaV1Results(rawV1Rounds, "QuanzhouAutumn2026", "Quanzhou Autumn 2026")
+                    assertEqual(parsed.rounds.length, 1)
+                    assertDeepEqual(parsed.rounds[0].linkedRounds, listOf("333-r1", "333-r2"))
+                    assertEqual(parsed.highlights.length, 1)
+                    assertEqual(parsed.highlights[0].source, "cubingchina")
+                    assertEqual(parsed.highlights[0].averageRecordTag, "WR")
+                    assertEqual(parsed.payloads["333-r1"].results[0].average, 394)
+                }
+            },
+            {
+                runner.testSync("CubingChina native WebSocket protocol parser handles short-key result.all + users payloads") {
+                    val wsBundle: Any = JSON.parse("{\"users\":{\"1\":{\"number\":1,\"name\":\"Xuanyi Geng\",\"wcaid\":\"2023GENG01\",\"region\":\"China\"},\"2\":{\"number\":2,\"name\":\"Yi Shen\",\"wcaid\":\"2021SHEN01\",\"region\":\"China\"}},\"results\":[{\"n\":2,\"e\":\"333\",\"r\":\"f\",\"f\":\"a\",\"b\":430,\"a\":467,\"v\":[430,470,461,470,510],\"sr\":\"\",\"ar\":\"\"},{\"n\":1,\"e\":\"333\",\"r\":\"f\",\"f\":\"a\",\"b\":350,\"a\":377,\"v\":[350,381,372,378,412],\"sr\":\"\",\"ar\":\"WR\"}]}")
+                    val payload: Any = parseCubingChinaWsBundle(wsBundle, 2048, "333", "f")
+                    assertEqual(payload.id, "333-rf")
+                    assertEqual(payload.competitors.length, 2)
+                    assertEqual(payload.results[0].registrationId, 1)
+                    assertEqual(payload.results[0].averageRecordTag, "WR")
+                    assertEqual(payload.results[1].registrationId, 2)
+                }
+            },
+            {
+                runner.testSync("Sparse/undefined JSON fields never throw across ILR, WCA Live, CubingChina, and DemoSandbox") {
+                    val sparseRound: Any = parseRoundInfo(JSON.parse("{\"id\":\"222-r1\",\"format\":\"a\",\"state\":\"open\"}"))
+                    assertEqual(sparseRound.id, "222-r1")
+                    assertEqual(sparseRound.cutoffAttempts, 0)
+                    assertEqual(sparseRound.timeLimitCentiseconds, 0)
+                    assertEqual(sparseRound.displayName, "")
+
+                    val emptyWl: Any = parseWcaLiveHomeJson(JSON.parse("{\"errors\":[{\"message\":\"rate limited\"}]}"), "2026-12-07")
+                    assertEqual(emptyWl.competitions.length, 0)
+                    assertEqual(emptyWl.records.length, 0)
+
+                    val sparseCc: Any = parseCubingChinaWcaV1Results(
+                        JSON.parse("[{\"wcif_id\":\"333-r1\",\"event_id\":\"333\",\"format_id\":\"a\",\"results\":[{\"pos\":1,\"name\":\"Test Cuber\",\"best\":800,\"average\":900}]}]"),
+                        "SparseCN2026",
+                        "Sparse CN 2026"
+                    )
+                    assertEqual(sparseCc.rounds.length, 1)
+                    assertEqual(sparseCc.payloads["333-r1"].results[0].best, 800)
+
+                    for (r in demoSandbox.roundsInfo) {
+                        assertEqual(r.displayName.length >= 0, true)
+                        assertEqual(r.externalRoundId.length >= 0, true)
+                    }
+                }
+            }
+        )
+    )
+}

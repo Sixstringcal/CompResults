@@ -1,0 +1,151 @@
+import @jalvin/ui.Box
+import @jalvin/ui.Row
+import @jalvin/ui.Column
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import src.utils.WcaEvents.eventName
+import src.utils.WcaEvents.recordTagBg
+import src.utils.WcaFormat.formatAttemptValue
+
+component fun CompetitorModalView(
+    person: Any,
+    isLoading: Boolean,
+    onClose: () -> Unit,
+    onJumpRound: (String) -> Unit
+) {
+    if (person == null && !isLoading) {
+        return Box(modifier = Modifier.Default) {}
+    }
+
+    return Box(
+        modifier = Modifier.Default
+            .position("fixed")
+            .top(0)
+            .left(0)
+            .right(0)
+            .bottom(0)
+            .background("rgba(0, 0, 0, 0.45)")
+            .zIndex(180)
+            .padding(20)
+            .overflowY("auto"),
+        contentAlignment = "center"
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .maxWidth(620)
+                .background("#FFFFFF")
+                .border("1px solid #E0E0E0")
+                .borderRadius(4)
+                .boxShadow("0 8px 28px rgba(0, 0, 0, 0.18)")
+                .padding(22)
+        ) {
+            if (isLoading || person == null) {
+                Text(text = "Loading competitor live results...", style = TextStyle.bodySmall, color = "#757575")
+            } else {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 14) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                        Column(spacing = 2) {
+                            Row(spacing = 8, verticalAlignment = "center") {
+                                Text(text = person.name, style = TextStyle.titleMedium, color = "#212121", modifier = Modifier.Default.fontWeight(500).fontSize(18))
+                                if (person.countryIso2.length > 0) {
+                                    Text(text = person.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
+                                }
+                            }
+                            Text(
+                                text = "${if (person.wcaId.length > 0) person.wcaId else "Newcomer"} · Registrant #${person.registrantId}",
+                                style = TextStyle.bodySmall,
+                                color = "#757575",
+                                modifier = Modifier.Default.fontSize(12)
+                            )
+                        }
+                        Button(onClick = onClose, variant = "text", modifier = Modifier.padding("4px 10px").borderRadius(4).cursor("pointer")) {
+                            Text(text = "Close", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.fontSize(13))
+                        }
+                    }
+
+                    if (person.results.length == 0) {
+                        Text(text = "No results entered yet for this competitor.", style = TextStyle.bodySmall, color = "#757575")
+                    } else {
+                        Box(modifier = Modifier.fillMaxWidth().border("1px solid #E0E0E0").borderRadius(4).overflow("hidden")) {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                                for (res in person.results) {
+                                    var attemptsStr: String = ""
+                                    for (a in res.attempts) {
+                                        val formatted: String = formatAttemptValue(a.value, res.eventId, false)
+                                        attemptsStr = if (attemptsStr.length == 0) formatted else "${attemptsStr}   ${formatted}"
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding("10px 14px").boxShadow("0 1px 0 #EEEEEE"),
+                                        horizontalArrangement = "spaceBetween",
+                                        verticalAlignment = "center",
+                                        wrap = true,
+                                        spacing = 10
+                                    ) {
+                                        Column(spacing = 2) {
+                                            Row(spacing = 8, verticalAlignment = "center") {
+                                                Button(
+                                                    onClick = {
+                                                        onClose()
+                                                        onJumpRound(res.roundWcifId)
+                                                    },
+                                                    variant = "text",
+                                                    modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                                                ) {
+                                                    Text(text = "${eventName(res.eventId)} (${res.roundWcifId})", style = TextStyle.labelMedium, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(13))
+                                                }
+                                                if (res.globalPos > 0) {
+                                                    Text(
+                                                        text = "#${res.globalPos}",
+                                                        style = TextStyle.labelSmall,
+                                                        color = if (res.advancing) "#FFFFFF" else "#616161",
+                                                        modifier = Modifier.Default
+                                                            .background(if (res.advancing) "#4CAF50" else "#EEEEEE")
+                                                            .borderRadius(3)
+                                                            .padding("1px 6px")
+                                                            .fontSize(11)
+                                                            .fontWeight(700)
+                                                    )
+                                                }
+                                            }
+                                            Text(text = if (attemptsStr.length > 0) attemptsStr else "No attempts entered", style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.fontSize(13))
+                                        }
+
+                                        Row(spacing = 16, verticalAlignment = "center") {
+                                            if (res.average != 0) {
+                                                Column(horizontalAlignment = "end", spacing = 1) {
+                                                    Text(text = "Average", style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(11))
+                                                    Row(spacing = 4, verticalAlignment = "center") {
+                                                        if (res.averageRecordTag.length > 0) {
+                                                            Box(modifier = Modifier.background(recordTagBg(res.averageRecordTag)).borderRadius(3).padding("1px 5px")) {
+                                                                Text(text = res.averageRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
+                                                            }
+                                                        }
+                                                        Text(text = formatAttemptValue(res.average, res.eventId, true), style = TextStyle.bodyMedium, color = "#212121", modifier = Modifier.Default.fontWeight(700).fontSize(14))
+                                                    }
+                                                }
+                                            }
+                                            Column(horizontalAlignment = "end", spacing = 1) {
+                                                Text(text = "Best", style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(11))
+                                                Row(spacing = 4, verticalAlignment = "center") {
+                                                    if (res.singleRecordTag.length > 0) {
+                                                        Box(modifier = Modifier.background(recordTagBg(res.singleRecordTag)).borderRadius(3).padding("1px 5px")) {
+                                                            Text(text = res.singleRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
+                                                        }
+                                                    }
+                                                    Text(text = formatAttemptValue(res.best, res.eventId, false), style = TextStyle.bodyMedium, color = "#212121", modifier = Modifier.Default.fontWeight(700).fontSize(14))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

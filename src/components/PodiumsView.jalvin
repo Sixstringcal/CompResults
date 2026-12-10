@@ -1,0 +1,161 @@
+import @jalvin/ui.Box
+import @jalvin/ui.Row
+import @jalvin/ui.Column
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import src.models.WcaModels.PodiumRoundSummary
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.LiveResultItem
+import src.utils.WcaEvents.eventName
+import src.utils.WcaEvents.recordTagBg
+import src.utils.WcaFormat.formatName
+import src.utils.WcaFormat.formatShowsAverage
+import src.utils.WcaFormat.formatAttemptValue
+
+fun findPodiumComp(comps: List<LiveCompetitor>, regId: Int): Any {
+    for (c in comps) {
+        if (c.id == regId) {
+            return c
+        }
+    }
+    return null
+}
+
+fun podiumRankBg(pos: Int): String {
+    return when (pos) {
+        1 -> "#FFF8E1"
+        2 -> "#F5F5F5"
+        3 -> "#FBE9E7"
+        else -> "transparent"
+    }
+}
+
+fun podiumRankColor(pos: Int): String {
+    return when (pos) {
+        1 -> "#F57F17"
+        2 -> "#616161"
+        3 -> "#BF360C"
+        else -> "#616161"
+    }
+}
+
+component fun PodiumsView(
+    podiums: List<PodiumRoundSummary>,
+    onSelectRound: (String) -> Unit,
+    onSelectPerson: (Int) -> Unit
+) {
+    if (podiums.length == 0) {
+        return Box(
+            modifier = Modifier.fillMaxWidth().padding(24).background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4)
+        ) {
+            Text(text = "No podium results published yet for this competition.", style = TextStyle.bodySmall, color = "#757575")
+        }
+    }
+
+    return Row(modifier = Modifier.fillMaxWidth(), spacing = 16, wrap = true) {
+        for (pod in podiums) {
+            val showAvg: Boolean = formatShowsAverage(pod.format, pod.eventId)
+            val sortedRes: List<LiveResultItem> = pod.results.slice().sort { a, b -> a.globalPos - b.globalPos }
+
+            Box(
+                modifier = Modifier
+                    .width("360px")
+                    .flex(1)
+                    .minWidth("300px")
+                    .background("#FFFFFF")
+                    .border("1px solid #E0E0E0")
+                    .borderRadius(4)
+                    .overflow("hidden")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding("10px 14px").background("#F5F5F5").boxShadow("0 1px 0 #E0E0E0"),
+                        horizontalArrangement = "spaceBetween",
+                        verticalAlignment = "center"
+                    ) {
+                        Column(spacing = 1) {
+                            Text(text = eventName(pod.eventId), style = TextStyle.titleSmall, color = "#212121", modifier = Modifier.Default.fontWeight(500).fontSize(15))
+                            Text(
+                                text = "${formatName(pod.format)}${if (pod.linkedRounds.length > 1) " · Dual" else ""}",
+                                style = TextStyle.bodySmall,
+                                color = "#757575",
+                                modifier = Modifier.Default.fontSize(12)
+                            )
+                        }
+
+                        Button(
+                            onClick = { onSelectRound(pod.roundId) },
+                            variant = "text",
+                            modifier = Modifier.padding("4px 8px").borderRadius(4).cursor("pointer")
+                        ) {
+                            Text(text = "View round", style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(12))
+                        }
+                    }
+
+                    for (res in sortedRes) {
+                        val person: Any = findPodiumComp(pod.competitors, res.registrationId)
+                        if (person != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding("9px 14px").boxShadow("0 1px 0 #EEEEEE"),
+                                horizontalArrangement = "spaceBetween",
+                                verticalAlignment = "center"
+                            ) {
+                                Row(spacing = 10, verticalAlignment = "center") {
+                                    Box(
+                                        modifier = Modifier.width(24).height(24).borderRadius(4).background(podiumRankBg(res.globalPos)),
+                                        contentAlignment = "center"
+                                    ) {
+                                        Text(
+                                            text = "${res.globalPos}",
+                                            style = TextStyle.labelSmall,
+                                            color = podiumRankColor(res.globalPos),
+                                            modifier = Modifier.Default.fontWeight(700).fontSize(12)
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { onSelectPerson(person.id) },
+                                        variant = "text",
+                                        modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                                    ) {
+                                        Text(text = person.name, style = TextStyle.bodySmall, color = "#212121", modifier = Modifier.Default.fontWeight(400).fontSize(14))
+                                    }
+                                    if (person.countryIso2.length > 0) {
+                                        Text(text = person.countryIso2.toUpperCase(), style = TextStyle.bodySmall, color = "#9E9E9E", modifier = Modifier.Default.fontSize(12))
+                                    }
+                                }
+
+                                Column(horizontalAlignment = "end", spacing = 1) {
+                                    if (showAvg && res.average != 0) {
+                                        Row(spacing = 4, verticalAlignment = "center") {
+                                            if (res.averageRecordTag.length > 0) {
+                                                Box(modifier = Modifier.background(recordTagBg(res.averageRecordTag)).borderRadius(3).padding("1px 5px")) {
+                                                    Text(text = res.averageRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
+                                                }
+                                            }
+                                            Text(text = formatAttemptValue(res.average, pod.eventId, true), style = TextStyle.bodyMedium, color = "#212121", modifier = Modifier.Default.fontWeight(700).fontSize(14))
+                                        }
+                                    }
+                                    Row(spacing = 4, verticalAlignment = "center") {
+                                        if (res.singleRecordTag.length > 0) {
+                                            Box(modifier = Modifier.background(recordTagBg(res.singleRecordTag)).borderRadius(3).padding("1px 5px")) {
+                                                Text(text = res.singleRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
+                                            }
+                                        }
+                                        Text(
+                                            text = if (showAvg && res.average != 0) "best ${formatAttemptValue(res.best, pod.eventId, false)}" else formatAttemptValue(res.best, pod.eventId, false),
+                                            style = TextStyle.bodySmall,
+                                            color = if (showAvg && res.average != 0) "#757575" else "#212121",
+                                            modifier = Modifier.Default.fontWeight(if (showAvg && res.average != 0) 400 else 700).fontSize(if (showAvg && res.average != 0) 12 else 14)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

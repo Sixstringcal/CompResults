@@ -1,0 +1,436 @@
+import @jalvin/runtime.listOf
+import @jalvin/ui.Box
+import @jalvin/ui.Row
+import @jalvin/ui.Column
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Input
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.H2hRoundData
+import src.models.WcaModels.PodiumRoundSummary
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.QueuedSubmission
+import src.utils.WcaEvents.eventShortName
+import src.utils.WcaEvents.formatDateRange
+import src.utils.WcaEvents.formatRoundLabel
+import src.components.HomePage.platformLabel
+import src.components.HomePage.platformColor
+import src.components.HomePage.UnderlineTab
+import src.components.RoundResultsView.RoundResultsView
+import src.components.PodiumsView.PodiumsView
+import src.components.ScoretakerPanel.ScoretakerPanel
+import src.utils.I18n.tr
+import src.utils.I18n.trRoundState
+
+fun countEventRounds(rounds: List<RoundInfo>, eventId: String): Int {
+    var cnt: Int = 0
+    for (r in rounds) {
+        if (r.eventId == eventId) {
+            cnt = cnt + 1
+        }
+    }
+    return cnt
+}
+
+fun findH2hForRound(h2hRounds: List<H2hRoundData>, roundId: String): Any {
+    for (h in h2hRounds) {
+        if (h.wcifId == roundId) {
+            return h
+        }
+    }
+    return null
+}
+
+fun friendlyRoundState(state: String): String {
+    return when (state) {
+        "open" -> "Live"
+        "locked" -> "Done"
+        "ready" -> "Ready"
+        else -> ""
+    }
+}
+
+fun stateAccentColor(state: String): String {
+    return when (state) {
+        "open" -> "#2E7D32"
+        "locked" -> "#9E9E9E"
+        "ready" -> "#1565C0"
+        else -> "#9E9E9E"
+    }
+}
+
+component fun CompetitionPage(
+    comp: CompetitionSummary,
+    locale: String,
+    isLoadingComp: Boolean,
+    compError: String,
+    rounds: List<RoundInfo>,
+    selectedRoundId: String,
+    competitionTab: String,
+    currentRoundPayload: Any,
+    linkedPayloads: List<RoundPayload>,
+    h2hRounds: List<H2hRoundData>,
+    podiums: List<PodiumRoundSummary>,
+    isLoadingRound: Boolean,
+    dualViewMode: String,
+    h2hViewMode: String,
+    showForecast: Boolean,
+    autoRefresh: Boolean,
+    lastUpdatedAt: String,
+    competitorSearch: String,
+    hasToken: Boolean,
+    canEdit: Boolean,
+    scoretakeRegId: Int,
+    scoretakeCompFilter: String,
+    attemptInputs: List<String>,
+    mbldSolvedInputs: List<String>,
+    mbldAttemptedInputs: List<String>,
+    mbldTimeInputs: List<String>,
+    parsedValues: List<Int>,
+    isSubmittingResult: Boolean,
+    scoretakeFeedback: String,
+    scoretakeFeedbackIsError: Boolean,
+    batchQueue: List<QueuedSubmission>,
+    addableCompetitors: List<LiveCompetitor>,
+    adminActionStatus: String,
+    ccManualId: String,
+    ccManualEvent: String,
+    ccManualRound: String,
+    onTabChange: (String) -> Unit,
+    onSelectRound: (String) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onDualModeChange: (String) -> Unit,
+    onH2hModeChange: (String) -> Unit,
+    onToggleForecast: () -> Unit,
+    onToggleAutoRefresh: () -> Unit,
+    onManualRefresh: () -> Unit,
+    onSelectPerson: (Int) -> Unit,
+    onScoreCompetitor: (Int) -> Unit,
+    onFilterChange: (String) -> Unit,
+    onAttemptChange: (Int, String) -> Unit,
+    onMbldChange: (String, Int, String) -> Unit,
+    onSubmitSingle: () -> Unit,
+    onAddToBatch: () -> Unit,
+    onRemoveFromBatch: (Int, String) -> Unit,
+    onFlushBatch: () -> Unit,
+    onClearCompetitor: () -> Unit,
+    onOpenAuth: () -> Unit,
+    onRoundLifecycle: (String, String) -> Unit,
+    onLoadAddable: () -> Unit,
+    onAddPerson: (Int) -> Unit,
+    onQuitPerson: (Int) -> Unit,
+    onCcIdChange: (String) -> Unit,
+    onCcEventChange: (String) -> Unit,
+    onCcRoundChange: (String) -> Unit,
+    onConnectCcWs: () -> Unit
+) {
+    val canScore: Boolean = canEdit
+    val activeH2h: Any = findH2hForRound(h2hRounds, selectedRoundId)
+    val isoText: String = if (comp.countryIso2.length > 0) comp.countryIso2.toUpperCase() else ""
+
+    return Column(modifier = Modifier.fillMaxWidth(), spacing = 18) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .boxShadow("0 1px 0 #E0E0E0"),
+            spacing = 8
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center",
+                wrap = true,
+                spacing = 12
+            ) {
+                Column(spacing = 4) {
+                    Text(
+                        text = comp.name,
+                        style = TextStyle.headlineSmall,
+                        color = "#212121",
+                        modifier = Modifier.Default.fontWeight(500).fontSize(22)
+                    )
+                    Row(spacing = 8, wrap = true) {
+                        if (comp.startDate.length > 0) {
+                            Text(
+                                text = formatDateRange(comp.startDate, comp.endDate),
+                                style = TextStyle.bodySmall,
+                                color = "#616161",
+                                modifier = Modifier.Default.fontSize(13)
+                            )
+                        }
+                        if (comp.city.length > 0 || isoText.length > 0) {
+                            Text(
+                                text = "·  ${if (comp.city.length > 0 && isoText.length > 0) "${comp.city}, ${isoText}" else if (comp.city.length > 0) comp.city else isoText}",
+                                style = TextStyle.bodySmall,
+                                color = "#757575",
+                                modifier = Modifier.Default.fontSize(13)
+                            )
+                        }
+                    }
+                }
+
+                if (comp.externalUrl.length > 0) {
+                    Button(
+                        onClick = {
+                            try {
+                                window.open(comp.externalUrl, "_blank")
+                            } catch (e: Error) {}
+                        },
+                        variant = "text",
+                        modifier = Modifier
+                            .padding("6px 12px")
+                            .borderRadius(4)
+                            .background("#FFFFFF")
+                            .border("1px solid #CFD8DC")
+                            .cursor("pointer")
+                    ) {
+                        Text(
+                            text = tr(locale, "official_page"),
+                            style = TextStyle.labelSmall,
+                            color = "#1565C0",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                        )
+                    }
+                }
+            }
+
+            Row(spacing = 20) {
+                UnderlineTab(label = tr(locale, "results"), active = competitionTab == "results", onClick = { onTabChange("results") })
+                if (comp.source == "ilr" || comp.isDemo) {
+                    UnderlineTab(label = "${tr(locale, "podiums")} (${podiums.length})", active = competitionTab == "podiums", onClick = { onTabChange("podiums") })
+                }
+                if (canScore) {
+                    UnderlineTab(
+                        label = tr(locale, "scoretaking"),
+                        active = competitionTab == "scoretake",
+                        onClick = { onTabChange("scoretake") }
+                    )
+                }
+            }
+        }
+
+        if (compError.length > 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("10px 14px")
+                    .background("#FFF8E1")
+                    .border("1px solid #FFE082")
+                    .borderRadius(4)
+            ) {
+                Text(text = compError, style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(13))
+            }
+        }
+
+        if (comp.source == "cubingchina" && rounds.length == 0 && !isLoadingComp) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("12px 16px")
+                    .background("#FFFFFF")
+                    .border("1px solid #E0E0E0")
+                    .borderRadius(4)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                    Text(
+                        text = "CubingChina live WebSocket stream",
+                        style = TextStyle.labelMedium,
+                        color = "#212121",
+                        modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                    )
+                    Text(
+                        text = "Synced results load via the WCA API. For an ongoing competition not yet synced, enter its numeric CubingChina Live ID to stream over WebSocket.",
+                        style = TextStyle.bodySmall,
+                        color = "#757575",
+                        modifier = Modifier.Default.fontSize(12)
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), spacing = 8, verticalAlignment = "center", wrap = true) {
+                        Box(modifier = Modifier.width(140)) {
+                            Input(value = ccManualId, onValueChange = onCcIdChange, placeholder = "Live Comp ID", modifier = Modifier.fillMaxWidth())
+                        }
+                        Box(modifier = Modifier.width(105)) {
+                            Input(value = ccManualEvent, onValueChange = onCcEventChange, placeholder = "Event (333)", modifier = Modifier.fillMaxWidth())
+                        }
+                        Box(modifier = Modifier.width(92)) {
+                            Input(value = ccManualRound, onValueChange = onCcRoundChange, placeholder = "Round (1/f)", modifier = Modifier.fillMaxWidth())
+                        }
+                        Button(
+                            onClick = onConnectCcWs,
+                            variant = "text",
+                            modifier = Modifier.padding("7px 14px").borderRadius(4).background("#1565C0").cursor("pointer")
+                        ) {
+                            Text(text = "Connect", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontWeight(500).fontSize(13))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (competitionTab == "podiums") {
+            PodiumsView(
+                podiums = podiums,
+                onSelectRound = { rid ->
+                    onTabChange("results")
+                    onSelectRound(rid)
+                },
+                onSelectPerson = onSelectPerson
+            )
+        } else if (competitionTab == "scoretake" && canScore) {
+            ScoretakerPanel(
+                comp = comp,
+                rounds = rounds,
+                payload = currentRoundPayload,
+                hasToken = hasToken,
+                scoretakeRegId = scoretakeRegId,
+                compFilter = scoretakeCompFilter,
+                attemptInputs = attemptInputs,
+                mbldSolvedInputs = mbldSolvedInputs,
+                mbldAttemptedInputs = mbldAttemptedInputs,
+                mbldTimeInputs = mbldTimeInputs,
+                parsedValues = parsedValues,
+                isSubmitting = isSubmittingResult,
+                feedback = scoretakeFeedback,
+                feedbackIsError = scoretakeFeedbackIsError,
+                batchQueue = batchQueue,
+                addableCompetitors = addableCompetitors,
+                adminStatus = adminActionStatus,
+                onSelectRound = onSelectRound,
+                onFilterChange = onFilterChange,
+                onSelectCompetitor = onScoreCompetitor,
+                onAttemptChange = onAttemptChange,
+                onMbldChange = onMbldChange,
+                onSubmitSingle = onSubmitSingle,
+                onAddToBatch = onAddToBatch,
+                onRemoveFromBatch = onRemoveFromBatch,
+                onFlushBatch = onFlushBatch,
+                onClearCompetitor = onClearCompetitor,
+                onOpenAuth = onOpenAuth,
+                onRoundLifecycle = onRoundLifecycle,
+                onLoadAddable = onLoadAddable,
+                onAddPerson = onAddPerson,
+                onQuitPerson = onQuitPerson
+            )
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), spacing = 18, wrap = true, verticalAlignment = "top") {
+                Box(
+                    modifier = Modifier
+                        .width("230px")
+                        .minWidth("210px")
+                        .background("#FFFFFF")
+                        .border("1px solid #E0E0E0")
+                        .borderRadius(4)
+                        .overflow("hidden")
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("9px 14px")
+                                .background("#F5F5F5")
+                                .boxShadow("0 1px 0 #E0E0E0")
+                        ) {
+                            Text(
+                                text = "${tr(locale, "events_rounds")} (${rounds.length})",
+                                style = TextStyle.labelMedium,
+                                color = "#616161",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            )
+                        }
+                        if (isLoadingComp) {
+                            Box(modifier = Modifier.padding(14)) {
+                                Text(text = tr(locale, "loading_rounds"), style = TextStyle.bodySmall, color = "#757575")
+                            }
+                        } else if (rounds.length == 0) {
+                            Box(modifier = Modifier.padding(14)) {
+                                Text(text = tr(locale, "no_rounds_published"), style = TextStyle.bodySmall, color = "#757575")
+                            }
+                        } else {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                                for (rd in rounds) {
+                                    val isSel: Boolean = rd.id == selectedRoundId
+                                    val totalForEv: Int = countEventRounds(rounds, rd.eventId)
+                                    val hasDisp: Boolean = !(!rd.displayName) && rd.displayName.length > 0
+                                    val labelTxt: String = if (hasDisp) rd.displayName else formatRoundLabel(rd.roundNumber, totalForEv, rd.format, rd.linkedRounds.length > 1)
+                                    Button(
+                                        onClick = { onSelectRound(rd.id) },
+                                        variant = "text",
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding("9px 14px")
+                                            .background(if (isSel) "#E3F2FD" else "#FFFFFF")
+                                            .boxShadow("0 1px 0 #EEEEEE")
+                                            .cursor("pointer")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = "spaceBetween",
+                                            verticalAlignment = "center",
+                                            spacing = 6
+                                        ) {
+                                            Column(spacing = 1) {
+                                                Text(
+                                                    text = "${eventShortName(rd.eventId)} · ${labelTxt}",
+                                                    style = TextStyle.bodySmall,
+                                                    color = if (isSel) "#1565C0" else "#212121",
+                                                    modifier = Modifier.Default.fontWeight(if (isSel) 500 else 400).fontSize(13).textAlign("left")
+                                                )
+                                                if (rd.totalCompetitors > 0) {
+                                                    Text(
+                                                        text = if (rd.state == "open") "${rd.completedCompetitors}/${rd.totalCompetitors} ${tr(locale, "entered")}" else "${rd.totalCompetitors} ${tr(locale, "competitors")}",
+                                                        style = TextStyle.bodySmall,
+                                                        color = "#9E9E9E",
+                                                        modifier = Modifier.Default.fontSize(11).textAlign("left")
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = trRoundState(locale, rd.state),
+                                                style = TextStyle.labelSmall,
+                                                color = stateAccentColor(rd.state),
+                                                modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.flex(1).minWidth("320px")) {
+                    RoundResultsView(
+                        payload = currentRoundPayload,
+                        linkedPayloads = linkedPayloads,
+                        h2hData = activeH2h,
+                        isLoadingRound = isLoadingRound,
+                        dualViewMode = dualViewMode,
+                        h2hViewMode = h2hViewMode,
+                        showForecast = showForecast,
+                        autoRefresh = autoRefresh,
+                        lastUpdatedAt = lastUpdatedAt,
+                        competitorSearch = competitorSearch,
+                        canScore = canScore,
+                        onSearchChange = onSearchChange,
+                        onDualModeChange = onDualModeChange,
+                        onSelectLinkedRound = onSelectRound,
+                        onH2hModeChange = onH2hModeChange,
+                        onToggleForecast = onToggleForecast,
+                        onToggleAutoRefresh = onToggleAutoRefresh,
+                        onManualRefresh = onManualRefresh,
+                        onSelectPerson = onSelectPerson,
+                        onScoreCompetitor = { regId ->
+                            if (canScore) {
+                                onScoreCompetitor(regId)
+                                onTabChange("scoretake")
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

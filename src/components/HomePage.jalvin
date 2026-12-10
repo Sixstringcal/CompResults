@@ -1,0 +1,642 @@
+import @jalvin/runtime.listOf
+import @jalvin/ui.Box
+import @jalvin/ui.Row
+import @jalvin/ui.Column
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Input
+import @jalvin/ui.Image
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import @jalvin/ui.useMutableInteractionSource
+import @jalvin/ui.useIsHovered
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.NewResultHighlight
+import src.models.WcaModels.CompetitionActivityBadge
+import src.utils.WcaEvents.eventShortName
+import src.utils.WcaEvents.eventName
+import src.utils.WcaEvents.eventIconDataUri
+import src.utils.WcaEvents.formatDateRange
+import src.utils.WcaEvents.formatTimeAgo
+import src.utils.WcaEvents.isOfficialRecordTag
+import src.utils.WcaEvents.recordTagBg
+import src.utils.WcaFormat.formatAttemptValue
+import src.utils.WcaFormat.formatShowsAverage
+import src.utils.WcaFormat.formatShortName
+import src.utils.I18n.tr
+
+fun platformLabel(source: String): String {
+    return when (source) {
+        "ilr" -> "ILR"
+        "wca_live" -> "WCA Live"
+        "cubingchina" -> "CubingChina"
+        "demo" -> "Sandbox"
+        else -> source
+    }
+}
+
+fun platformBg(source: String): String {
+    return when (source) {
+        "ilr" -> "#E3F2FD"
+        "wca_live" -> "#F5F5F5"
+        "cubingchina" -> "#FFEBEE"
+        "demo" -> "#F5F5F5"
+        else -> "#F5F5F5"
+    }
+}
+
+fun platformColor(source: String): String {
+    return when (source) {
+        "ilr" -> "#1565C0"
+        "wca_live" -> "#616161"
+        "cubingchina" -> "#C62828"
+        "demo" -> "#616161"
+        else -> "#616161"
+    }
+}
+
+component fun SegmentedTab(label: String, active: Boolean, onClick: () -> Unit) {
+    return Button(
+        onClick = onClick,
+        variant = "text",
+        modifier = Modifier
+            .padding("5px 10px")
+            .borderRadius(4)
+            .background(if (active) "#E3F2FD" else "transparent")
+            .cursor("pointer")
+    ) {
+        Text(
+            text = label,
+            style = TextStyle.labelSmall,
+            color = if (active) "#1565C0" else "#616161",
+            modifier = Modifier.Default.fontWeight(if (active) 500 else 400).fontSize(13)
+        )
+    }
+}
+
+component fun UnderlineTab(label: String, active: Boolean, onClick: () -> Unit) {
+    return Button(
+        onClick = onClick,
+        variant = "text",
+        modifier = Modifier
+            .padding("10px 4px")
+            .background("transparent")
+            .border("none")
+            .boxShadow(if (active) "inset 0 -2px 0 #1565C0" else "none")
+            .cursor("pointer")
+    ) {
+        Text(
+            text = label,
+            style = TextStyle.labelMedium,
+            color = if (active) "#1565C0" else "#616161",
+            modifier = Modifier.Default.fontWeight(if (active) 500 else 400).fontSize(14)
+        )
+    }
+}
+
+component fun HighlightFeedRow(
+    item: NewResultHighlight,
+    locale: String,
+    theme: String,
+    onOpen: () -> Unit
+) {
+    val hoverSrc = useMutableInteractionSource()
+    val isHovered = useIsHovered(hoverSrc)
+
+    val showAvg: Boolean = formatShowsAverage(item.format, item.eventId) && item.average != 0
+    val bestText: String = formatAttemptValue(item.best, item.eventId, false)
+    val avgText: String = if (showAvg) formatAttemptValue(item.average, item.eventId, true) else ""
+    val primaryTag: String = if (isOfficialRecordTag(item.averageRecordTag)) item.averageRecordTag else if (isOfficialRecordTag(item.singleRecordTag)) item.singleRecordTag else ""
+    val agoText: String = formatTimeAgo(item.enteredAt)
+    val isoText: String = if (item.countryIso2.length > 0) item.countryIso2.toUpperCase() else ""
+    val iconColor: String = if (theme == "dark") "#B0BEC5" else "#616161"
+
+    return Button(
+        onClick = onOpen,
+        variant = "text",
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("10px 14px")
+            .background(if (isHovered) "#F5F5F5" else "#FFFFFF")
+            .boxShadow("0 1px 0 #EEEEEE")
+            .cursor("pointer")
+            .hoverable(hoverSrc)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 3) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center",
+                spacing = 8
+            ) {
+                Row(spacing = 7, verticalAlignment = "center", modifier = Modifier.flex(1)) {
+                    Box(modifier = Modifier.width(20).height(20), contentAlignment = "center") {
+                        Image(
+                            src = eventIconDataUri(item.eventId, iconColor),
+                            alt = eventName(item.eventId),
+                            modifier = Modifier.width(17).height(17)
+                        )
+                    }
+                    Text(
+                        text = item.competitorName,
+                        style = TextStyle.bodyMedium,
+                        color = "#212121",
+                        modifier = Modifier.Default.fontWeight(500).fontSize(14).textAlign("left")
+                    )
+                    if (isoText.length > 0) {
+                        Text(
+                            text = isoText,
+                            style = TextStyle.bodySmall,
+                            color = "#9E9E9E",
+                            modifier = Modifier.Default.fontSize(11)
+                        )
+                    }
+                    if (item.kind == "podium") {
+                        Text(
+                            text = "🥇",
+                            style = TextStyle.bodySmall,
+                            modifier = Modifier.Default.fontSize(14)
+                        )
+                    } else if (primaryTag.length > 0) {
+                        Box(
+                            modifier = Modifier
+                                .background(recordTagBg(primaryTag))
+                                .borderRadius(3)
+                                .padding("1px 5px")
+                        ) {
+                            Text(
+                                text = primaryTag,
+                                style = TextStyle.labelSmall,
+                                color = "#FFFFFF",
+                                modifier = Modifier.Default.fontSize(10).fontWeight(700)
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = if (avgText.length > 0) avgText else bestText,
+                    style = TextStyle.bodyMedium,
+                    color = "#212121",
+                    modifier = Modifier.Default.fontWeight(700).fontSize(14)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center",
+                spacing = 8
+            ) {
+                Row(spacing = 7, verticalAlignment = "center", modifier = Modifier.flex(1)) {
+                    Box(modifier = Modifier.width(20)) {}
+                    Text(
+                        text = "${item.competitionName}${if (agoText.length > 0) " · ${agoText}" else ""}",
+                        style = TextStyle.bodySmall,
+                        color = "#757575",
+                        modifier = Modifier.Default.fontSize(12).textAlign("left")
+                    )
+                }
+                if (avgText.length > 0 && bestText.length > 0) {
+                    Text(
+                        text = "best ${bestText}",
+                        style = TextStyle.bodySmall,
+                        color = "#757575",
+                        modifier = Modifier.Default.fontSize(12)
+                    )
+                } else if (bestText.length > 0) {
+                    Text(
+                        text = formatShortName(item.format),
+                        style = TextStyle.bodySmall,
+                        color = "#9E9E9E",
+                        modifier = Modifier.Default.fontSize(11)
+                    )
+                }
+            }
+        }
+    }
+}
+
+component fun CompetitionTableRow(
+    comp: CompetitionSummary,
+    badge: Any,
+    onClick: () -> Unit
+) {
+    val hoverSrc = useMutableInteractionSource()
+    val isHovered = useIsHovered(hoverSrc)
+    val isoText: String = if (comp.countryIso2.length > 0) comp.countryIso2.toUpperCase() else ""
+
+    return Button(
+        onClick = onClick,
+        variant = "text",
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("12px 16px")
+            .background(if (isHovered) "#F5F5F5" else "#FFFFFF")
+            .boxShadow("0 1px 0 #EEEEEE")
+            .cursor("pointer")
+            .hoverable(hoverSrc)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            spacing = 4
+        ) {
+            Row(spacing = 8, verticalAlignment = "center", wrap = true) {
+                if (comp.status == "in_progress") {
+                    Box(
+                        modifier = Modifier
+                            .width(8)
+                            .height(8)
+                            .borderRadius(999)
+                            .background("#4CAF50")
+                    ) {}
+                }
+                Text(
+                    text = comp.name,
+                    style = TextStyle.bodyMedium,
+                    color = if (isHovered) "#1565C0" else "#212121",
+                    modifier = Modifier.Default.fontWeight(500).fontSize(15).textAlign("left")
+                )
+                if (badge != null && badge.hasDual) {
+                    Text(
+                        text = "Dual",
+                        style = TextStyle.labelSmall,
+                        color = "#1565C0",
+                        modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                    )
+                }
+                if (badge != null && badge.hasH2h) {
+                    Text(
+                        text = "H2H",
+                        style = TextStyle.labelSmall,
+                        color = "#C62828",
+                        modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                    )
+                }
+            }
+
+            Row(spacing = 8, verticalAlignment = "center", wrap = true) {
+                Text(
+                    text = formatDateRange(comp.startDate, comp.endDate),
+                    style = TextStyle.bodySmall,
+                    color = "#616161",
+                    modifier = Modifier.Default.fontSize(13)
+                )
+                if (comp.city.length > 0 || isoText.length > 0) {
+                    Text(
+                        text = "·  ${if (comp.city.length > 0 && isoText.length > 0) "${comp.city}, ${isoText}" else if (comp.city.length > 0) comp.city else isoText}",
+                        style = TextStyle.bodySmall,
+                        color = "#757575",
+                        modifier = Modifier.Default.fontSize(13)
+                    )
+                }
+                if (badge != null && badge.totalRounds > 0) {
+                    Text(
+                        text = "·  ${badge.openRounds} open, ${badge.lockedRounds}/${badge.totalRounds} done",
+                        style = TextStyle.bodySmall,
+                        color = "#2E7D32",
+                        modifier = Modifier.Default.fontSize(12)
+                    )
+                }
+            }
+
+            if (comp.eventIds.length > 0) {
+                Row(spacing = 8, wrap = true) {
+                    var idx: Int = 0
+                    while (idx < comp.eventIds.length && idx < 6) {
+                        val ev: String = comp.eventIds[idx]
+                        Text(
+                            text = eventShortName(ev),
+                            style = TextStyle.bodySmall,
+                            color = "#757575",
+                            modifier = Modifier.Default.fontSize(12)
+                        )
+                        idx = idx + 1
+                    }
+                    if (comp.eventIds.length > 6) {
+                        Text(
+                            text = "+${comp.eventIds.length - 6}",
+                            style = TextStyle.bodySmall,
+                            color = "#9E9E9E",
+                            modifier = Modifier.Default.fontSize(12)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun findBadgeForComp(badges: List<CompetitionActivityBadge>, compId: String): Any {
+    for (b in badges) {
+        if (b.competitionId == compId) {
+            return b
+        }
+    }
+    return null
+}
+
+fun filterCompetitions(
+    list: List<CompetitionSummary>,
+    query: String,
+    platform: String
+): List<CompetitionSummary> {
+    val q: String = query.trim().toLowerCase()
+    var out: List<CompetitionSummary> = listOf()
+    for (c in list) {
+        val platOk: Boolean = platform == "all" || c.source == platform
+        val textOk: Boolean = q.length == 0 ||
+            c.name.toLowerCase().includes(q) ||
+            c.city.toLowerCase().includes(q) ||
+            c.id.toLowerCase().includes(q) ||
+            c.countryIso2.toLowerCase().includes(q)
+        if (platOk && textOk) {
+            out = out.concat(listOf(c))
+        }
+    }
+    return out
+}
+
+component fun HomePage(
+    locale: String,
+    theme: String,
+    isLoadingHome: Boolean,
+    homeError: String,
+    isLoadingHighlights: Boolean,
+    inProgressComps: List<CompetitionSummary>,
+    pastComps: List<CompetitionSummary>,
+    upcomingComps: List<CompetitionSummary>,
+    highlights: List<NewResultHighlight>,
+    activityBadges: List<CompetitionActivityBadge>,
+    compFilterTab: String,
+    platformFilter: String,
+    compSearchQuery: String,
+    highlightFilter: String,
+    highlightPlatformFilter: String,
+    ilrCount: Int,
+    wcaLiveCount: Int,
+    cubingChinaCount: Int,
+    demoComp: CompetitionSummary,
+    onSearchChange: (String) -> Unit,
+    onCompTabChange: (String) -> Unit,
+    onPlatformFilterChange: (String) -> Unit,
+    onHighlightFilterChange: (String) -> Unit,
+    onHighlightPlatformChange: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onOpenComp: (CompetitionSummary) -> Unit,
+    onOpenHighlight: (NewResultHighlight) -> Unit
+) {
+    val filteredInProg: List<CompetitionSummary> = filterCompetitions(inProgressComps, compSearchQuery, platformFilter)
+    val filteredPast: List<CompetitionSummary> = filterCompetitions(pastComps, compSearchQuery, platformFilter)
+    val filteredUpcoming: List<CompetitionSummary> = filterCompetitions(upcomingComps, compSearchQuery, platformFilter)
+
+    var filteredHighlights: List<NewResultHighlight> = listOf()
+    for (h in highlights) {
+        val isOfficialRec: Boolean = isOfficialRecordTag(h.singleRecordTag) || isOfficialRecordTag(h.averageRecordTag)
+        val kindOk: Boolean = (highlightFilter == "records" && h.kind == "record" && isOfficialRec) ||
+            (highlightFilter == "recent" && h.kind == "recent") ||
+            (highlightFilter == "podiums" && h.kind == "podium")
+        val platOk: Boolean = highlightPlatformFilter == "all" || h.source == highlightPlatformFilter
+        if (kindOk && platOk && filteredHighlights.length < 18) {
+            filteredHighlights = filteredHighlights.concat(listOf(h))
+        }
+    }
+
+    val totalFiltered: Int = filteredInProg.length + filteredPast.length + filteredUpcoming.length
+
+    return Row(
+        modifier = Modifier.fillMaxWidth(),
+        spacing = 24,
+        wrap = true,
+        verticalAlignment = "top"
+    ) {
+        // Left: Competitions Directory
+        Column(modifier = Modifier.flex(2).minWidth("320px"), spacing = 12) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center",
+                wrap = true,
+                spacing = 10
+            ) {
+                Text(
+                    text = tr(locale, "competitions"),
+                    style = TextStyle.titleLarge,
+                    color = "#212121",
+                    modifier = Modifier.Default.fontWeight(500).fontSize(20)
+                )
+
+                Box(modifier = Modifier.width("240px").maxWidth("100%")) {
+                    Input(
+                        value = compSearchQuery,
+                        onValueChange = onSearchChange,
+                        placeholder = tr(locale, "search_competitions"),
+                        type = "search",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .boxShadow("0 1px 0 #E0E0E0"),
+                horizontalArrangement = "start",
+                verticalAlignment = "center",
+                wrap = true,
+                spacing = 16
+            ) {
+                UnderlineTab(label = "${tr(locale, "all")} (${totalFiltered})", active = compFilterTab == "all", onClick = { onCompTabChange("all") })
+                UnderlineTab(label = "${tr(locale, "in_progress")} (${filteredInProg.length})", active = compFilterTab == "in_progress", onClick = { onCompTabChange("in_progress") })
+                UnderlineTab(label = "${tr(locale, "recent")} (${filteredPast.length})", active = compFilterTab == "past", onClick = { onCompTabChange("past") })
+                UnderlineTab(label = "${tr(locale, "upcoming")} (${filteredUpcoming.length})", active = compFilterTab == "upcoming", onClick = { onCompTabChange("upcoming") })
+            }
+
+            if (homeError.length > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding("10px 14px")
+                        .background("#FFEBEE")
+                        .border("1px solid #FFCDD2")
+                        .borderRadius(4)
+                ) {
+                    Text(text = homeError, style = TextStyle.bodySmall, color = "#C62828", modifier = Modifier.Default.fontSize(13))
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background("#FFFFFF")
+                    .border("1px solid #E0E0E0")
+                    .borderRadius(4)
+                    .overflow("hidden")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                    if (isLoadingHome && inProgressComps.length == 0 && pastComps.length == 0) {
+                        Box(modifier = Modifier.fillMaxWidth().padding("24px 16px")) {
+                            Text(
+                                text = tr(locale, "loading_competitions"),
+                                style = TextStyle.bodySmall,
+                                color = "#757575"
+                            )
+                        }
+                    }
+
+                    if ((compFilterTab == "all" || compFilterTab == "in_progress") && filteredInProg.length > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("9px 16px")
+                                .background("#F5F5F5")
+                                .boxShadow("0 1px 0 #E0E0E0")
+                        ) {
+                            Text(
+                                text = "${tr(locale, "happening_now")} (${filteredInProg.length})",
+                                style = TextStyle.labelMedium,
+                                color = "#2E7D32",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            )
+                        }
+                        for (comp in filteredInProg) {
+                            CompetitionTableRow(
+                                comp = comp,
+                                badge = findBadgeForComp(activityBadges, comp.id),
+                                onClick = { onOpenComp(comp) }
+                            )
+                        }
+                    }
+
+                    if ((compFilterTab == "all" || compFilterTab == "past") && filteredPast.length > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("9px 16px")
+                                .background("#F5F5F5")
+                                .boxShadow("0 1px 0 #E0E0E0")
+                        ) {
+                            Text(
+                                text = "${tr(locale, "recent_competitions")} (${filteredPast.length})",
+                                style = TextStyle.labelMedium,
+                                color = "#616161",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            )
+                        }
+                        var pIdx: Int = 0
+                        val maxPast: Int = if (compFilterTab == "past" || compSearchQuery.length > 0) 60 else 20
+                        while (pIdx < filteredPast.length && pIdx < maxPast) {
+                            val comp: CompetitionSummary = filteredPast[pIdx]
+                            CompetitionTableRow(
+                                comp = comp,
+                                badge = findBadgeForComp(activityBadges, comp.id),
+                                onClick = { onOpenComp(comp) }
+                            )
+                            pIdx = pIdx + 1
+                        }
+                    }
+
+                    if ((compFilterTab == "all" || compFilterTab == "upcoming") && filteredUpcoming.length > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("9px 16px")
+                                .background("#F5F5F5")
+                                .boxShadow("0 1px 0 #E0E0E0")
+                        ) {
+                            Text(
+                                text = "${tr(locale, "upcoming")} (${filteredUpcoming.length})",
+                                style = TextStyle.labelMedium,
+                                color = "#616161",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            )
+                        }
+                        var uIdx: Int = 0
+                        val maxUp: Int = if (compFilterTab == "upcoming" || compSearchQuery.length > 0) 40 else 10
+                        while (uIdx < filteredUpcoming.length && uIdx < maxUp) {
+                            val comp: CompetitionSummary = filteredUpcoming[uIdx]
+                            CompetitionTableRow(
+                                comp = comp,
+                                badge = findBadgeForComp(activityBadges, comp.id),
+                                onClick = { onOpenComp(comp) }
+                            )
+                            uIdx = uIdx + 1
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right: Recent Results & Records
+        Column(modifier = Modifier.width("380px").flex(1).minWidth("300px"), spacing = 12) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center"
+            ) {
+                Text(
+                    text = tr(locale, "new_results_records"),
+                    style = TextStyle.titleMedium,
+                    color = "#212121",
+                    modifier = Modifier.Default.fontWeight(500).fontSize(18)
+                )
+                Button(
+                    onClick = onRefresh,
+                    variant = "text",
+                    modifier = Modifier.padding("4px 8px").borderRadius(4).cursor("pointer")
+                ) {
+                    Text(
+                        text = if (isLoadingHome || isLoadingHighlights) "..." else tr(locale, "refresh"),
+                        style = TextStyle.labelSmall,
+                        color = "#1565C0",
+                        modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background("#FFFFFF")
+                    .border("1px solid #E0E0E0")
+                    .borderRadius(4)
+                    .overflow("hidden")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding("8px 10px")
+                            .background("#F5F5F5")
+                            .boxShadow("0 1px 0 #E0E0E0"),
+                        spacing = 2,
+                        wrap = true
+                    ) {
+                        SegmentedTab(label = tr(locale, "records"), active = highlightFilter == "records", onClick = { onHighlightFilterChange("records") })
+                        SegmentedTab(label = tr(locale, "latest"), active = highlightFilter == "recent", onClick = { onHighlightFilterChange("recent") })
+                        SegmentedTab(label = tr(locale, "podiums"), active = highlightFilter == "podiums", onClick = { onHighlightFilterChange("podiums") })
+                    }
+
+                    if (isLoadingHighlights && filteredHighlights.length == 0) {
+                        Box(modifier = Modifier.fillMaxWidth().padding("20px 14px")) {
+                            Text(text = tr(locale, "loading_competitions"), style = TextStyle.bodySmall, color = "#757575")
+                        }
+                    } else if (filteredHighlights.length == 0) {
+                        Box(modifier = Modifier.fillMaxWidth().padding("20px 14px")) {
+                            Text(text = tr(locale, "no_matching_results"), style = TextStyle.bodySmall, color = "#757575")
+                        }
+                    } else {
+                        for (item in filteredHighlights) {
+                            HighlightFeedRow(
+                                item = item,
+                                locale = locale,
+                                theme = theme,
+                                onOpen = { onOpenHighlight(item) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
