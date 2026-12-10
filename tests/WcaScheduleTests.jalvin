@@ -1,0 +1,285 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertEqual
+import tests.TestHarness.assertOk
+import tests.TestHarness.makeJsonResponse
+import tests.TestHarness.sleepMs
+import tests.TestHarness.runSequential
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.RoundInfo
+import src.utils.WcaSchedule.extractRoundIdFromActivityCode
+import src.utils.WcaSchedule.formatIsoDateInTimezone
+import src.utils.WcaSchedule.parseScheduleTimestampMs
+import src.utils.WcaSchedule.parseWcifSchedule
+import src.utils.WcaSchedule.isWithinDateFetchWindow
+import src.utils.WcaSchedule.isCompetitionOngoingNow
+import src.utils.WcaSchedule.pickScheduledRoundId
+import src.utils.WcaSchedule.resolveInitialRoundId
+import src.services.WcaApiService.withSoftTimeout
+import src.viewmodels.AppViewModel.AppViewModel
+
+fun mkSchedRound(id: String, evId: String, rNum: Int, state: String): RoundInfo {
+    return RoundInfo(
+        id = id,
+        eventId = evId,
+        roundNumber = rNum,
+        format = "a",
+        state = state,
+        totalCompetitors = 32,
+        completedCompetitors = 0,
+        timeLimitCentiseconds = 60000,
+        cumulativeRoundIds = listOf(),
+        cutoffAttempts = 0,
+        cutoffResult = 0,
+        linkedRounds = listOf(),
+        participationSourceType = "registrations",
+        advancementType = "",
+        advancementLevel = 0,
+        minCompetitorsToOpen = 0,
+        externalRoundId = "",
+        displayName = ""
+    )
+}
+
+fun mkSchedComp(id: String, startDate: String, endDate: String, status: String): CompetitionSummary {
+    return CompetitionSummary(
+        id = id,
+        name = id,
+        shortName = id,
+        startDate = startDate,
+        endDate = endDate,
+        city = "Test City",
+        countryIso2 = "US",
+        eventIds = listOf("333", "444", "333bf", "pyram"),
+        mainEventId = "333",
+        status = status,
+        source = "ilr",
+        externalId = id,
+        externalUrl = "",
+        isDemo = false
+    )
+}
+
+fun runWcaScheduleTests(runner: TestSuiteRunner): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+
+    return runSequential(
+        listOf(
+            {
+                runner.testSync("WcaSchedule: activityCode parsing handles rounds, groups, attempts, and ignores non-round blocks") {
+                    assertEqual(extractRoundIdFromActivityCode("333-r1"), "333-r1", "simple round")
+                    assertEqual(extractRoundIdFromActivityCode("333-r2-g3"), "333-r2", "group activity normalizes to round")
+                    assertEqual(extractRoundIdFromActivityCode("333mbf-r1-a2"), "333mbf-r1", "attempt activity normalizes to round")
+                    assertEqual(extractRoundIdFromActivityCode("FTO-R1-G1"), "fto-r1", "case insensitive")
+                    assertEqual(extractRoundIdFromActivityCode("other-lunch"), "", "lunch ignored")
+                    assertEqual(extractRoundIdFromActivityCode("other-registration"), "", "registration ignored")
+                    assertEqual(extractRoundIdFromActivityCode("333-g1"), "", "missing round segment ignored")
+                    assertEqual(extractRoundIdFromActivityCode(""), "", "empty string ignored")
+                }
+            },
+            {
+                runner.testSync("WcaSchedule: timezone-aware date formatting and timestamp parsing (Z, offsets, naive local + DST, invalid tz)") {
+                    val dec10_22z: Double = Date.parse("2026-12-10T22:00:00Z")
+                    assertEqual(formatIsoDateInTimezone(dec10_22z, "Pacific/Auckland"), "2026-12-11", "Auckland is already Dec 11")
+                    assertEqual(formatIsoDateInTimezone(dec10_22z, "America/Los_Angeles"), "2026-12-10", "Los Angeles is still Dec 10")
+                    assertEqual(formatIsoDateInTimezone(dec10_22z, "Invalid/Timezone"), "2026-12-10", "invalid tz falls back to UTC cleanly")
+
+                    val explicitUtc: Double = parseScheduleTimestampMs("2026-12-10T22:00:00Z", "Pacific/Auckland")
+                    val explicitNzOffset: Double = parseScheduleTimestampMs("2026-12-11T11:00:00+13:00", "Pacific/Auckland")
+                    assertEqual(explicitUtc, explicitNzOffset, "explicit Z and +13:00 resolve to exact same UTC epoch")
+
+                    val naiveNz: Double = parseScheduleTimestampMs("2026-12-11T11:00:00", "Pacific/Auckland")
+                    assertEqual(naiveNz, explicitUtc, "naive local ISO in Pacific/Auckland resolves to exact UTC ms")
+
+                    val naiveLaSummer: Double = parseScheduleTimestampMs("2026-07-15T09:00:00", "America/Los_Angeles")
+                    assertEqual(naiveLaSummer, Date.parse("2026-07-15T16:00:00Z"), "PDT summer DST naive timestamp resolves accurately")
+
+                    assertOk(parseScheduleTimestampMs("not-a-date", "Pacific/Auckland") < 0.0, "invalid timestamp returns < 0")
+                    assertOk(parseScheduleTimestampMs("", "UTC") < 0.0, "empty timestamp returns < 0")
+                }
+            },
+            {
+                runner.testSync("WcaSchedule: cross-dateline ongoing detection respects venue timezone over UTC") {
+                    val nzWcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-11\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"Pacific/Auckland\",\"rooms\":[{\"activities\":[{\"activityCode\":\"333-r1\",\"startTime\":\"2026-12-10T20:00:00Z\",\"endTime\":\"2026-12-10T22:00:00Z\"},{\"activityCode\":\"444-r1\",\"startTime\":\"2026-12-10T22:00:00Z\",\"endTime\":\"2026-12-11T00:00:00Z\"}]}]}]}}"
+                    )
+                    val nzSched: Any = parseWcifSchedule(nzWcif)
+                    val nzComp: CompetitionSummary = mkSchedComp("AucklandOpen2026", "2026-12-11", "2026-12-11", "upcoming")
+                    val nowDuring444: Double = Date.parse("2026-12-10T22:30:00Z")
+                    assertOk(isWithinDateFetchWindow(nzComp, nowDuring444), "within +-2 day fetch window")
+                    assertOk(isCompetitionOngoingNow(nzComp, nzSched, nowDuring444), "NZ comp is ongoing at Dec 10 22:30Z")
+
+                    val rounds: List<RoundInfo> = listOf(
+                        mkSchedRound("333-r1", "333", 1, "open"),
+                        mkSchedRound("444-r1", "444", 1, "open")
+                    )
+                    assertEqual(
+                        resolveInitialRoundId(nzComp, rounds, "", nzSched, nowDuring444),
+                        "444-r1",
+                        "jumps to 444-r1 scheduled at 11:30 AM Auckland time despite 333-r1 also being open"
+                    )
+
+                    val laWcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-10\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"America/Los_Angeles\",\"rooms\":[{\"activities\":[{\"activityCode\":\"333-r2\",\"startTime\":\"2026-12-11T01:30:00Z\",\"endTime\":\"2026-12-11T02:30:00Z\"}]}]}]}}"
+                    )
+                    val laSched: Any = parseWcifSchedule(laWcif)
+                    val laComp: CompetitionSummary = mkSchedComp("NorCal2026", "2026-12-10", "2026-12-10", "past")
+                    assertOk(isCompetitionOngoingNow(laComp, laSched, Date.parse("2026-12-11T02:00:00Z")), "LA comp still ongoing at 6 PM PST")
+
+                    val staleComp: CompetitionSummary = mkSchedComp("OldComp2026", "2026-12-11", "2026-12-11", "in_progress")
+                    val fourDaysLater: Double = Date.parse("2026-12-15T12:00:00Z")
+                    assertOk(!isWithinDateFetchWindow(mkSchedComp("OldComp2026", "2026-12-11", "2026-12-11", "past"), fourDaysLater), "outside fetch window for past comp")
+                    assertOk(!isCompetitionOngoingNow(staleComp, nzSched, fourDaysLater), "schedule confirms comp is not ongoing 4 days later")
+                }
+            },
+            {
+                runner.testSync("WcaSchedule: multi-room tie-breaking, lunch breaks, running behind, childActivities, and deep-link override") {
+                    val multiRoomWcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-10\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"America/Los_Angeles\",\"rooms\":[{\"name\":\"Main Stage\",\"activities\":[{\"activityCode\":\"other-registration\",\"startTime\":\"2026-12-10T16:30:00Z\",\"endTime\":\"2026-12-10T17:00:00Z\"},{\"activityCode\":\"333-r1\",\"startTime\":\"2026-12-10T17:00:00Z\",\"endTime\":\"2026-12-10T18:30:00Z\"},{\"activityCode\":\"444-r1\",\"startTime\":\"2026-12-10T18:30:00Z\",\"endTime\":\"2026-12-10T19:30:00Z\"},{\"activityCode\":\"other-lunch\",\"startTime\":\"2026-12-10T19:30:00Z\",\"endTime\":\"2026-12-10T20:30:00Z\"},{\"activityCode\":\"333-r2\",\"startTime\":\"2026-12-10T20:30:00Z\",\"endTime\":\"2026-12-10T21:30:00Z\"}]},{\"name\":\"Side Room\",\"activities\":[{\"activityCode\":\"other-side-block\",\"startTime\":\"\",\"endTime\":\"\",\"childActivities\":[{\"activityCode\":\"333bf-r1-g1\",\"startTime\":\"2026-12-10T18:30:00Z\",\"endTime\":\"2026-12-10T19:30:00Z\"}]}]}]}]}}"
+                    )
+                    val sched: Any = parseWcifSchedule(multiRoomWcif)
+                    val comp: CompetitionSummary = mkSchedComp("BayArea2026", "2026-12-10", "2026-12-10", "in_progress")
+                    val rounds: List<RoundInfo> = listOf(
+                        mkSchedRound("333-r1", "333", 1, "locked"),
+                        mkSchedRound("333-r2", "333", 2, "pending"),
+                        mkSchedRound("444-r1", "444", 1, "open"),
+                        mkSchedRound("333bf-r1", "333bf", 1, "open")
+                    )
+
+                    assertEqual(
+                        pickScheduledRoundId(rounds, sched, Date.parse("2026-12-10T19:00:00Z"), "333"),
+                        "444-r1",
+                        "Main stage open round beats side room open round"
+                    )
+
+                    val roundsSideOpen: List<RoundInfo> = listOf(
+                        mkSchedRound("333-r1", "333", 1, "locked"),
+                        mkSchedRound("333-r2", "333", 2, "pending"),
+                        mkSchedRound("444-r1", "444", 1, "locked"),
+                        mkSchedRound("333bf-r1", "333bf", 1, "open")
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(roundsSideOpen, sched, Date.parse("2026-12-10T19:00:00Z"), "333"),
+                        "333bf-r1",
+                        "Open concurrent childActivity round beats already-locked main stage round"
+                    )
+
+                    val roundsLunch: List<RoundInfo> = listOf(
+                        mkSchedRound("333-r1", "333", 1, "locked"),
+                        mkSchedRound("333-r2", "333", 2, "pending"),
+                        mkSchedRound("444-r1", "444", 1, "locked"),
+                        mkSchedRound("333bf-r1", "333bf", 1, "locked")
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(roundsLunch, sched, Date.parse("2026-12-10T19:50:00Z"), "333"),
+                        "444-r1",
+                        "During lunch break, shows recently completed main-stage round instead of empty pending round"
+                    )
+
+                    assertEqual(
+                        pickScheduledRoundId(rounds, sched, Date.parse("2026-12-10T16:40:00Z"), "333"),
+                        "333-r1",
+                        "Before first round starts, picks upcoming 333-r1"
+                    )
+
+                    assertEqual(
+                        resolveInitialRoundId(comp, rounds, "333-r1", sched, Date.parse("2026-12-10T19:00:00Z")),
+                        "333-r1",
+                        "explicit preferredRoundId always overrides schedule"
+                    )
+                }
+            },
+            {
+                runner.testSync("WcaSchedule: graceful fallback on missing, empty, or unmatched schedules") {
+                    val comp: CompetitionSummary = mkSchedComp("NoSched2026", "2026-12-10", "2026-12-10", "in_progress")
+                    val rounds: List<RoundInfo> = listOf(
+                        mkSchedRound("333-r1", "333", 1, "locked"),
+                        mkSchedRound("222-r1", "222", 1, "open")
+                    )
+                    assertEqual(parseWcifSchedule(null), null, "null input returns null")
+                    assertEqual(parseWcifSchedule(JSON.parse("{}")), null, "empty object returns null")
+
+                    assertEqual(
+                        resolveInitialRoundId(comp, rounds, "", null, Date.parse("2026-12-10T18:00:00Z")),
+                        "222-r1",
+                        "null schedule falls back to first open round"
+                    )
+
+                    val unmatchedWcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-10\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"UTC\",\"rooms\":[{\"activities\":[{\"activityCode\":\"clock-r1\",\"startTime\":\"2026-12-10T17:00:00Z\",\"endTime\":\"2026-12-10T19:00:00Z\"}]}]}]}}"
+                    )
+                    val unmatchedSched: Any = parseWcifSchedule(unmatchedWcif)
+                    assertEqual(
+                        resolveInitialRoundId(comp, rounds, "", unmatchedSched, Date.parse("2026-12-10T18:00:00Z")),
+                        "222-r1",
+                        "unmatched schedule round falls back cleanly to first open round"
+                    )
+                }
+            },
+            {
+                runner.testAsync("WcaSchedule: withSoftTimeout resolves gracefully on rejection or slow schedule") {
+                    val pReject: Any = withSoftTimeout(PromiseCtor.reject("HTTP 429"), 50, null)
+                    val pFast: Any = withSoftTimeout(PromiseCtor.resolve("ok-schedule"), 50, null)
+                    return PromiseCtor.all(listOf(pReject, pFast)).then { pair ->
+                        assertEqual(pair[0], null, "rejected schedule promise resolves to null fallback")
+                        assertEqual("${pair[1]}", "ok-schedule", "fast schedule promise resolves normally")
+                        return null
+                    }
+                }
+            },
+            {
+                runner.testAsync("WcaSchedule E2E: opening an ongoing comp selects scheduled round via WCIF and falls back cleanly on WCIF failure") {
+                    val origFetch: Any = g["fetch"]
+                    val nowMs: Double = Date().getTime()
+                    val startIso: String = "${Date(nowMs - 900000.0).toISOString()}"
+                    val endIso: String = "${Date(nowMs + 2700000.0).toISOString()}"
+                    val todayIso: String = "${Date(nowMs).toISOString()}".substring(0, 10)
+
+                    val roundsResp: Any = JSON.parse(
+                        "{\"rounds\":[{\"id\":\"333-r1\",\"format\":\"a\",\"state\":\"open\",\"total_competitors\":30,\"completed_competitors\":10},{\"id\":\"444-r1\",\"format\":\"a\",\"state\":\"open\",\"total_competitors\":20,\"completed_competitors\":5}]}"
+                    )
+                    val wcifResp: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"${todayIso}\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"UTC\",\"rooms\":[{\"activities\":[{\"activityCode\":\"444-r1\",\"startTime\":\"${startIso}\",\"endTime\":\"${endIso}\"}]}]}]}}"
+                    )
+                    val emptyRoundPayload: Any = JSON.parse("{\"id\":\"444-r1\",\"round_id\":2,\"format\":\"a\",\"competitors\":[],\"results\":[]}")
+
+                    g["fetch"] = { url, opts ->
+                        val u: String = "${url}"
+                        if (u.includes("/live/rounds/")) {
+                            return PromiseCtor.resolve(makeJsonResponse(emptyRoundPayload, 200))
+                        }
+                        if (u.includes("/live/rounds")) {
+                            return PromiseCtor.resolve(makeJsonResponse(roundsResp, 200))
+                        }
+                        if (u.includes("SchedFailComp2026/wcif/public")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"error\":\"fail\"}"), 500))
+                        }
+                        if (u.includes("/wcif/public")) {
+                            return PromiseCtor.resolve(makeJsonResponse(wcifResp, 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    val ongoingComp: CompetitionSummary = mkSchedComp("SchedLiveComp2026", todayIso, todayIso, "in_progress")
+                    val failSchedComp: CompetitionSummary = mkSchedComp("SchedFailComp2026", todayIso, todayIso, "in_progress")
+
+                    vm.openCompetition(ongoingComp, "", "results")
+                    return sleepMs(80).then { _ ->
+                        assertEqual(vm.selectedRoundId.value, "444-r1", "ongoing comp auto-selects currently scheduled 444-r1")
+                        vm.openCompetition(failSchedComp, "", "results")
+                        return sleepMs(80)
+                    }.then { _ ->
+                        assertEqual(vm.selectedRoundId.value, "333-r1", "WCIF 500 error falls back gracefully to first open round 333-r1")
+                        g["fetch"] = origFetch
+                        return null
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
+                    }
+                }
+            }
+        )
+    )
+}

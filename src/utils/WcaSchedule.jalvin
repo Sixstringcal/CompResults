@@ -1,0 +1,672 @@
+import @jalvin/runtime.listOf
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.ScheduledActivity
+import src.models.WcaModels.CompetitionSchedule
+import src.utils.WcaEvents.eventRank
+
+private val datePartsFormatterCache: Any = JSON.parse("{}")
+private val dateTimePartsFormatterCache: Any = JSON.parse("{}")
+
+fun schedTruthy(v: Any): Boolean {
+    val g: Any = globalThis
+    val toBool: Any = g["Boolean"]
+    return toBool(v) == true
+}
+
+fun schedDef(v: Any): Boolean {
+    return schedTruthy(v) || v == 0 || v == false || v == ""
+}
+
+fun schedObj(raw: Any, key: String): Any {
+    if (!schedTruthy(raw)) { return null }
+    val v: Any = raw[key]
+    return if (schedTruthy(v)) v else null
+}
+
+fun schedArr(raw: Any, key: String): Any {
+    val v: Any = schedObj(raw, key)
+    if (!schedTruthy(v)) { return null }
+    return if (schedDef(v.length)) v else null
+}
+
+fun schedStr(raw: Any, key: String, fallback: String): String {
+    if (!schedTruthy(raw)) { return fallback }
+    val v: Any = raw[key]
+    if (!schedDef(v)) { return fallback }
+    return "${v}"
+}
+
+fun schedInt(raw: Any, key: String, fallback: Int): Int {
+    if (!schedTruthy(raw)) { return fallback }
+    val v: Any = raw[key]
+    if (!schedDef(v)) { return fallback }
+    val n: Int = parseInt("${v}", 10)
+    return if (isNaN(n)) fallback else n
+}
+
+fun extractRoundIdFromActivityCode(code: String): String {
+    val trimmed: String = code.trim().toLowerCase()
+    if (trimmed.length == 0 || trimmed.startsWith("other-")) {
+        return ""
+    }
+    val parts: Any = trimmed.split("-")
+    if (parts.length < 2) {
+        return ""
+    }
+    val evId: String = "${parts[0]}".trim()
+    val roundPart: String = "${parts[1]}".trim()
+    if (evId.length == 0 || evId == "other" || !roundPart.startsWith("r") || roundPart.length < 2) {
+        return ""
+    }
+    val digitsStr: String = roundPart.substring(1)
+    var di: Int = 0
+    while (di < digitsStr.length) {
+        val ch: String = digitsStr.substring(di, di + 1)
+        if (ch < "0" || ch > "9") {
+            return ""
+        }
+        di = di + 1
+    }
+    val rNum: Int = parseInt(digitsStr, 10)
+    if (isNaN(rNum) || rNum <= 0) {
+        return ""
+    }
+    return "${evId}-r${rNum}"
+}
+
+fun hasExplicitTimezone(isoStr: String): Boolean {
+    val s: String = isoStr.trim()
+    if (s.length == 0) {
+        return false
+    }
+    if (s.endsWith("Z") || s.endsWith("z")) {
+        return true
+    }
+    var tIdx: Int = s.indexOf("T")
+    if (tIdx < 0) {
+        tIdx = s.indexOf("t")
+    }
+    if (tIdx < 0) {
+        tIdx = s.indexOf(" ")
+    }
+    if (tIdx < 0) {
+        return false
+    }
+    val timePart: String = s.substring(tIdx + 1)
+    return timePart.includes("+") || timePart.includes("-")
+}
+
+fun getTimezonePartsFormatter(timeZone: String, includeTime: Boolean): Any {
+    val cache: Any = if (includeTime) dateTimePartsFormatterCache else datePartsFormatterCache
+    if (cache.hasOwnProperty(timeZone)) {
+        return cache[timeZone]
+    }
+    try {
+        val g: Any = globalThis
+        val intlObj: Any = g["Intl"]
+        val reflectObj: Any = g["Reflect"]
+        if (intlObj != null && intlObj["DateTimeFormat"] != null && reflectObj != null) {
+            val opts: Any = JSON.parse("{}")
+            opts["timeZone"] = timeZone
+            opts["year"] = "numeric"
+            opts["month"] = "2-digit"
+            opts["day"] = "2-digit"
+            if (includeTime) {
+                opts["hour"] = "2-digit"
+                opts["minute"] = "2-digit"
+                opts["second"] = "2-digit"
+                opts["hourCycle"] = "h23"
+            }
+            val args: Any = JSON.parse("[]")
+            args.push("en-US")
+            args.push(opts)
+            val fmt: Any = reflectObj.construct(intlObj["DateTimeFormat"], args)
+            cache[timeZone] = fmt
+            return fmt
+        }
+    } catch (e: Error) {
+        cache[timeZone] = null
+        return null
+    }
+    cache[timeZone] = null
+    return null
+}
+
+fun formatIsoDateInTimezone(epochMs: Double, timeZone: String): String {
+    val tz: String = timeZone.trim()
+    if (tz.length > 0) {
+        try {
+            val fmt: Any = getTimezonePartsFormatter(tz, false)
+            if (fmt != null) {
+                val parts: Any = fmt.formatToParts(Date(epochMs))
+                var y: String = ""
+                var m: String = ""
+                var d: String = ""
+                var i: Int = 0
+                while (i < parts.length) {
+                    val p: Any = parts[i]
+                    val pType: String = "${p["type"]}"
+                    val pVal: String = "${p["value"]}"
+                    if (pType == "year") { y = pVal }
+                    if (pType == "month") { m = pVal }
+                    if (pType == "day") { d = pVal }
+                    i = i + 1
+                }
+                if (y.length == 4 && m.length == 2 && d.length == 2) {
+                    return "${y}-${m}-${d}"
+                }
+            }
+        } catch (e: Error) {}
+    }
+    try {
+        return "${Date(epochMs).toISOString()}".substring(0, 10)
+    } catch (e: Error) {
+        return ""
+    }
+}
+
+fun formatEpochAsUtcPartsInZone(epochMs: Double, timeZone: String): Double {
+    try {
+        val fmt: Any = getTimezonePartsFormatter(timeZone, true)
+        if (fmt == null) {
+            return -1.0
+        }
+        val parts: Any = fmt.formatToParts(Date(epochMs))
+        var y: Int = 0
+        var m: Int = 0
+        var d: Int = 0
+        var hr: Int = 0
+        var min: Int = 0
+        var sec: Int = 0
+        var i: Int = 0
+        while (i < parts.length) {
+            val p: Any = parts[i]
+            val pType: String = "${p["type"]}"
+            val pVal: Int = parseInt("${p["value"]}", 10)
+            if (!isNaN(pVal)) {
+                if (pType == "year") { y = pVal }
+                if (pType == "month") { m = pVal }
+                if (pType == "day") { d = pVal }
+                if (pType == "hour") { hr = if (pVal == 24) 0 else pVal }
+                if (pType == "minute") { min = pVal }
+                if (pType == "second") { sec = pVal }
+            }
+            i = i + 1
+        }
+        if (y <= 0 || m <= 0 || d <= 0) {
+            return -1.0
+        }
+        val g: Any = globalThis
+        val dateCtor: Any = g["Date"]
+        val utcFn: Any = dateCtor["UTC"]
+        val utcMs: Double = utcFn(y, m - 1, d, hr, min, sec)
+        return if (isNaN(utcMs)) -1.0 else utcMs
+    } catch (e: Error) {
+        return -1.0
+    }
+}
+
+fun wallClockPartsToUtcMs(
+    year: Int,
+    month: Int,
+    day: Int,
+    hour: Int,
+    minute: Int,
+    second: Int,
+    timeZone: String
+): Double {
+    val tz: String = timeZone.trim()
+    if (tz.length == 0) {
+        return -1.0
+    }
+    try {
+        val g: Any = globalThis
+        val dateCtor: Any = g["Date"]
+        val utcFn: Any = dateCtor["UTC"]
+        val guessUtc: Double = utcFn(year, month - 1, day, hour, minute, second)
+        if (isNaN(guessUtc)) {
+            return -1.0
+        }
+        val rendered1: Double = formatEpochAsUtcPartsInZone(guessUtc, tz)
+        if (rendered1 < 0.0) {
+            return -1.0
+        }
+        val offset1: Double = rendered1 - guessUtc
+        val refined: Double = guessUtc - offset1
+        val rendered2: Double = formatEpochAsUtcPartsInZone(refined, tz)
+        if (rendered2 < 0.0) {
+            return refined
+        }
+        val offset2: Double = rendered2 - refined
+        return guessUtc - offset2
+    } catch (e: Error) {
+        return -1.0
+    }
+}
+
+fun parseScheduleTimestampMs(raw: String, venueTimezone: String = ""): Double {
+    val s: String = raw.trim()
+    if (s.length == 0) {
+        return -1.0
+    }
+    if (hasExplicitTimezone(s)) {
+        val g: Any = globalThis
+        val dateCtor: Any = g["Date"]
+        val ms: Double = dateCtor.parse(s)
+        return if (isNaN(ms)) -1.0 else ms
+    }
+    // Naive local ISO timestamp (e.g. "2026-12-11T09:30:00") — interpret in venueTimezone if available
+    var tIdx: Int = s.indexOf("T")
+    if (tIdx < 0) { tIdx = s.indexOf("t") }
+    if (tIdx < 0) { tIdx = s.indexOf(" ") }
+    if (tIdx > 0 && venueTimezone.trim().length > 0) {
+        val datePart: String = s.substring(0, tIdx)
+        val timePartRaw: String = s.substring(tIdx + 1)
+        val dotParts: Any = timePartRaw.split(".")
+        val timePart: String = "${dotParts[0]}"
+        val dp: Any = datePart.split("-")
+        val tp: Any = timePart.split(":")
+        if (dp.length == 3 && tp.length >= 2) {
+            val y: Int = parseInt("${dp[0]}", 10)
+            val m: Int = parseInt("${dp[1]}", 10)
+            val d: Int = parseInt("${dp[2]}", 10)
+            val hr: Int = parseInt("${tp[0]}", 10)
+            val min: Int = parseInt("${tp[1]}", 10)
+            val sec: Int = if (tp.length >= 3) parseInt("${tp[2]}", 10) else 0
+            if (!isNaN(y) && !isNaN(m) && !isNaN(d) && !isNaN(hr) && !isNaN(min) && !isNaN(sec)) {
+                val resolved: Double = wallClockPartsToUtcMs(y, m, d, hr, min, sec, venueTimezone)
+                if (resolved >= 0.0) {
+                    return resolved
+                }
+            }
+        }
+    }
+    val g2: Any = globalThis
+    val dateCtor2: Any = g2["Date"]
+    val fallbackMs: Double = dateCtor2.parse(s)
+    return if (isNaN(fallbackMs)) -1.0 else fallbackMs
+}
+
+fun addDaysToIsoDate(isoDate: String, days: Int): String {
+    val parts: Any = isoDate.trim().split("-")
+    if (parts.length != 3) {
+        return isoDate
+    }
+    val y: Int = parseInt("${parts[0]}", 10)
+    val m: Int = parseInt("${parts[1]}", 10)
+    val d: Int = parseInt("${parts[2]}", 10)
+    if (isNaN(y) || isNaN(m) || isNaN(d)) {
+        return isoDate
+    }
+    val g: Any = globalThis
+    val dateCtor: Any = g["Date"]
+    val utcFn: Any = dateCtor["UTC"]
+    val ms: Double = utcFn(y, m - 1, d + days)
+    if (isNaN(ms)) {
+        return isoDate
+    }
+    return "${Date(ms).toISOString()}".substring(0, 10)
+}
+
+fun collectActivitiesRecursive(
+    rawActivities: Any,
+    venueTz: String,
+    roomIndex: Int,
+    outList: List<ScheduledActivity>
+): List<ScheduledActivity> {
+    var acc: List<ScheduledActivity> = outList
+    if (rawActivities == null || !schedDef(rawActivities.length)) {
+        return acc
+    }
+    var i: Int = 0
+    while (i < rawActivities.length) {
+        val act: Any = rawActivities[i]
+        val code: String = schedStr(act, "activityCode", "")
+        val roundId: String = extractRoundIdFromActivityCode(code)
+        val startMs: Double = parseScheduleTimestampMs(schedStr(act, "startTime", ""), venueTz)
+        val endMs: Double = parseScheduleTimestampMs(schedStr(act, "endTime", ""), venueTz)
+        val validSelf: Boolean = roundId.length > 0 && startMs > 0.0 && endMs >= startMs
+
+        if (validSelf) {
+            acc = acc.concat(
+                listOf(
+                    ScheduledActivity(
+                        roundId = roundId,
+                        activityCode = code,
+                        startMs = startMs,
+                        endMs = endMs,
+                        timezone = venueTz,
+                        roomIndex = roomIndex
+                    )
+                )
+            )
+        }
+
+        val children: Any = schedArr(act, "childActivities")
+        if (children != null && children.length > 0 && !validSelf) {
+            acc = collectActivitiesRecursive(children, venueTz, roomIndex, acc)
+        }
+        i = i + 1
+    }
+    return acc
+}
+
+fun parseWcifSchedule(
+    rawWcifOrSchedule: Any,
+    fallbackStartDate: String = "",
+    fallbackEndDate: String = ""
+): Any {
+    if (!schedTruthy(rawWcifOrSchedule)) {
+        return null
+    }
+    val schedObjRaw: Any = schedObj(rawWcifOrSchedule, "schedule")
+    val schedNode: Any = if (schedObjRaw != null) schedObjRaw else rawWcifOrSchedule
+
+    val rawStartA: String = schedStr(schedNode, "startDate", "")
+    val rawStartB: String = if (rawStartA.length > 0) rawStartA else schedStr(rawWcifOrSchedule, "startDate", fallbackStartDate)
+    val numDays: Int = schedInt(schedNode, "numberOfDays", 0)
+    val rawEndDirect: String = schedStr(rawWcifOrSchedule, "endDate", "")
+    var computedEnd: String = rawEndDirect
+    if (computedEnd.length == 0) {
+        if (rawStartB.length > 0 && numDays >= 1) {
+            computedEnd = addDaysToIsoDate(rawStartB, numDays - 1)
+        } else if (fallbackEndDate.length > 0) {
+            computedEnd = fallbackEndDate
+        } else {
+            computedEnd = rawStartB
+        }
+    }
+
+    var tzList: List<String> = listOf()
+    val seenTz: Any = JSON.parse("{}")
+    var acts: List<ScheduledActivity> = listOf()
+
+    val venues: Any = schedArr(schedNode, "venues")
+    if (venues != null) {
+        var vi: Int = 0
+        while (vi < venues.length) {
+            val v: Any = venues[vi]
+            val tz: String = schedStr(v, "timezone", "").trim()
+            if (tz.length > 0 && !seenTz.hasOwnProperty(tz)) {
+                seenTz[tz] = true
+                tzList = tzList.concat(listOf(tz))
+            }
+            val rooms: Any = schedArr(v, "rooms")
+            if (rooms != null) {
+                var ri: Int = 0
+                while (ri < rooms.length) {
+                    val rm: Any = rooms[ri]
+                    val rawActs: Any = schedArr(rm, "activities")
+                    if (rawActs != null) {
+                        acts = collectActivitiesRecursive(rawActs, tz, ri, acts)
+                    }
+                    ri = ri + 1
+                }
+            }
+            vi = vi + 1
+        }
+    }
+
+    if (acts.length == 0 && tzList.length == 0 && rawStartB.length == 0) {
+        return null
+    }
+
+    return CompetitionSchedule(
+        startDate = rawStartB,
+        endDate = computedEnd,
+        timezones = tzList,
+        activities = acts
+    )
+}
+
+fun isWithinDateFetchWindow(comp: CompetitionSummary, nowMs: Double): Boolean {
+    if (comp.isDemo) {
+        return false
+    }
+    if (comp.status == "in_progress") {
+        return true
+    }
+    if (comp.startDate.length == 0) {
+        return true
+    }
+    val endStr: String = if (comp.endDate.length > 0) comp.endDate else comp.startDate
+    val minDate: String = addDaysToIsoDate(comp.startDate, -2)
+    val maxDate: String = addDaysToIsoDate(endStr, 2)
+    val utcToday: String = formatIsoDateInTimezone(nowMs, "UTC")
+    if (utcToday.length == 0) {
+        return true
+    }
+    return utcToday >= minDate && utcToday <= maxDate
+}
+
+fun isCompetitionOngoingNow(comp: CompetitionSummary, schedule: Any, nowMs: Double): Boolean {
+    if (schedule != null) {
+        val acts: List<ScheduledActivity> = schedule.activities
+        if (acts.length > 0) {
+            var minStart: Double = acts[0].startMs
+            var maxEnd: Double = acts[0].endMs
+            for (a in acts) {
+                if (a.startMs < minStart) { minStart = a.startMs }
+                if (a.endMs > maxEnd) { maxEnd = a.endMs }
+            }
+            // Ongoing window: from 90 minutes before first scheduled round through 2 hours after last scheduled round
+            if (nowMs >= (minStart - 5400000.0) && nowMs <= (maxEnd + 7200000.0)) {
+                return true
+            }
+        }
+
+        val sDate: String = if (schedule.startDate.length > 0) schedule.startDate else comp.startDate
+        val eDate: String = if (schedule.endDate.length > 0) schedule.endDate else if (comp.endDate.length > 0) comp.endDate else sDate
+        val tzs: List<String> = schedule.timezones
+        if (sDate.length > 0 && tzs.length > 0) {
+            for (tz in tzs) {
+                val localToday: String = formatIsoDateInTimezone(nowMs, tz)
+                if (localToday.length > 0 && localToday >= sDate && localToday <= eDate) {
+                    return true
+                }
+            }
+        }
+
+        // If schedule had concrete timestamps or venue timezones and none matched, comp is not currently ongoing
+        if (acts.length > 0 || (tzs.length > 0 && sDate.length > 0)) {
+            return false
+        }
+    }
+
+    if (comp.status == "in_progress") {
+        return true
+    }
+    if (comp.startDate.length > 0) {
+        val effEnd: String = if (comp.endDate.length > 0) comp.endDate else comp.startDate
+        val utcToday: String = formatIsoDateInTimezone(nowMs, "UTC")
+        if (utcToday >= comp.startDate && utcToday <= effEnd) {
+            return true
+        }
+    }
+    return false
+}
+
+fun roundStatePriority(state: String): Int {
+    return when (state) {
+        "open" -> 0
+        "locked" -> 1
+        "ready" -> 2
+        else -> 3
+    }
+}
+
+fun findRoundInfoById(rounds: List<RoundInfo>, roundId: String): Any {
+    for (r in rounds) {
+        if (r.id == roundId) {
+            return r
+        }
+    }
+    return null
+}
+
+fun isBetterActiveActivity(
+    cand: ScheduledActivity,
+    candRound: RoundInfo,
+    best: ScheduledActivity,
+    bestRound: RoundInfo,
+    nowMs: Double,
+    mainEventId: String
+): Boolean {
+    val pCand: Int = roundStatePriority(candRound.state)
+    val pBest: Int = roundStatePriority(bestRound.state)
+    if (pCand != pBest) { return pCand < pBest }
+
+    if (cand.roomIndex != best.roomIndex) { return cand.roomIndex < best.roomIndex }
+
+    val candMain: Int = if (candRound.eventId == mainEventId) 0 else 1
+    val bestMain: Int = if (bestRound.eventId == mainEventId) 0 else 1
+    if (candMain != bestMain) { return candMain < bestMain }
+
+    val candElapsed: Double = nowMs - cand.startMs
+    val bestElapsed: Double = nowMs - best.startMs
+    if (candElapsed != bestElapsed) { return candElapsed < bestElapsed }
+
+    return eventRank(candRound.eventId) < eventRank(bestRound.eventId)
+}
+
+fun pickScheduledRoundId(
+    rounds: List<RoundInfo>,
+    schedule: Any,
+    nowMs: Double,
+    mainEventId: String = "333"
+): String {
+    if (schedule == null || rounds.length == 0) {
+        return ""
+    }
+    val acts: List<ScheduledActivity> = schedule.activities
+    if (acts.length == 0) {
+        return ""
+    }
+
+    // 1. Check activities scheduled right now (startMs <= nowMs <= endMs)
+    var bestActive: Any = null
+    var bestActiveRound: Any = null
+    for (act in acts) {
+        if (act.startMs <= nowMs && nowMs <= act.endMs) {
+            val rInfo: Any = findRoundInfoById(rounds, act.roundId)
+            if (rInfo != null) {
+                if (bestActive == null || isBetterActiveActivity(act, rInfo, bestActive, bestActiveRound, nowMs, mainEventId)) {
+                    bestActive = act
+                    bestActiveRound = rInfo
+                }
+            }
+        }
+    }
+    if (bestActive != null) {
+        return bestActive.roundId
+    }
+
+    // 2. Between rounds (e.g. lunch, transition, running behind schedule, or right before day starts)
+    var recentEnded: Any = null
+    var recentEndedRound: Any = null
+    var soonUpcoming: Any = null
+    var soonUpcomingRound: Any = null
+
+    for (act in acts) {
+        val rInfo: Any = findRoundInfoById(rounds, act.roundId)
+        if (rInfo != null) {
+            if (act.endMs < nowMs && (nowMs - act.endMs) <= 14400000.0) {
+                if (recentEnded == null) {
+                    recentEnded = act
+                    recentEndedRound = rInfo
+                } else if (act.endMs > recentEnded.endMs) {
+                    recentEnded = act
+                    recentEndedRound = rInfo
+                } else if (act.endMs == recentEnded.endMs) {
+                    val pA: Int = roundStatePriority(rInfo.state)
+                    val pB: Int = roundStatePriority(recentEndedRound.state)
+                    if (pA < pB || (pA == pB && act.roomIndex < recentEnded.roomIndex)) {
+                        recentEnded = act
+                        recentEndedRound = rInfo
+                    }
+                }
+            } else if (act.startMs > nowMs && (act.startMs - nowMs) <= 7200000.0) {
+                if (soonUpcoming == null) {
+                    soonUpcoming = act
+                    soonUpcomingRound = rInfo
+                } else if (act.startMs < soonUpcoming.startMs) {
+                    soonUpcoming = act
+                    soonUpcomingRound = rInfo
+                } else if (act.startMs == soonUpcoming.startMs) {
+                    val pA: Int = roundStatePriority(rInfo.state)
+                    val pB: Int = roundStatePriority(soonUpcomingRound.state)
+                    if (pA < pB || (pA == pB && act.roomIndex < soonUpcoming.roomIndex)) {
+                        soonUpcoming = act
+                        soonUpcomingRound = rInfo
+                    }
+                }
+            }
+        }
+    }
+
+    // If most recently ended round is still open (running behind / scoretaking), prefer it unless the next round is already open and imminent
+    if (recentEnded != null && recentEndedRound != null && recentEndedRound.state == "open") {
+        if (soonUpcoming != null && soonUpcomingRound != null && soonUpcomingRound.state == "open") {
+            if ((soonUpcoming.startMs - nowMs) <= 900000.0 && (nowMs - recentEnded.endMs) > 1800000.0) {
+                return soonUpcoming.roundId
+            }
+        }
+        return recentEnded.roundId
+    }
+
+    // If next round starts within 30 minutes and is already open, jump directly to it
+    if (soonUpcoming != null && soonUpcomingRound != null && soonUpcomingRound.state == "open" && (soonUpcoming.startMs - nowMs) <= 1800000.0) {
+        return soonUpcoming.roundId
+    }
+
+    // During breaks (e.g. lunch), prefer the recently completed round with results unless next round is starting within 10 minutes
+    if (recentEnded != null && recentEndedRound != null && (recentEndedRound.state == "open" || recentEndedRound.state == "locked")) {
+        if (soonUpcoming != null && (soonUpcoming.startMs - nowMs) <= 600000.0) {
+            return soonUpcoming.roundId
+        }
+        return recentEnded.roundId
+    }
+
+    if (soonUpcoming != null) {
+        return soonUpcoming.roundId
+    }
+    if (recentEnded != null) {
+        return recentEnded.roundId
+    }
+    return ""
+}
+
+fun resolveInitialRoundId(
+    comp: CompetitionSummary,
+    sortedRounds: List<RoundInfo>,
+    preferredRoundId: String,
+    schedule: Any,
+    nowMs: Double
+): String {
+    if (preferredRoundId.length > 0) {
+        for (r in sortedRounds) {
+            if (r.id == preferredRoundId) {
+                return preferredRoundId
+            }
+        }
+    }
+
+    if (schedule != null && isCompetitionOngoingNow(comp, schedule, nowMs)) {
+        val scheduledPick: String = pickScheduledRoundId(sortedRounds, schedule, nowMs, comp.mainEventId)
+        if (scheduledPick.length > 0) {
+            return scheduledPick
+        }
+    }
+
+    for (r in sortedRounds) {
+        if (r.state == "open") { return r.id }
+    }
+    for (r in sortedRounds) {
+        if (r.state == "locked") { return r.id }
+    }
+    if (sortedRounds.length > 0) {
+        return sortedRounds[0].id
+    }
+    return ""
+}

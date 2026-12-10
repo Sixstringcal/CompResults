@@ -21,6 +21,10 @@ import src.services.WcaApiService.jsonObj
 import src.services.WcaApiService.jsonArr
 import src.services.WcaApiService.jsonStr
 import src.services.WcaApiService.jsonInt
+import src.services.WcaApiService.fetchCompetitionSchedule
+import src.utils.WcaSchedule.parseWcifSchedule
+
+private val wcaLiveScheduleCache: Any = JSON.parse("{}")
 
 const val WCA_LIVE_GRAPHQL_URL: String = "https://live.worldcubeassociation.org"
 const val WCA_API_ORIGIN: String = "https://www.worldcubeassociation.org"
@@ -280,6 +284,58 @@ fun fetchWcaLiveCompetitionRounds(wcaLiveCompId: String): Any {
             }
             return out
         }
+}
+
+fun fetchWcaLiveCompetitionSchedule(
+    wcaLiveCompId: String,
+    fallbackStartDate: String = "",
+    fallbackEndDate: String = ""
+): Any {
+    if (wcaLiveScheduleCache.hasOwnProperty(wcaLiveCompId) && wcaLiveScheduleCache[wcaLiveCompId] != null) {
+        return wcaLiveScheduleCache[wcaLiveCompId]
+    }
+    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id wcaId startDate endDate venues { timezone rooms { activities { activityCode startTime endTime } } } } }"
+    val bodyObj: Any = JSON.parse("{}")
+    bodyObj["query"] = queryStr
+
+    val client: Any = Bibi(WCA_LIVE_GRAPHQL_URL) {
+        timeout(10_000)
+    }
+    val req: Any = client.post("/api", bodyObj)
+        .then { res -> res.body() }
+        .then { json ->
+            val dataObj: Any = jsonObj(json, "data")
+            val comp: Any = jsonObj(dataObj, "competition")
+            val parsed: Any = parseWcifSchedule(comp, fallbackStartDate, fallbackEndDate)
+            if (parsed != null && parsed.activities.length > 0) {
+                return parsed
+            }
+            val wcaId: String = jsonStr(comp, "wcaId", "")
+            if (wcaId.length > 0) {
+                return fetchCompetitionSchedule("prod", wcaId, fallbackStartDate, fallbackEndDate)
+            }
+            // Fallback query for just wcaId in case GraphQL schema rejected nested rooms/activities
+            val idBody: Any = JSON.parse("{}")
+            idBody["query"] = "{ competition(id: \"${wcaLiveCompId}\") { wcaId } }"
+            return client.post("/api", idBody)
+                .then { r2 -> r2.body() }
+                .then { j2 ->
+                    val d2: Any = jsonObj(j2, "data")
+                    val c2: Any = jsonObj(d2, "competition")
+                    val wcaId2: String = jsonStr(c2, "wcaId", "")
+                    if (wcaId2.length > 0) {
+                        return fetchCompetitionSchedule("prod", wcaId2, fallbackStartDate, fallbackEndDate)
+                    }
+                    return parsed
+                }
+                .catch { e2 -> parsed }
+        }
+        .catch { err ->
+            wcaLiveScheduleCache[wcaLiveCompId] = null
+            return null
+        }
+    wcaLiveScheduleCache[wcaLiveCompId] = req
+    return req
 }
 
 fun fetchWcaLiveRoundResults(wcaLiveRoundId: String, wcifRoundId: String, eventId: String): Any {

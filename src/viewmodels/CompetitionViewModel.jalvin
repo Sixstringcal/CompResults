@@ -10,7 +10,11 @@ import src.models.WcaModels.PodiumRoundSummary
 import src.models.WcaModels.PersonLiveOverview
 import src.utils.WcaEvents.eventRank
 import src.utils.WcaFormat.hydrateDualRoundPayload
+import src.utils.WcaSchedule.isWithinDateFetchWindow
+import src.utils.WcaSchedule.resolveInitialRoundId
 import src.services.WcaApiService.fetchCompetitionRounds
+import src.services.WcaApiService.fetchCompetitionSchedule
+import src.services.WcaApiService.withSoftTimeout
 import src.services.WcaApiService.fetchRoundResults
 import src.services.WcaApiService.fetchCompetitionPodiums
 import src.services.WcaApiService.fetchCompetitionH2h
@@ -20,6 +24,7 @@ import src.services.WcaApiService.fetchCompetitionScoretakerIds
 import src.services.WcaApiService.fetchUserRolesForCompetition
 import src.services.WcaApiService.findMyRegistrationIdInRoundPayloads
 import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionRounds
+import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionSchedule
 import src.services.ExternalPlatformsService.fetchWcaLiveRoundResults
 import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
 import src.services.ExternalPlatformsService.fetchCubingChinaViaWebSocket
@@ -439,6 +444,53 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         return ""
     }
 
+    fun fetchOptionalScheduleForComp(comp: CompetitionSummary, preferredRoundId: String): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        if (preferredRoundId.length > 0) {
+            return PromiseCtor.resolve(null)
+        }
+        val nowMs: Double = Date().getTime()
+        if (!isWithinDateFetchWindow(comp, nowMs)) {
+            return PromiseCtor.resolve(null)
+        }
+        if (comp.source == "wca_live") {
+            return withSoftTimeout(
+                fetchWcaLiveCompetitionSchedule(comp.externalId, comp.startDate, comp.endDate),
+                3000,
+                null
+            )
+        }
+        if (comp.source == "cubingchina") {
+            return withSoftTimeout(
+                fetchCompetitionSchedule("prod", comp.externalId, comp.startDate, comp.endDate),
+                3000,
+                null
+            )
+        }
+        if (comp.source == "ilr") {
+            return withSoftTimeout(
+                fetchCompetitionSchedule(this.auth.apiEnv.value, comp.id, comp.startDate, comp.endDate),
+                3000,
+                null
+            )
+        }
+        return PromiseCtor.resolve(null)
+    }
+
+    fun pickInitialRoundWithSchedule(
+        comp: CompetitionSummary,
+        sortedRounds: List<RoundInfo>,
+        preferredRoundId: String,
+        schedule: Any
+    ): String {
+        try {
+            return resolveInitialRoundId(comp, sortedRounds, preferredRoundId, schedule, Date().getTime())
+        } catch (e: Error) {
+            return this.pickInitialRoundId(sortedRounds, preferredRoundId)
+        }
+    }
+
     fun loadCompetitionDetails(comp: CompetitionSummary, preferredRoundId: String) {
         this.isLoadingComp.value = true
         this.compError.value = ""
@@ -459,27 +511,49 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             return
         }
 
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        val pSchedule: Any = this.fetchOptionalScheduleForComp(comp, preferredRoundId)
+
         if (comp.source == "wca_live") {
-            fetchWcaLiveCompetitionRounds(comp.externalId)
-                .then { rounds ->
+            PromiseCtor.all(listOf(fetchWcaLiveCompetitionRounds(comp.externalId), pSchedule))
+                .then { pair ->
+                    val activeComp: Any = this.selectedCompetition.value
+                    if (activeComp == null || activeComp.id != comp.id) {
+                        return null
+                    }
+                    val rounds: List<RoundInfo> = pair[0]
+                    val schedule: Any = pair[1]
                     val sortedRounds: List<RoundInfo> = this.sortRoundsList(rounds)
                     this.compRounds.value = sortedRounds
                     this.isLoadingComp.value = false
-                    val pick: String = this.pickInitialRoundId(sortedRounds, preferredRoundId)
+                    val pick: String = this.pickInitialRoundWithSchedule(comp, sortedRounds, preferredRoundId, schedule)
                     if (pick.length > 0) {
                         this.selectRound(pick)
                     }
+                    return null
                 }
                 .catch { err ->
+                    val activeComp: Any = this.selectedCompetition.value
+                    if (activeComp == null || activeComp.id != comp.id) {
+                        return null
+                    }
                     this.isLoadingComp.value = false
                     this.compError.value = "Failed to load WCA Live rounds (${err})."
+                    return null
                 }
             return
         }
 
         if (comp.source == "cubingchina") {
-            fetchCubingChinaResultsViaWcaV1(comp.externalId, comp.shortName)
-                .then { ccRes ->
+            PromiseCtor.all(listOf(fetchCubingChinaResultsViaWcaV1(comp.externalId, comp.shortName), pSchedule))
+                .then { pair ->
+                    val activeComp: Any = this.selectedCompetition.value
+                    if (activeComp == null || activeComp.id != comp.id) {
+                        return null
+                    }
+                    val ccRes: Any = pair[0]
+                    val schedule: Any = pair[1]
                     this.ccPayloadsCache = ccRes.payloads
                     val sortedRounds: List<RoundInfo> = this.sortRoundsList(ccRes.rounds)
                     this.compRounds.value = sortedRounds
@@ -487,20 +561,26 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     if (sortedRounds.length == 0) {
                         this.compError.value = "Results are not yet synced to WCA API for this CubingChina competition. You can stream directly via CubingChina WebSocket below or open on cubing.com."
                     } else {
-                        val pick: String = this.pickInitialRoundId(sortedRounds, preferredRoundId)
+                        val pick: String = this.pickInitialRoundWithSchedule(comp, sortedRounds, preferredRoundId, schedule)
                         if (pick.length > 0) {
                             this.selectRound(pick)
                         }
                     }
+                    return null
                 }
                 .catch { err ->
+                    val activeComp: Any = this.selectedCompetition.value
+                    if (activeComp == null || activeComp.id != comp.id) {
+                        return null
+                    }
                     this.isLoadingComp.value = false
                     this.compError.value = "CubingChina results not yet available via WCA API (${err}). Use the live WebSocket panel below or open on cubing.com."
+                    return null
                 }
             return
         }
 
-        this.fetchIlrRoundsWithRetry(comp, preferredRoundId, 0)
+        this.fetchIlrRoundsWithRetry(comp, preferredRoundId, 0, pSchedule)
 
         fetchCompetitionH2h(this.auth.apiEnv.value, comp.id)
             .then { h2h -> this.h2hRounds.value = h2h }
@@ -516,19 +596,23 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.onCompetitionDetailsLoaded()
     }
 
-    fun fetchIlrRoundsWithRetry(comp: CompetitionSummary, preferredRoundId: String, attemptNum: Int) {
+    fun fetchIlrRoundsWithRetry(comp: CompetitionSummary, preferredRoundId: String, attemptNum: Int, schedulePromise: Any) {
         val g: Any = globalThis
-        fetchCompetitionRounds(this.auth.apiEnv.value, comp.id)
-            .then { rounds ->
+        val PromiseCtor: Any = g["Promise"]
+        val pSched: Any = if (schedulePromise != null) schedulePromise else PromiseCtor.resolve(null)
+        PromiseCtor.all(listOf(fetchCompetitionRounds(this.auth.apiEnv.value, comp.id), pSched))
+            .then { pair ->
                 val activeComp: Any = this.selectedCompetition.value
                 if (activeComp == null || activeComp.id != comp.id) {
                     return null
                 }
+                val rounds: List<RoundInfo> = pair[0]
+                val schedule: Any = pair[1]
                 val sortedRounds: List<RoundInfo> = this.sortRoundsList(rounds)
                 this.compRounds.value = sortedRounds
                 this.compError.value = ""
                 this.isLoadingComp.value = false
-                val pick: String = this.pickInitialRoundId(sortedRounds, preferredRoundId)
+                val pick: String = this.pickInitialRoundWithSchedule(comp, sortedRounds, preferredRoundId, schedule)
                 if (pick.length > 0) {
                     this.selectRound(pick)
                 }
@@ -543,7 +627,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 if (errStr.includes("429") && attemptNum < 2) {
                     this.compError.value = "WCA API rate limit reached — retrying automatically..."
                     if (g.setTimeout != null) {
-                        g.setTimeout({ this.fetchIlrRoundsWithRetry(comp, preferredRoundId, attemptNum + 1) }, 1600)
+                        g.setTimeout({ this.fetchIlrRoundsWithRetry(comp, preferredRoundId, attemptNum + 1, pSched) }, 1600)
                     }
                     return null
                 }

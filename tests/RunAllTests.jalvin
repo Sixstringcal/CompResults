@@ -3,6 +3,7 @@ import tests.TestHarness.TestSuiteRunner
 import tests.TestHarness.runSequential
 import tests.WcaFormatTests.runWcaFormatTests
 import tests.WcaEventsTests.runWcaEventsTests
+import tests.WcaScheduleTests.runWcaScheduleTests
 import tests.I18nAndThemeTests.runI18nAndThemeTests
 import tests.IlrApiServiceTests.runIlrApiServiceTests
 import tests.ExternalPlatformsTests.runExternalPlatformsTests
@@ -17,6 +18,7 @@ fun main(): Any {
         listOf(
             { runWcaFormatTests(runner) },
             { runWcaEventsTests(runner) },
+            { runWcaScheduleTests(runner) },
             { runI18nAndThemeTests(runner) },
             { runIlrApiServiceTests(runner) },
             { runExternalPlatformsTests(runner) },

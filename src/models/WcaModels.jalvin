@@ -264,3 +264,19 @@ data class WcaUserSearchResult(
     val wcaId: String,
     val countryIso2: String
 )
+
+data class ScheduledActivity(
+    val roundId: String,
+    val activityCode: String,
+    val startMs: Double,
+    val endMs: Double,
+    val timezone: String,
+    val roomIndex: Int = 0
+)
+
+data class CompetitionSchedule(
+    val startDate: String,
+    val endDate: String,
+    val timezones: List<String>,
+    val activities: List<ScheduledActivity>
+)

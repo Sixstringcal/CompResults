@@ -26,6 +26,9 @@ import src.utils.WcaEvents.parseRoundNumber
 import src.utils.WcaEvents.isOfficialRecordTag
 import src.utils.WcaFormat.compareSingles
 import src.utils.WcaFormat.formatAttemptValue
+import src.utils.WcaSchedule.parseWcifSchedule
+
+private val publicWcifPromiseCache: Any = JSON.parse("{}")
 
 const val WCA_PROD_ORIGIN: String = "https://www.worldcubeassociation.org"
 const val WCA_STAGING_ORIGIN: String = "https://staging.worldcubeassociation.org"
@@ -1284,11 +1287,55 @@ fun wcaOnsiteRegistrationUrl(competitionId: String): String {
     return "https://www.worldcubeassociation.org/competitions/${encodeURIComponent(competitionId)}/registrations/add"
 }
 
-fun fetchUserRolesForCompetition(env: String, competitionId: String, userId: Int): Any {
+fun withSoftTimeout(promise: Any, timeoutMs: Int, fallbackValue: Any): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val reflectObj: Any = g["Reflect"]
+    if (PromiseCtor == null || reflectObj == null || g.setTimeout == null) {
+        return promise.catch { err -> fallbackValue }
+    }
+    val safePromise: Any = promise.catch { err -> fallbackValue }
+    val timerArgs: Any = JSON.parse("[]")
+    timerArgs.push({ resolve, reject ->
+        g.setTimeout({ resolve(fallbackValue) }, timeoutMs)
+    })
+    val timeoutPromise: Any = reflectObj.construct(PromiseCtor, timerArgs)
+    val raceList: Any = JSON.parse("[]")
+    raceList.push(safePromise)
+    raceList.push(timeoutPromise)
+    return PromiseCtor.race(raceList)
+}
+
+fun fetchPublicWcifCached(env: String, competitionId: String): Any {
+    val cacheKey: String = "${env}:${competitionId}"
+    if (publicWcifPromiseCache.hasOwnProperty(cacheKey) && publicWcifPromiseCache[cacheKey] != null) {
+        return publicWcifPromiseCache[cacheKey]
+    }
     val client: Any = createClient(env, "")
-    return client.get("/api/v0/competitions/${encodeURIComponent(competitionId)}/wcif/public")
+    val req: Any = client.get("/api/v0/competitions/${encodeURIComponent(competitionId)}/wcif/public")
         .then { res -> res.body() }
+        .catch { err ->
+            publicWcifPromiseCache[cacheKey] = null
+            throw err
+        }
+    publicWcifPromiseCache[cacheKey] = req
+    return req
+}
+
+fun fetchUserRolesForCompetition(env: String, competitionId: String, userId: Int): Any {
+    return fetchPublicWcifCached(env, competitionId)
         .then { rawWcif -> parseUserRolesFromPublicWcif(rawWcif, userId) }
+}
+
+fun fetchCompetitionSchedule(
+    env: String,
+    competitionId: String,
+    fallbackStartDate: String = "",
+    fallbackEndDate: String = ""
+): Any {
+    return fetchPublicWcifCached(env, competitionId)
+        .then { rawWcif -> parseWcifSchedule(rawWcif, fallbackStartDate, fallbackEndDate) }
+        .catch { err -> null }
 }
 
 fun buildIlrAttemptsPayload(attempts: List<LiveAttemptItem>): List<Any> {
