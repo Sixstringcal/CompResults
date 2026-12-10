@@ -3,6 +3,7 @@ import @jalvin/ui.Row
 import @jalvin/ui.Column
 import @jalvin/ui.Text
 import @jalvin/ui.Button
+import @jalvin/ui.Image
 import @jalvin/ui.Modifier
 import @jalvin/ui.TextStyle
 import src.utils.I18n.tr
@@ -20,6 +21,11 @@ component fun AuthModal(
     if (!isOpen) {
         return Box(modifier = Modifier.Default) {}
     }
+
+    val hasAvatar: Boolean = currentUser != null && currentUser.avatarUrl != null && "${currentUser.avatarUrl}".length > 0
+    val avatarSrc: String = if (hasAvatar) "${currentUser.avatarUrl}" else ""
+    val displayName: String = if (currentUser != null) "${currentUser.name}" else tr(locale, "connected")
+    val wcaIdText: String = if (currentUser != null && currentUser.wcaId.length > 0) "${currentUser.wcaId}" else ""
 
     return Box(
         modifier = Modifier.Default
@@ -45,7 +51,7 @@ component fun AuthModal(
                 .padding(22)
         ) {
             Column(modifier = Modifier.fillMaxWidth(), spacing = 16) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "start") {
                     Column(spacing = 2) {
                         Text(text = tr(locale, "staff_sign_in"), style = TextStyle.titleMedium, color = "#212121", modifier = Modifier.Default.fontWeight(500).fontSize(18))
                         Text(text = tr(locale, "staff_sign_in_desc"), style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
@@ -54,27 +60,81 @@ component fun AuthModal(
                         onClick = onClose,
                         variant = "text",
                         modifier = Modifier
-                            .padding("5px 10px")
+                            .width(28)
+                            .height(28)
+                            .padding(0)
                             .borderRadius(4)
-                            .background("var(--surface-alt, #F5F5F5)")
-                            .border("1px solid var(--border, #E0E0E0)")
+                            .background("transparent")
                             .cursor("pointer")
                     ) {
-                        Text(text = tr(locale, "close"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.fontSize(12))
+                        Text(text = "×", style = TextStyle.titleMedium, color = "#757575", modifier = Modifier.Default.fontSize(20).lineHeight("1"))
                     }
                 }
 
                 if (hasToken) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(12).background("#E8F5E9").border("1px solid #C8E6C9").borderRadius(4)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
-                            Column(spacing = 2) {
-                                Text(text = if (currentUser != null) "${currentUser.name}" else tr(locale, "connected"), style = TextStyle.bodySmall, color = "#2E7D32", modifier = Modifier.Default.fontWeight(500).fontSize(14))
-                                if (currentUser != null && currentUser.wcaId.length > 0) {
-                                    Text(text = currentUser.wcaId, style = TextStyle.bodySmall, color = "#2E7D32", modifier = Modifier.Default.fontSize(12))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding("14px 16px")
+                            .background("var(--surface-alt, #F5F5F5)")
+                            .border("1px solid var(--border, #E0E0E0)")
+                            .borderRadius(6)
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center", spacing = 12) {
+                            Row(spacing = 12, verticalAlignment = "center") {
+                                if (hasAvatar) {
+                                    Image(
+                                        src = avatarSrc,
+                                        alt = displayName,
+                                        contentScale = "crop",
+                                        modifier = Modifier
+                                            .width(40)
+                                            .height(40)
+                                            .borderRadius(999)
+                                            .border("1px solid var(--border, #E0E0E0)")
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(10)
+                                            .height(10)
+                                            .borderRadius(999)
+                                            .background("#4CAF50")
+                                    ) {}
+                                }
+                                Column(spacing = 2) {
+                                    Text(
+                                        text = displayName,
+                                        style = TextStyle.bodyMedium,
+                                        color = "var(--text, #212121)",
+                                        modifier = Modifier.Default.fontWeight(500).fontSize(14)
+                                    )
+                                    if (wcaIdText.length > 0) {
+                                        Text(
+                                            text = wcaIdText,
+                                            style = TextStyle.bodySmall,
+                                            color = "var(--text-muted, #757575)",
+                                            modifier = Modifier.Default.fontSize(12)
+                                        )
+                                    }
                                 }
                             }
-                            Button(onClick = onSignOut, variant = "text", modifier = Modifier.padding("5px 10px").borderRadius(4).background("#FFFFFF").border("1px solid #FFCDD2").cursor("pointer")) {
-                                Text(text = tr(locale, "sign_out"), style = TextStyle.labelSmall, color = "#C62828", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                            Button(
+                                onClick = onSignOut,
+                                variant = "text",
+                                modifier = Modifier
+                                    .padding("6px 12px")
+                                    .borderRadius(4)
+                                    .background("transparent")
+                                    .border("1px solid var(--danger-border, #EF9A9A)")
+                                    .cursor("pointer")
+                            ) {
+                                Text(
+                                    text = tr(locale, "sign_out"),
+                                    style = TextStyle.labelSmall,
+                                    color = "var(--danger, #C62828)",
+                                    modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                )
                             }
                         }
                     }
@@ -98,8 +158,8 @@ component fun AuthModal(
                     }
                 }
 
-                if (statusMessage.length > 0) {
-                    Text(text = statusMessage, style = TextStyle.bodySmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(13))
+                if (!hasToken && statusMessage.length > 0) {
+                    Text(text = statusMessage, style = TextStyle.bodySmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontWeight(500).fontSize(13))
                 }
 
                 Text(

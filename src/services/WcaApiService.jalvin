@@ -897,7 +897,8 @@ fun fetchMe(env: String, accessToken: String): Any {
             val meObj: Any = jsonObj(respData, "me")
             val me: Any = if (meObj != null) meObj else respData
             val avObj: Any = jsonObj(me, "avatar")
-            val avUrl: String = jsonStr(avObj, "thumb_url", "")
+            val thumbUrl: String = jsonStr(avObj, "thumb_url", "")
+            val avUrl: String = if (thumbUrl.length > 0) thumbUrl else jsonStr(avObj, "url", "")
             return AuthUser(
                 id = jsonInt(me, "id", 0),
                 name = jsonStr(me, "name", "WCA User"),

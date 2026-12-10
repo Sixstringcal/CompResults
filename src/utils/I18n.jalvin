@@ -37,8 +37,24 @@ fun detectBrowserLocale(): String {
     try {
         val g: Any = globalThis
         val nav: Any = g["navigator"]
-        if (nav != null && nav.language != null) {
-            return normalizeLocale("${nav.language}")
+        if (nav != null) {
+            val langs: Any = nav.languages
+            if (langs != null && langs.length > 0) {
+                var i: Int = 0
+                while (i < langs.length) {
+                    val rawLang: String = "${langs[i]}".toLowerCase().trim()
+                    val shortCode: String = if (rawLang.includes("-")) "${rawLang.split("-")[0]}" else if (rawLang.includes("_")) "${rawLang.split("_")[0]}" else rawLang
+                    for (loc in SUPPORTED_LOCALES) {
+                        if (loc == shortCode) {
+                            return loc
+                        }
+                    }
+                    i = i + 1
+                }
+            }
+            if (nav.language != null) {
+                return normalizeLocale("${nav.language}")
+            }
         }
     } catch (e: Error) {}
     return "en"

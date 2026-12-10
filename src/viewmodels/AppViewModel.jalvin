@@ -28,6 +28,7 @@ import src.utils.WcaFormat.parseFmcInput
 import src.utils.WcaFormat.parseMbldTimeSeconds
 import src.utils.WcaFormat.computeBest
 import src.utils.WcaFormat.computeAverage
+import src.services.WcaApiService.jsonStr
 import src.services.WcaApiService.buildOAuthImplicitUrl
 import src.services.WcaApiService.fetchLiveCompetitions
 import src.services.WcaApiService.fetchCompetitionRounds
@@ -176,15 +177,13 @@ class AppViewModel : ViewModel() {
         try {
             val gCfg: Any = globalThis
             val buildCfg: Any = gCfg["__COMPRESULTS_CONFIG__"]
-            if (buildCfg != null) {
-                val cfgClient: Any = buildCfg["oauthClientId"]
-                if (cfgClient != null && "${cfgClient}".trim().length > 0) {
-                    this.oauthClientId.value = "${cfgClient}".trim()
-                }
-                val cfgRedirect: Any = buildCfg["oauthRedirectUri"]
-                if (cfgRedirect != null && "${cfgRedirect}".trim().length > 0) {
-                    this.oauthRedirectUri.value = "${cfgRedirect}".trim()
-                }
+            val cfgClient: String = jsonStr(buildCfg, "oauthClientId", "").trim()
+            if (cfgClient.length > 0) {
+                this.oauthClientId.value = cfgClient
+            }
+            val cfgRedirect: String = jsonStr(buildCfg, "oauthRedirectUri", "").trim()
+            if (cfgRedirect.length > 0) {
+                this.oauthRedirectUri.value = cfgRedirect
             }
         } catch (e: Error) {}
         try {
@@ -541,7 +540,8 @@ class AppViewModel : ViewModel() {
         try {
             val loc: Any = window.location
             val configuredRedirect: String = this.oauthRedirectUri.value.trim()
-            val redirectUri: String = if (configuredRedirect.length > 0) configuredRedirect else "${loc.origin}${loc.pathname}"
+            val rawRedirect: String = if (configuredRedirect.length > 0) configuredRedirect else "${loc.origin}${loc.pathname}"
+            val redirectUri: String = rawRedirect.replace("://127.0.0.1", "://localhost")
             val url: String = buildOAuthImplicitUrl(this.apiEnv.value, cid, redirectUri)
             loc.href = url
         } catch (e: Error) {

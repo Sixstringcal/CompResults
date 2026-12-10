@@ -53,17 +53,18 @@ component fun LegalModal(
                         onClick = onClose,
                         variant = "text",
                         modifier = Modifier
-                            .padding("5px 10px")
+                            .width(28)
+                            .height(28)
+                            .padding(0)
                             .borderRadius(4)
-                            .background("var(--surface-alt, #F5F5F5)")
-                            .border("1px solid var(--border, #E0E0E0)")
+                            .background("transparent")
                             .cursor("pointer")
                     ) {
                         Text(
-                            text = "Close",
-                            style = TextStyle.labelSmall,
-                            color = "var(--text-secondary, #616161)",
-                            modifier = Modifier.Default.fontSize(12)
+                            text = "×",
+                            style = TextStyle.titleMedium,
+                            color = "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(20).lineHeight("1")
                         )
                     }
                 }

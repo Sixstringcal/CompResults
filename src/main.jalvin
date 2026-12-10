@@ -50,6 +50,11 @@ fun injectGlobalStyles() {
                     --accent-soft: #E3F2FD;
                     --input-bg: #FFFFFF;
                     --input-border: #CFD8DC;
+                    --success: #2E7D32;
+                    --success-bg: #E8F5E9;
+                    --success-border: #C8E6C9;
+                    --danger: #C62828;
+                    --danger-border: #EF9A9A;
                 }
 
                 :root[data-theme="dark"] {
@@ -67,6 +72,11 @@ fun injectGlobalStyles() {
                     --accent-soft: #1A3352;
                     --input-bg: #262626;
                     --input-border: #424242;
+                    --success: #81C784;
+                    --success-bg: #1B2E1E;
+                    --success-border: #2E4D32;
+                    --danger: #EF9A9A;
+                    --danger-border: #5C2B2B;
                     color-scheme: dark;
                 }
 

@@ -61,8 +61,18 @@ component fun CompetitorModalView(
                                 modifier = Modifier.Default.fontSize(12)
                             )
                         }
-                        Button(onClick = onClose, variant = "text", modifier = Modifier.padding("4px 10px").borderRadius(4).cursor("pointer")) {
-                            Text(text = "Close", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.fontSize(13))
+                        Button(
+                            onClick = onClose,
+                            variant = "text",
+                            modifier = Modifier
+                                .width(28)
+                                .height(28)
+                                .padding(0)
+                                .borderRadius(4)
+                                .background("transparent")
+                                .cursor("pointer")
+                        ) {
+                            Text(text = "×", style = TextStyle.titleMedium, color = "#757575", modifier = Modifier.Default.fontSize(20).lineHeight("1"))
                         }
                     }
 

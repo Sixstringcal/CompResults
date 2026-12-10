@@ -38,6 +38,9 @@ component fun AppHeader(
 ) {
     val authHover = useMutableInteractionSource()
     val isAuthHovered = useIsHovered(authHover)
+    val hasHeaderAvatar: Boolean = currentUser != null && currentUser.avatarUrl != null && "${currentUser.avatarUrl}".length > 0
+    val headerAvatarSrc: String = if (hasHeaderAvatar) "${currentUser.avatarUrl}" else ""
+    val headerUserLabel: String = if (currentUser != null) "${currentUser.name}" else if (hasToken) tr(locale, "connected") else tr(locale, "sign_in")
 
     return Box(
         modifier = Modifier
@@ -206,18 +209,31 @@ component fun AppHeader(
                     onClick = onOpenAuth,
                     variant = "text",
                     modifier = Modifier
-                        .padding("6px 12px")
+                        .padding(if (hasHeaderAvatar) "4px 10px 4px 6px" else "6px 12px")
                         .borderRadius(4)
                         .background(if (isAuthHovered) "rgba(255,255,255,0.18)" else "rgba(255,255,255,0.1)")
                         .cursor("pointer")
                         .hoverable(authHover)
                 ) {
-                    Text(
-                        text = if (currentUser != null) "${currentUser.name}" else if (hasToken) tr(locale, "connected") else tr(locale, "sign_in"),
-                        style = TextStyle.labelMedium,
-                        color = "#FFFFFF",
-                        modifier = Modifier.Default.fontWeight(500).fontSize(13)
-                    )
+                    Row(spacing = 7, verticalAlignment = "center") {
+                        if (hasHeaderAvatar) {
+                            Image(
+                                src = headerAvatarSrc,
+                                alt = headerUserLabel,
+                                contentScale = "crop",
+                                modifier = Modifier
+                                    .width(22)
+                                    .height(22)
+                                    .borderRadius(999)
+                            )
+                        }
+                        Text(
+                            text = headerUserLabel,
+                            style = TextStyle.labelMedium,
+                            color = "#FFFFFF",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                        )
+                    }
                 }
             }
         }
