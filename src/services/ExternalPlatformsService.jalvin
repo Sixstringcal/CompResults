@@ -196,8 +196,16 @@ fun fetchWcaLiveHomeBundle(): Any {
         .then { json -> parseWcaLiveHomeJson(json, today) }
 }
 
-fun fetchWcaLiveCompetitionRounds(wcaLiveCompId: String): Any {
-    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id name competitionEvents { id event { id name } rounds { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } open finished } } } }"
+data class WcaLiveCompDetails(
+    val rounds: List<RoundInfo>,
+    val name: String,
+    val startDate: String,
+    val endDate: String,
+    val countryIso2: String
+)
+
+fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
+    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id name startDate endDate venues { country { iso2 } } competitionEvents { id event { id name } rounds { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } open finished } } } }"
     val bodyObj: Any = JSON.parse("{}")
     bodyObj["query"] = queryStr
 
@@ -209,6 +217,15 @@ fun fetchWcaLiveCompetitionRounds(wcaLiveCompId: String): Any {
         .then { json ->
             val dataObj: Any = jsonObj(json, "data")
             val comp: Any = jsonObj(dataObj, "competition")
+            val compName: String = jsonStr(comp, "name", "")
+            val sDate: String = jsonStr(comp, "startDate", "")
+            val eDate: String = jsonStr(comp, "endDate", sDate)
+            var iso2: String = ""
+            val venues: Any = jsonArr(comp, "venues")
+            if (venues != null && venues.length > 0) {
+                val ctry: Any = jsonObj(venues[0], "country")
+                iso2 = jsonStr(ctry, "iso2", "")
+            }
             var out: List<RoundInfo> = listOf()
             val events: Any = jsonArr(comp, "competitionEvents")
             if (events != null) {
@@ -282,8 +299,18 @@ fun fetchWcaLiveCompetitionRounds(wcaLiveCompId: String): Any {
                     ei = ei + 1
                 }
             }
-            return out
+            return WcaLiveCompDetails(
+                rounds = out,
+                name = compName,
+                startDate = sDate,
+                endDate = eDate,
+                countryIso2 = iso2
+            )
         }
+}
+
+fun fetchWcaLiveCompetitionRounds(wcaLiveCompId: String): Any {
+    return fetchWcaLiveCompetitionDetails(wcaLiveCompId).then { details -> details.rounds }
 }
 
 fun fetchWcaLiveCompetitionSchedule(

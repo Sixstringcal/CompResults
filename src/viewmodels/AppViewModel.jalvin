@@ -121,6 +121,7 @@ class AppViewModel : ViewModel() {
 
     fun wireSubViewModels(): Boolean {
         this.home.isHomeActive = { this.comp.currentView.value == "home" }
+        this.home.onHomeCompetitionsLoaded = { this.comp.hydrateSelectedCompetitionFromHome() }
         this.auth.onAuthStateChanged = {
             this.comp.refreshMyCompetitionRegId()
             this.comp.refreshEditPermissionsForSelectedComp()

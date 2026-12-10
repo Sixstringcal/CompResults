@@ -2,6 +2,8 @@ import @jalvin/runtime.listOf
 import tests.TestHarness.TestSuiteRunner
 import tests.TestHarness.assertEqual
 import tests.TestHarness.assertDeepEqual
+import tests.TestHarness.makeJsonResponse
+import tests.TestHarness.sleepMs
 import tests.TestHarness.runSequential
 import src.services.ExternalPlatformsService.parseWcaLiveHomeJson
 import src.services.ExternalPlatformsService.extractCubingChinaAlias
@@ -9,6 +11,7 @@ import src.services.ExternalPlatformsService.parseCubingChinaWcaV1Results
 import src.services.ExternalPlatformsService.parseCubingChinaWsBundle
 import src.services.WcaApiService.parseRoundInfo
 import src.services.DemoDataService.demoSandbox
+import src.viewmodels.AppViewModel.AppViewModel
 
 fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
     return runSequential(
@@ -87,6 +90,49 @@ fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
                     for (r in demoSandbox.roundsInfo) {
                         assertEqual(r.displayName.length >= 0, true)
                         assertEqual(r.externalRoundId.length >= 0, true)
+                    }
+                }
+            },
+            {
+                runner.testAsync("Direct URL open of WCA Live competition (wcalive:11886) hydrates real competition name, dates, and flag instead of showing numeric ID") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+
+                    val detailsJson: Any = JSON.parse(
+                        "{\"data\":{\"competition\":{\"id\":\"11886\",\"name\":\"GAN WCA Oceanic Championship 2026\",\"startDate\":\"2026-12-10\",\"endDate\":\"2026-12-13\",\"venues\":[{\"country\":{\"iso2\":\"NZ\"}}],\"competitionEvents\":[{\"id\":\"ev1\",\"event\":{\"id\":\"333\",\"name\":\"3x3x3 Cube\"},\"rounds\":[{\"id\":\"200001\",\"number\":1,\"name\":\"First Round\",\"format\":{\"id\":\"a\",\"numberOfAttempts\":5},\"open\":true,\"finished\":false}]}]}}}"
+                    )
+                    val roundJson: Any = JSON.parse(
+                        "{\"data\":{\"round\":{\"id\":\"200001\",\"number\":1,\"name\":\"First Round\",\"format\":{\"id\":\"a\",\"numberOfAttempts\":5},\"results\":[]}}}"
+                    )
+
+                    g["fetch"] = { url, opts ->
+                        val bodyStr: String = if (opts != null && opts["body"] != null) "${opts["body"]}" else ""
+                        if (bodyStr.includes("competitionEvents")) {
+                            return PromiseCtor.resolve(makeJsonResponse(detailsJson, 200))
+                        }
+                        if (bodyStr.includes("round(id:")) {
+                            return PromiseCtor.resolve(makeJsonResponse(roundJson, 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"data\":{}}"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetitionById("wcalive:11886", "", "results")
+                    assertEqual(vm.selectedCompetition.value.name, "", "never displays raw numeric ID 11886 as placeholder while loading")
+                    assertEqual(vm.selectedCompetition.value.shortName, "", "never displays raw numeric ID as shortName while loading")
+                    return sleepMs(80).then { _ ->
+                        val c: Any = vm.selectedCompetition.value
+                        assertEqual(c.name, "GAN WCA Oceanic Championship 2026", "hydrated full name instead of 11886")
+                        assertEqual(c.shortName, "GAN WCA Oceanic Championship 2026", "hydrated shortName")
+                        assertEqual(c.startDate, "2026-12-10", "hydrated startDate")
+                        assertEqual(c.endDate, "2026-12-13", "hydrated endDate")
+                        assertEqual(c.countryIso2, "NZ", "hydrated NZ flag code")
+                        g["fetch"] = origFetch
+                        return null
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
                     }
                 }
             }

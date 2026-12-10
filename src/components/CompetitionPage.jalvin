@@ -121,12 +121,16 @@ component fun CompetitionPage() {
                 spacing = 12
             ) {
                 Column(spacing = 4) {
-                    Text(
-                        text = comp.name,
-                        style = TextStyle.headlineSmall,
-                        color = "#212121",
-                        modifier = Modifier.Default.fontWeight(500).fontSize(22)
-                    )
+                    if (comp.name.length > 0) {
+                        Text(
+                            text = comp.name,
+                            style = TextStyle.headlineSmall,
+                            color = "#212121",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(22)
+                        )
+                    } else {
+                        Box(modifier = Modifier.height(28)) {}
+                    }
                     Row(spacing = 8, wrap = true) {
                         if (comp.startDate.length > 0) {
                             Text(

@@ -43,6 +43,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
     val lastUpdatedAt = MutableStateFlow("")
 
     var isHomeActive: () -> Boolean = { true }
+    var onHomeCompetitionsLoaded: () -> Unit = {}
 
     fun findCompetitionById(compId: String): Any {
         for (c in this.inProgressComps.value) { if (c.id == compId) { return c } }
@@ -168,6 +169,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 this.upcomingComps.value = sortedUp
                 this.isLoadingHome.value = false
                 this.lastUpdatedAt.value = Date().toISOString()
+                this.onHomeCompetitionsLoaded()
 
                 val ilrInProgSorted: List<CompetitionSummary> = ilrInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
                 val ilrPastSorted: List<CompetitionSummary> = ilrPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }

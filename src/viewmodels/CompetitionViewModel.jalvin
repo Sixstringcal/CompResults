@@ -14,6 +14,7 @@ import src.utils.WcaSchedule.isWithinDateFetchWindow
 import src.utils.WcaSchedule.resolveInitialRoundId
 import src.services.WcaApiService.fetchCompetitionRounds
 import src.services.WcaApiService.fetchCompetitionSchedule
+import src.services.WcaApiService.fetchCompetitionSummary
 import src.services.WcaApiService.withSoftTimeout
 import src.services.WcaApiService.fetchRoundResults
 import src.services.WcaApiService.fetchCompetitionPodiums
@@ -23,7 +24,7 @@ import src.services.WcaApiService.hasAnyEditableStaffRole
 import src.services.WcaApiService.fetchCompetitionScoretakerIds
 import src.services.WcaApiService.fetchUserRolesForCompetition
 import src.services.WcaApiService.findMyRegistrationIdInRoundPayloads
-import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionRounds
+import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionDetails
 import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionSchedule
 import src.services.ExternalPlatformsService.fetchWcaLiveRoundResults
 import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
@@ -132,8 +133,12 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 return
             }
             val comp: Any = this.selectedCompetition.value
-            val compName: String = if (comp.shortName != null && "${comp.shortName}".length > 0) "${comp.shortName}" else "${comp.name}"
+            val compName: String = if (comp.shortName != null && "${comp.shortName}".length > 0) "${comp.shortName}" else if (comp.name != null && "${comp.name}".length > 0) "${comp.name}" else ""
             val tab: String = this.competitionTab.value
+            if (compName.length == 0) {
+                doc.title = "CompResults — Live WCA Competition Results"
+                return
+            }
             if (tab == "person" && this.selectedPerson.value != null) {
                 doc.title = "${this.selectedPerson.value.name} · ${compName} — CompResults"
             } else if (tab == "podiums") {
@@ -397,8 +402,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
 
         val summary: CompetitionSummary = CompetitionSummary(
             id = compId,
-            name = extId,
-            shortName = extId,
+            name = "",
+            shortName = "",
             startDate = "",
             endDate = "",
             city = "",
@@ -491,6 +496,62 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         }
     }
 
+    fun hydrateSelectedCompetitionMetadata(
+        compId: String,
+        name: String,
+        shortName: String,
+        startDate: String,
+        endDate: String,
+        city: String,
+        countryIso2: String,
+        mainEventId: String = ""
+    ) {
+        val cur: Any = this.selectedCompetition.value
+        if (cur == null || cur.id != compId) {
+            return
+        }
+        val nextName: String = if (name.length > 0) name else cur.name
+        val nextShort: String = if (shortName.length > 0) shortName else if (name.length > 0) name else cur.shortName
+        val nextStart: String = if (startDate.length > 0) startDate else cur.startDate
+        val nextEnd: String = if (endDate.length > 0) endDate else cur.endDate
+        val nextCity: String = if (city.length > 0) city else cur.city
+        val nextIso: String = if (countryIso2.length > 0) countryIso2 else cur.countryIso2
+        val nextMain: String = if (mainEventId.length > 0) mainEventId else cur.mainEventId
+        this.selectedCompetition.value = CompetitionSummary(
+            id = cur.id,
+            name = nextName,
+            shortName = nextShort,
+            startDate = nextStart,
+            endDate = nextEnd,
+            city = nextCity,
+            countryIso2 = nextIso,
+            eventIds = cur.eventIds,
+            mainEventId = nextMain,
+            status = cur.status,
+            source = cur.source,
+            externalId = cur.externalId,
+            externalUrl = cur.externalUrl,
+            isDemo = cur.isDemo
+        )
+        this.syncDocumentTitle()
+    }
+
+    fun hydrateSelectedCompetitionFromHome() {
+        val cur: Any = this.selectedCompetition.value
+        if (cur == null || cur.isDemo) {
+            return
+        }
+        val isPlaceholder: Boolean = cur.name.length == 0 || cur.startDate.length == 0 || cur.countryIso2.length == 0
+        if (!isPlaceholder) {
+            return
+        }
+        val found: Any = this.home.findCompetitionById(cur.id)
+        if (found != null) {
+            this.selectedCompetition.value = found
+            this.syncDocumentTitle()
+        }
+    }
+
     fun loadCompetitionDetails(comp: CompetitionSummary, preferredRoundId: String) {
         this.isLoadingComp.value = true
         this.compError.value = ""
@@ -516,18 +577,31 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         val pSchedule: Any = this.fetchOptionalScheduleForComp(comp, preferredRoundId)
 
         if (comp.source == "wca_live") {
-            PromiseCtor.all(listOf(fetchWcaLiveCompetitionRounds(comp.externalId), pSchedule))
+            PromiseCtor.all(listOf(fetchWcaLiveCompetitionDetails(comp.externalId), pSchedule))
                 .then { pair ->
                     val activeComp: Any = this.selectedCompetition.value
                     if (activeComp == null || activeComp.id != comp.id) {
                         return null
                     }
-                    val rounds: List<RoundInfo> = pair[0]
+                    val details: Any = pair[0]
                     val schedule: Any = pair[1]
-                    val sortedRounds: List<RoundInfo> = this.sortRoundsList(rounds)
+                    if (details.name.length > 0 || details.startDate.length > 0 || details.countryIso2.length > 0) {
+                        this.hydrateSelectedCompetitionMetadata(
+                            comp.id,
+                            details.name,
+                            details.name,
+                            details.startDate,
+                            details.endDate,
+                            "",
+                            details.countryIso2
+                        )
+                    }
+                    val latestComp: Any = this.selectedCompetition.value
+                    val resolvedComp: CompetitionSummary = if (latestComp != null) latestComp else comp
+                    val sortedRounds: List<RoundInfo> = this.sortRoundsList(details.rounds)
                     this.compRounds.value = sortedRounds
                     this.isLoadingComp.value = false
-                    val pick: String = this.pickInitialRoundWithSchedule(comp, sortedRounds, preferredRoundId, schedule)
+                    val pick: String = this.pickInitialRoundWithSchedule(resolvedComp, sortedRounds, preferredRoundId, schedule)
                     if (pick.length > 0) {
                         this.selectRound(pick)
                     }
@@ -543,6 +617,28 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     return null
                 }
             return
+        }
+
+        val needsSummaryHydration: Boolean = comp.name.length == 0 || comp.startDate.length == 0
+        if (needsSummaryHydration && comp.externalId.length > 0) {
+            val summaryEnv: String = if (comp.source == "cubingchina") "prod" else this.auth.apiEnv.value
+            fetchCompetitionSummary(summaryEnv, comp.externalId)
+                .then { loaded ->
+                    if (loaded != null) {
+                        this.hydrateSelectedCompetitionMetadata(
+                            comp.id,
+                            loaded.name,
+                            loaded.shortName,
+                            loaded.startDate,
+                            loaded.endDate,
+                            loaded.city,
+                            loaded.countryIso2,
+                            loaded.mainEventId
+                        )
+                    }
+                    return null
+                }
+                .catch { err -> null }
         }
 
         if (comp.source == "cubingchina") {

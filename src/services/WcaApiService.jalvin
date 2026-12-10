@@ -1338,6 +1338,24 @@ fun fetchCompetitionSchedule(
         .catch { err -> null }
 }
 
+fun fetchCompetitionSummary(env: String, competitionId: String): Any {
+    val today: String = Date().toISOString().substring(0, 10)
+    val client: Any = createClient(env, "")
+    return client.get("/api/v0/competitions/${encodeURIComponent(competitionId)}")
+        .then { res -> res.body() }
+        .then { raw ->
+            val cid: String = jsonStr(raw, "id", "")
+            if (cid.length == 0) {
+                return null
+            }
+            val sDate: String = jsonStr(raw, "start_date", "")
+            val eDate: String = jsonStr(raw, "end_date", sDate)
+            val st: String = inferCompStatusFromDates(sDate, eDate, today)
+            return parseCompetitionItem(raw, st)
+        }
+        .catch { err -> null }
+}
+
 fun buildIlrAttemptsPayload(attempts: List<LiveAttemptItem>): List<Any> {
     var payloadAttempts: List<Any> = listOf()
     for (att in attempts) {
