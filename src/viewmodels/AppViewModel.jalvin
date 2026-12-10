@@ -183,6 +183,9 @@ class AppViewModel : ViewModel() {
                     } else if (this.auth.legalModalOpen.value) {
                         this.auth.legalModalOpen.value = false
                         e.preventDefault()
+                    } else if (this.comp.mobileRoundDrawerOpen.value) {
+                        this.comp.mobileRoundDrawerOpen.value = false
+                        e.preventDefault()
                     } else if (this.auth.langMenuOpen.value) {
                         this.auth.langMenuOpen.value = false
                         e.preventDefault()

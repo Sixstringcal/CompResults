@@ -1,4 +1,6 @@
 import @jalvin/runtime.listOf
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.EventRoundGroup
 
 fun eventName(eventId: String): String {
     return when (eventId) {
@@ -388,4 +390,66 @@ fun eventIconDataUri(eventId: String, color: String): String {
         svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='18' height='18'>${eventIconInnerSvg(eventId, color)}</svg>"
     }
     return "data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"
+}
+
+fun countLiveRounds(rounds: List<RoundInfo>): Int {
+    var cnt: Int = 0
+    for (r in rounds) {
+        if (r.state == "open") {
+            cnt = cnt + 1
+        }
+    }
+    return cnt
+}
+
+fun groupRoundsByEvent(rounds: List<RoundInfo>, liveOnly: Boolean = false): List<EventRoundGroup> {
+    var evOrder: List<String> = listOf()
+    val byEvent: Any = JSON.parse("{}")
+    for (r in rounds) {
+        if (liveOnly && r.state != "open") {
+            continue
+        }
+        val key: String = r.eventId
+        if (!byEvent.hasOwnProperty(key)) {
+            evOrder = evOrder.concat(listOf(key))
+            byEvent[key] = listOf<RoundInfo>()
+        }
+        val existing: List<RoundInfo> = byEvent[key]
+        byEvent[key] = existing.concat(listOf(r))
+    }
+
+    var out: List<EventRoundGroup> = listOf()
+    for (evId in evOrder) {
+        val evRounds: List<RoundInfo> = byEvent[evId]
+        var hasLive: Boolean = false
+        for (er in evRounds) {
+            if (er.state == "open") {
+                hasLive = true
+            }
+        }
+        out = out.concat(
+            listOf(
+                EventRoundGroup(
+                    eventId = evId,
+                    rounds = evRounds,
+                    hasLive = hasLive
+                )
+            )
+        )
+    }
+    return out
+}
+
+fun compactRoundChipLabel(round: RoundInfo, totalForEvent: Int): String {
+    val isDual: Boolean = round.linkedRounds.length > 1
+    val isH2h: Boolean = round.format == "h"
+    val isFinal: Boolean = round.roundNumber == totalForEvent && !isDual
+    val base: String = if (isFinal) "Final" else "R${round.roundNumber}"
+    if (isDual) {
+        return "${base} · Dual"
+    }
+    if (isH2h) {
+        return "${base} · H2H"
+    }
+    return base
 }

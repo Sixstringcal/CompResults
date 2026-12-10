@@ -19,6 +19,14 @@ import src.utils.WcaEvents.formatDateRange
 import src.utils.WcaEvents.roundStateLabel
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaEvents.isOfficialRecordTag
+import src.utils.WcaEvents.countLiveRounds
+import src.utils.WcaEvents.groupRoundsByEvent
+import src.utils.WcaEvents.compactRoundChipLabel
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.EventRoundGroup
+import src.services.DemoDataService.demoSandbox
+import src.services.DemoDataService.demoCompetitionSummary
+import src.viewmodels.AppViewModel.AppViewModel
 
 fun runWcaEventsTests(runner: TestSuiteRunner): Any {
     return runSequential(
@@ -95,6 +103,60 @@ fun runWcaEventsTests(runner: TestSuiteRunner): Any {
                     assertEqual(isOfficialRecordTag("PR"), false)
                     assertEqual(isOfficialRecordTag("PB"), false)
                     assertEqual(isOfficialRecordTag(""), false)
+                }
+            },
+            {
+                runner.testSync("Option B event-grouped sidebar & mobile drawer helpers group rounds, filter live rounds, format compact chips, and auto-close drawer on select") {
+                    demoSandbox.reset()
+                    val demoRounds: List<RoundInfo> = demoSandbox.roundsInfo
+                    val groups: List<EventRoundGroup> = groupRoundsByEvent(demoRounds, false)
+                    assertEqual(groups.length, 5, "5 distinct events in demo")
+                    assertEqual(groups[0].eventId, "333")
+                    assertEqual(groups[0].rounds.length, 3, "333 has R1, R2, R3 grouped together")
+                    assertEqual(groups[0].hasLive, true)
+
+                    assertEqual(compactRoundChipLabel(groups[0].rounds[0], 3), "R1 · Dual")
+                    assertEqual(compactRoundChipLabel(groups[0].rounds[2], 3), "Final · H2H")
+                    assertEqual(compactRoundChipLabel(groups[1].rounds[0], 1), "Final")
+
+                    val mixed: List<RoundInfo> = listOf(
+                        RoundInfo(
+                            id = "333-r1", eventId = "333", roundNumber = 1, format = "a", state = "locked",
+                            totalCompetitors = 10, completedCompetitors = 10, timeLimitCentiseconds = 60000,
+                            cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                            linkedRounds = listOf(), participationSourceType = "registrations",
+                            advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                        ),
+                        RoundInfo(
+                            id = "333-r2", eventId = "333", roundNumber = 2, format = "a", state = "open",
+                            totalCompetitors = 8, completedCompetitors = 3, timeLimitCentiseconds = 60000,
+                            cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                            linkedRounds = listOf(), participationSourceType = "round",
+                            advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                        ),
+                        RoundInfo(
+                            id = "222-r1", eventId = "222", roundNumber = 1, format = "a", state = "locked",
+                            totalCompetitors = 10, completedCompetitors = 10, timeLimitCentiseconds = 60000,
+                            cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+                            linkedRounds = listOf(), participationSourceType = "registrations",
+                            advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+                        )
+                    )
+                    assertEqual(countLiveRounds(mixed), 1)
+                    val liveGroups: List<EventRoundGroup> = groupRoundsByEvent(mixed, true)
+                    assertEqual(liveGroups.length, 1, "liveOnly filters out events with no open rounds")
+                    assertEqual(liveGroups[0].eventId, "333")
+                    assertEqual(liveGroups[0].rounds.length, 1)
+                    assertEqual(liveGroups[0].rounds[0].id, "333-r2")
+                    assertEqual(compactRoundChipLabel(mixed[0], 2), "R1")
+                    assertEqual(compactRoundChipLabel(mixed[1], 2), "Final")
+
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "333-r1", "results")
+                    vm.comp.mobileRoundDrawerOpen.value = true
+                    vm.selectRound("666-r1")
+                    assertEqual(vm.comp.mobileRoundDrawerOpen.value, false, "selecting a round auto-closes mobile drawer")
+                    assertEqual(vm.selectedRoundId.value, "666-r1")
                 }
             }
         )

@@ -253,6 +253,85 @@ fun injectGlobalStyles() {
                 :root[data-theme="dark"] [style*="box-shadow: rgb(224, 224, 224)"] {
                     box-shadow: 0 1px 0 #333333 !important;
                 }
+
+                .comp-mobile-picker-only {
+                    display: none !important;
+                    width: 100% !important;
+                }
+                .comp-desktop-sidebar-only {
+                    display: block !important;
+                    width: 256px !important;
+                    min-width: 240px !important;
+                    flex: 0 0 256px !important;
+                }
+                .comp-desktop-sidebar {
+                    position: sticky !important;
+                    top: 68px !important;
+                    max-height: calc(100vh - 86px) !important;
+                    overflow-y: auto !important;
+                }
+                .comp-results-split {
+                    display: flex !important;
+                    flex-direction: row !important;
+                    flex-wrap: nowrap !important;
+                    align-items: flex-start !important;
+                    gap: 18px !important;
+                    width: 100% !important;
+                }
+                .comp-results-main {
+                    flex: 1 1 0% !important;
+                    min-width: 0 !important;
+                    width: 100% !important;
+                }
+                .comp-round-sheet-backdrop {
+                    position: fixed !important;
+                    top: 0 !important;
+                    right: 0 !important;
+                    bottom: 0 !important;
+                    left: 0 !important;
+                    width: 100vw !important;
+                    height: 100vh !important;
+                    background: rgba(0, 0, 0, 0.62) !important;
+                    z-index: 1100 !important;
+                    display: flex !important;
+                    flex-direction: column !important;
+                    justify-content: flex-end !important;
+                    align-items: stretch !important;
+                }
+                .comp-round-sheet {
+                    background: var(--surface, #FFFFFF) !important;
+                    border-top: 1px solid var(--border, #E0E0E0) !important;
+                    border-radius: 16px 16px 0 0 !important;
+                    max-height: 78vh !important;
+                    width: 100% !important;
+                    display: flex !important;
+                    flex-direction: column !important;
+                    align-items: stretch !important;
+                    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45) !important;
+                    overflow: hidden !important;
+                }
+                .comp-round-sheet-scroll {
+                    overflow-y: auto !important;
+                    max-height: calc(78vh - 68px) !important;
+                    width: 100% !important;
+                    -webkit-overflow-scrolling: touch;
+                    padding: 10px 14px 20px 14px !important;
+                }
+                @media (max-width: 819px) {
+                    .comp-mobile-picker-only {
+                        display: block !important;
+                    }
+                    .comp-desktop-sidebar-only {
+                        display: none !important;
+                    }
+                    .comp-results-split {
+                        flex-direction: column !important;
+                        gap: 12px !important;
+                    }
+                    .comp-main-container {
+                        padding: 14px 12px 24px 12px !important;
+                    }
+                }
             """
             doc.head.appendChild(styleEl)
         }
@@ -371,7 +450,8 @@ component fun CompResultsApp() {
                     .fillMaxWidth()
                     .maxWidth(1200)
                     .margin("0 auto")
-                    .padding("24px 20px 24px 20px"),
+                    .padding("24px 20px 24px 20px")
+                    .className("comp-main-container"),
                 spacing = 16
             ) {
                 if (currentView == "competition" && selectedCompetition != null) {

@@ -9,12 +9,17 @@ import @jalvin/ui.Input
 import @jalvin/ui.Modifier
 import @jalvin/ui.TextStyle
 import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.EventRoundGroup
 import src.models.WcaModels.RoundPayload
 import src.models.WcaModels.H2hRoundData
 import src.models.WcaModels.PodiumRoundSummary
+import src.utils.WcaEvents.eventName
 import src.utils.WcaEvents.eventShortName
 import src.utils.WcaEvents.formatDateRange
 import src.utils.WcaEvents.formatRoundLabel
+import src.utils.WcaEvents.countLiveRounds
+import src.utils.WcaEvents.groupRoundsByEvent
+import src.utils.WcaEvents.compactRoundChipLabel
 import src.components.HomePage.UnderlineTab
 import src.components.RoundResultsView.RoundResultsView
 import src.components.PodiumsView.PodiumsView
@@ -65,6 +70,596 @@ fun stateAccentColor(state: String): String {
     }
 }
 
+fun fullRoundDisplayLabel(rd: RoundInfo, totalForEv: Int): String {
+    val hasDisp: Boolean = !(!rd.displayName) && rd.displayName.length > 0
+    return if (hasDisp) rd.displayName else formatRoundLabel(rd.roundNumber, totalForEv, rd.format, rd.linkedRounds.length > 1)
+}
+
+component fun LiveDotIndicator() {
+    return Box(
+        modifier = Modifier
+            .width(6)
+            .height(6)
+            .borderRadius(999)
+            .background("var(--success, #2E7D32)")
+    ) {}
+}
+
+component fun DesktopRoundChip(
+    rd: RoundInfo,
+    totalForEv: Int,
+    isSel: Boolean,
+    locale: String,
+    onSelect: () -> Unit
+) {
+    val labelTxt: String = compactRoundChipLabel(rd, totalForEv)
+    val isLive: Boolean = rd.state == "open"
+    val fullLbl: String = fullRoundDisplayLabel(rd, totalForEv)
+    val progressTxt: String = if (rd.totalCompetitors > 0) " · ${rd.completedCompetitors}/${rd.totalCompetitors}" else ""
+    val tipTxt: String = "${eventName(rd.eventId)} · ${fullLbl} (${trRoundState(locale, rd.state)})${progressTxt}"
+
+    return Button(
+        onClick = onSelect,
+        variant = "text",
+        title = tipTxt,
+        modifier = Modifier
+            .padding("4px 8px")
+            .borderRadius(4)
+            .background(if (isSel) "var(--accent-soft, #E3F2FD)" else "var(--surface-alt, #F5F5F5)")
+            .border(if (isSel) "1px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)")
+            .cursor("pointer")
+    ) {
+        Row(spacing = 5, verticalAlignment = "center") {
+            Text(
+                text = labelTxt,
+                style = TextStyle.labelSmall,
+                color = if (isSel) "var(--accent, #1565C0)" else "var(--text-secondary, #616161)",
+                modifier = Modifier.Default.fontSize(11).fontWeight(if (isSel) 600 else 500)
+            )
+            if (isLive) {
+                LiveDotIndicator()
+            }
+        }
+    }
+}
+
+component fun DesktopEventGroupRow(
+    group: EventRoundGroup,
+    allRounds: List<RoundInfo>,
+    selectedRoundId: String,
+    locale: String,
+    onSelectRound: (String) -> Unit
+) {
+    val evTitle: String = eventName(group.eventId)
+    val totalForEv: Int = countEventRounds(allRounds, group.eventId)
+
+    return Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("8px 12px")
+            .boxShadow("0 1px 0 var(--divider, #EEEEEE)")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 6) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center",
+                spacing = 6
+            ) {
+                Text(
+                    text = evTitle,
+                    style = TextStyle.labelSmall,
+                    color = "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                )
+                if (group.hasLive) {
+                    LiveDotIndicator()
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), spacing = 5, wrap = true, verticalAlignment = "center") {
+                for (rd in group.rounds) {
+                    DesktopRoundChip(
+                        rd = rd,
+                        totalForEv = totalForEv,
+                        isSel = rd.id == selectedRoundId,
+                        locale = locale,
+                        onSelect = { onSelectRound(rd.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+component fun DesktopEventSidebar(
+    rounds: List<RoundInfo>,
+    selectedRoundId: String,
+    roundListFilter: String,
+    isLoadingComp: Boolean,
+    canScore: Boolean,
+    locale: String,
+    onSelectRound: (String) -> Unit,
+    onFilterChange: (String) -> Unit,
+    onOpenScoretaking: () -> Unit
+) {
+    val liveCount: Int = countLiveRounds(rounds)
+    val effectiveLiveOnly: Boolean = roundListFilter == "live" && liveCount > 0
+    val groups: List<EventRoundGroup> = groupRoundsByEvent(rounds, effectiveLiveOnly)
+    val totalEventCount: Int = groupRoundsByEvent(rounds, false).length
+
+    return Box(
+        modifier = Modifier
+            .className("comp-desktop-sidebar-only comp-desktop-sidebar")
+            .background("var(--surface, #FFFFFF)")
+            .border("1px solid var(--border, #E0E0E0)")
+            .borderRadius(6)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("9px 12px")
+                    .background("var(--surface-alt, #F5F5F5)")
+                    .boxShadow("0 1px 0 var(--border, #E0E0E0)")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = "spaceBetween",
+                    verticalAlignment = "center",
+                    spacing = 6
+                ) {
+                    Text(
+                        text = if (totalEventCount > 0) "Events (${totalEventCount})" else "${tr(locale, "events_rounds")} (0)",
+                        style = TextStyle.labelMedium,
+                        color = "var(--text-secondary, #616161)",
+                        modifier = Modifier.Default.fontWeight(600).fontSize(12)
+                    )
+                    if (liveCount > 0) {
+                        Row(spacing = 4, verticalAlignment = "center") {
+                            Button(
+                                onClick = { onFilterChange("all") },
+                                variant = "text",
+                                modifier = Modifier
+                                    .padding("2px 7px")
+                                    .borderRadius(10)
+                                    .background(if (!effectiveLiveOnly) "var(--accent-soft, #E3F2FD)" else "transparent")
+                                    .border(if (!effectiveLiveOnly) "1px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)")
+                                    .cursor("pointer")
+                            ) {
+                                Text(
+                                    text = "All",
+                                    style = TextStyle.labelSmall,
+                                    color = if (!effectiveLiveOnly) "var(--accent, #1565C0)" else "var(--text-muted, #757575)",
+                                    modifier = Modifier.Default.fontSize(11).fontWeight(if (!effectiveLiveOnly) 600 else 500)
+                                )
+                            }
+                            Button(
+                                onClick = { onFilterChange("live") },
+                                variant = "text",
+                                modifier = Modifier
+                                    .padding("2px 7px")
+                                    .borderRadius(10)
+                                    .background(if (effectiveLiveOnly) "var(--accent-soft, #E3F2FD)" else "transparent")
+                                    .border(if (effectiveLiveOnly) "1px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)")
+                                    .cursor("pointer")
+                            ) {
+                                Text(
+                                    text = "Live (${liveCount})",
+                                    style = TextStyle.labelSmall,
+                                    color = if (effectiveLiveOnly) "var(--accent, #1565C0)" else "var(--success, #2E7D32)",
+                                    modifier = Modifier.Default.fontSize(11).fontWeight(if (effectiveLiveOnly) 600 else 500)
+                                )
+                            }
+                        }
+                    } else if (rounds.length > 0) {
+                        Text(
+                            text = "${rounds.length} rounds",
+                            style = TextStyle.labelSmall,
+                            color = "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(11)
+                        )
+                    }
+                }
+            }
+
+            if (isLoadingComp) {
+                Box(modifier = Modifier.padding(14)) {
+                    Text(text = tr(locale, "loading_rounds"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
+                }
+            } else if (rounds.length == 0) {
+                Column(modifier = Modifier.padding(14), spacing = 8) {
+                    Text(text = tr(locale, "no_rounds_published"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
+                    if (canScore) {
+                        Button(
+                            onClick = onOpenScoretaking,
+                            variant = "text",
+                            modifier = Modifier.padding("5px 10px").borderRadius(4).background("var(--accent-soft, #E3F2FD)").cursor("pointer")
+                        ) {
+                            Text(text = "Open Scoretaking →", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                        }
+                    }
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                    for (grp in groups) {
+                        DesktopEventGroupRow(
+                            group = grp,
+                            allRounds = rounds,
+                            selectedRoundId = selectedRoundId,
+                            locale = locale,
+                            onSelectRound = onSelectRound
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+component fun MobileRoundPickerBar(
+    rounds: List<RoundInfo>,
+    activeRoundInfo: Any,
+    activeEventTotalRounds: Int,
+    isLoadingComp: Boolean,
+    canScore: Boolean,
+    locale: String,
+    onOpenDrawer: () -> Unit,
+    onOpenScoretaking: () -> Unit
+) {
+    var activeTitle: String = tr(locale, "no_rounds_published")
+    if (activeRoundInfo != null) {
+        activeTitle = "${eventShortName(activeRoundInfo.eventId)} · ${fullRoundDisplayLabel(activeRoundInfo, activeEventTotalRounds)}"
+    } else if (isLoadingComp) {
+        activeTitle = tr(locale, "loading_rounds")
+    }
+    val isLive: Boolean = activeRoundInfo != null && activeRoundInfo.state == "open"
+    val stateTxt: String = if (activeRoundInfo != null) trRoundState(locale, activeRoundInfo.state) else ""
+    var progressTxt: String = ""
+    if (activeRoundInfo != null && activeRoundInfo.totalCompetitors > 0) {
+        if (isLive) {
+            progressTxt = " · ${activeRoundInfo.completedCompetitors}/${activeRoundInfo.totalCompetitors} ${tr(locale, "entered")}"
+        } else {
+            progressTxt = " · ${activeRoundInfo.totalCompetitors} ${tr(locale, "competitors")}"
+        }
+    }
+    val subTxt: String = if (stateTxt.length > 0) "${stateTxt}${progressTxt}" else "${rounds.length} rounds"
+
+    return Box(modifier = Modifier.className("comp-mobile-picker-only")) {
+        if (rounds.length > 0) {
+            Button(
+                onClick = onOpenDrawer,
+                variant = "text",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("10px 12px")
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--accent, #1565C0)")
+                    .borderRadius(8)
+                    .cursor("pointer")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = "spaceBetween",
+                    verticalAlignment = "center",
+                    spacing = 10
+                ) {
+                    Row(spacing = 9, verticalAlignment = "center") {
+                        Row(
+                            horizontalArrangement = "center",
+                            verticalAlignment = "center",
+                            modifier = Modifier
+                                .width(28)
+                                .height(28)
+                                .borderRadius(6)
+                                .background("var(--accent-soft, #E3F2FD)")
+                        ) {
+                            Text(
+                                text = "☰",
+                                style = TextStyle.labelMedium,
+                                color = "var(--accent, #1565C0)",
+                                modifier = Modifier.Default.fontSize(14).fontWeight(700)
+                            )
+                        }
+                        Column(spacing = 2) {
+                            Text(
+                                text = activeTitle,
+                                style = TextStyle.labelMedium,
+                                color = "var(--text, #212121)",
+                                modifier = Modifier.Default.fontSize(14).fontWeight(600).textAlign("left")
+                            )
+                            Row(spacing = 5, verticalAlignment = "center") {
+                                if (isLive) {
+                                    LiveDotIndicator()
+                                }
+                                Text(
+                                    text = subTxt,
+                                    style = TextStyle.bodySmall,
+                                    color = if (isLive) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                                    modifier = Modifier.Default.fontSize(11).fontWeight(500).textAlign("left")
+                                )
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .padding("5px 9px")
+                            .borderRadius(5)
+                            .background("var(--accent-soft, #E3F2FD)")
+                    ) {
+                        Text(
+                            text = "Switch round ▾",
+                            style = TextStyle.labelSmall,
+                            color = "var(--accent, #1565C0)",
+                            modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                        )
+                    }
+                }
+            }
+        } else if (isLoadingComp) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("10px 14px")
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
+            ) {
+                Text(text = tr(locale, "loading_rounds"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("12px 14px")
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = "spaceBetween",
+                    verticalAlignment = "center",
+                    wrap = true,
+                    spacing = 8
+                ) {
+                    Text(text = tr(locale, "no_rounds_published"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
+                    if (canScore) {
+                        Button(
+                            onClick = onOpenScoretaking,
+                            variant = "text",
+                            modifier = Modifier.padding("5px 10px").borderRadius(4).background("var(--accent-soft, #E3F2FD)").cursor("pointer")
+                        ) {
+                            Text(text = "Open Scoretaking →", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component fun MobileDrawerRoundChip(
+    rd: RoundInfo,
+    totalForEv: Int,
+    isSel: Boolean,
+    locale: String,
+    onSelect: () -> Unit
+) {
+    val labelTxt: String = fullRoundDisplayLabel(rd, totalForEv)
+    val stateLabel: String = trRoundState(locale, rd.state)
+    val showState: Boolean = rd.state == "open" || rd.state == "locked" || rd.state == "ready"
+
+    return Button(
+        onClick = onSelect,
+        variant = "text",
+        modifier = Modifier
+            .padding("6px 10px")
+            .borderRadius(6)
+            .background(if (isSel) "var(--accent-soft, #E3F2FD)" else "var(--surface, #FFFFFF)")
+            .border(if (isSel) "1px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)")
+            .cursor("pointer")
+    ) {
+        Row(spacing = 6, verticalAlignment = "center") {
+            Text(
+                text = labelTxt,
+                style = TextStyle.labelSmall,
+                color = if (isSel) "var(--accent, #1565C0)" else "var(--text, #212121)",
+                modifier = Modifier.Default.fontSize(12).fontWeight(if (isSel) 600 else 500)
+            )
+            if (showState && stateLabel.length > 0) {
+                Text(
+                    text = stateLabel,
+                    style = TextStyle.labelSmall,
+                    color = stateAccentColor(rd.state),
+                    modifier = Modifier.Default.fontSize(10).fontWeight(600)
+                )
+            }
+        }
+    }
+}
+
+component fun MobileDrawerEventCard(
+    group: EventRoundGroup,
+    allRounds: List<RoundInfo>,
+    selectedRoundId: String,
+    locale: String,
+    onSelectRound: (String) -> Unit
+) {
+    val evTitle: String = eventName(group.eventId)
+    val totalForEv: Int = countEventRounds(allRounds, group.eventId)
+    val countSuffix: String = if (group.rounds.length == 1) "1 round" else "${group.rounds.length} rounds"
+
+    return Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("9px 11px")
+            .background("var(--surface-alt, #F5F5F5)")
+            .border("1px solid var(--border, #E0E0E0)")
+            .borderRadius(8)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 7) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center",
+                spacing = 8
+            ) {
+                Text(
+                    text = evTitle,
+                    style = TextStyle.labelMedium,
+                    color = "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                )
+                Text(
+                    text = countSuffix,
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-muted, #757575)",
+                    modifier = Modifier.Default.fontSize(11)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), spacing = 6, wrap = true, verticalAlignment = "center") {
+                for (rd in group.rounds) {
+                    MobileDrawerRoundChip(
+                        rd = rd,
+                        totalForEv = totalForEv,
+                        isSel = rd.id == selectedRoundId,
+                        locale = locale,
+                        onSelect = { onSelectRound(rd.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+component fun MobileRoundDrawer(
+    isOpen: Boolean,
+    rounds: List<RoundInfo>,
+    selectedRoundId: String,
+    roundListFilter: String,
+    locale: String,
+    onSelectRound: (String) -> Unit,
+    onFilterChange: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    if (!isOpen) {
+        return Box(modifier = Modifier.Default) {}
+    }
+    val liveCount: Int = countLiveRounds(rounds)
+    val effectiveLiveOnly: Boolean = roundListFilter == "live" && liveCount > 0
+    val groups: List<EventRoundGroup> = groupRoundsByEvent(rounds, effectiveLiveOnly)
+
+    return Box(modifier = Modifier.className("comp-round-sheet-backdrop")) {
+        Box(
+            modifier = Modifier.flex(1).fillMaxWidth().cursor("pointer"),
+            onClick = onClose
+        ) {}
+        Box(modifier = Modifier.className("comp-round-sheet")) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding("8px 14px 10px 14px")
+                        .boxShadow("0 1px 0 var(--border, #E0E0E0)")
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                        Box(
+                            modifier = Modifier
+                                .width(38)
+                                .height(4)
+                                .borderRadius(2)
+                                .background("var(--border, #BDBDBD)")
+                                .margin("0 auto")
+                        ) {}
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = "spaceBetween",
+                            verticalAlignment = "center",
+                            spacing = 8
+                        ) {
+                            Text(
+                                text = "${tr(locale, "events_rounds")} (${rounds.length})",
+                                style = TextStyle.labelLarge,
+                                color = "var(--text, #212121)",
+                                modifier = Modifier.Default.fontSize(15).fontWeight(600)
+                            )
+                            Row(spacing = 6, verticalAlignment = "center") {
+                                if (liveCount > 0) {
+                                    Button(
+                                        onClick = { onFilterChange("all") },
+                                        variant = "text",
+                                        modifier = Modifier
+                                            .padding("4px 10px")
+                                            .borderRadius(14)
+                                            .background(if (!effectiveLiveOnly) "var(--accent-soft, #E3F2FD)" else "var(--surface-alt, #F5F5F5)")
+                                            .border(if (!effectiveLiveOnly) "1px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)")
+                                            .cursor("pointer")
+                                    ) {
+                                        Text(
+                                            text = "All",
+                                            style = TextStyle.labelSmall,
+                                            color = if (!effectiveLiveOnly) "var(--accent, #1565C0)" else "var(--text-secondary, #616161)",
+                                            modifier = Modifier.Default.fontSize(12).fontWeight(if (!effectiveLiveOnly) 600 else 500)
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { onFilterChange("live") },
+                                        variant = "text",
+                                        modifier = Modifier
+                                            .padding("4px 10px")
+                                            .borderRadius(14)
+                                            .background(if (effectiveLiveOnly) "var(--accent-soft, #E3F2FD)" else "var(--surface-alt, #F5F5F5)")
+                                            .border(if (effectiveLiveOnly) "1px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)")
+                                            .cursor("pointer")
+                                    ) {
+                                        Text(
+                                            text = "Live (${liveCount})",
+                                            style = TextStyle.labelSmall,
+                                            color = if (effectiveLiveOnly) "var(--accent, #1565C0)" else "var(--success, #2E7D32)",
+                                            modifier = Modifier.Default.fontSize(12).fontWeight(if (effectiveLiveOnly) 600 else 500)
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = onClose,
+                                    variant = "text",
+                                    title = "Close",
+                                    modifier = Modifier
+                                        .padding("4px 9px")
+                                        .borderRadius(14)
+                                        .background("var(--surface-alt, #F5F5F5)")
+                                        .border("1px solid var(--border, #E0E0E0)")
+                                        .cursor("pointer")
+                                ) {
+                                    Text(
+                                        text = "✕",
+                                        style = TextStyle.labelSmall,
+                                        color = "var(--text-secondary, #616161)",
+                                        modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().className("comp-round-sheet-scroll")) {
+                    Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                        for (grp in groups) {
+                            MobileDrawerEventCard(
+                                group = grp,
+                                allRounds = rounds,
+                                selectedRoundId = selectedRoundId,
+                                locale = locale,
+                                onSelectRound = onSelectRound
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 component fun CompetitionPage() {
     val authVm: AuthViewModel = viewModel("auth") { appViewModel.auth }
     val compVm: CompetitionViewModel = viewModel("competition") { appViewModel.competition }
@@ -96,6 +691,8 @@ component fun CompetitionPage() {
     val isLoadingPerson: Boolean = collectAsState(compVm.isLoadingPerson)
     val myCompetitionRegId: Int = collectAsState(compVm.myCompetitionRegId)
     val canScore: Boolean = collectAsState(compVm.canEditSelectedComp)
+    val mobileRoundDrawerOpen: Boolean = collectAsState(compVm.mobileRoundDrawerOpen)
+    val roundListFilter: String = collectAsState(compVm.roundListFilter)
     val ccManualId: String = collectAsState(compVm.cubingChinaManualId)
     val ccManualEvent: String = collectAsState(compVm.cubingChinaManualEvent)
     val ccManualRound: String = collectAsState(compVm.cubingChinaManualRound)
@@ -319,134 +916,76 @@ component fun CompetitionPage() {
         } else if (competitionTab == "scoretake" && canScore) {
             ScoretakerPanel()
         } else {
-            Row(modifier = Modifier.fillMaxWidth(), spacing = 18, wrap = true, verticalAlignment = "top") {
-                Box(
-                    modifier = Modifier
-                        .width("230px")
-                        .minWidth("210px")
-                        .background("#FFFFFF")
-                        .border("1px solid #E0E0E0")
-                        .borderRadius(4)
-                        .overflow("hidden")
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding("9px 14px")
-                                .background("#F5F5F5")
-                                .boxShadow("0 1px 0 #E0E0E0")
-                        ) {
-                            Text(
-                                text = "${tr(locale, "events_rounds")} (${rounds.length})",
-                                style = TextStyle.labelMedium,
-                                color = "#616161",
-                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
-                            )
-                        }
-                        if (isLoadingComp) {
-                            Box(modifier = Modifier.padding(14)) {
-                                Text(text = tr(locale, "loading_rounds"), style = TextStyle.bodySmall, color = "#757575")
-                            }
-                        } else if (rounds.length == 0) {
-                            Column(modifier = Modifier.padding(14), spacing = 8) {
-                                Text(text = tr(locale, "no_rounds_published"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
-                                if (canScore) {
-                                    Button(
-                                        onClick = { compVm.setCompetitionTab("scoretake", true) },
-                                        variant = "text",
-                                        modifier = Modifier.padding("5px 10px").borderRadius(4).background("var(--accent-soft, #E3F2FD)").cursor("pointer")
-                                    ) {
-                                        Text(text = "Open Scoretaking →", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
-                                    }
-                                }
-                            }
-                        } else {
-                            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
-                                for (rd in rounds) {
-                                    val isSel: Boolean = rd.id == selectedRoundId
-                                    val totalForEv: Int = countEventRounds(rounds, rd.eventId)
-                                    val hasDisp: Boolean = !(!rd.displayName) && rd.displayName.length > 0
-                                    val labelTxt: String = if (hasDisp) rd.displayName else formatRoundLabel(rd.roundNumber, totalForEv, rd.format, rd.linkedRounds.length > 1)
-                                    Button(
-                                        onClick = { compVm.selectRound(rd.id) },
-                                        variant = "text",
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding("9px 14px")
-                                            .background(if (isSel) "#E3F2FD" else "#FFFFFF")
-                                            .boxShadow("0 1px 0 #EEEEEE")
-                                            .cursor("pointer")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = "spaceBetween",
-                                            verticalAlignment = "center",
-                                            spacing = 6
-                                        ) {
-                                            Column(spacing = 1) {
-                                                Text(
-                                                    text = "${eventShortName(rd.eventId)} · ${labelTxt}",
-                                                    style = TextStyle.bodySmall,
-                                                    color = if (isSel) "#1565C0" else "#212121",
-                                                    modifier = Modifier.Default.fontWeight(if (isSel) 500 else 400).fontSize(13).textAlign("left")
-                                                )
-                                                if (rd.totalCompetitors > 0) {
-                                                    Text(
-                                                        text = if (rd.state == "open") "${rd.completedCompetitors}/${rd.totalCompetitors} ${tr(locale, "entered")}" else "${rd.totalCompetitors} ${tr(locale, "competitors")}",
-                                                        style = TextStyle.bodySmall,
-                                                        color = "#9E9E9E",
-                                                        modifier = Modifier.Default.fontSize(11).textAlign("left")
-                                                    )
-                                                }
-                                            }
-                                            Text(
-                                                text = trRoundState(locale, rd.state),
-                                                style = TextStyle.labelSmall,
-                                                color = stateAccentColor(rd.state),
-                                                modifier = Modifier.Default.fontSize(11).fontWeight(500)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
+                MobileRoundPickerBar(
+                    rounds = rounds,
+                    activeRoundInfo = activeRoundInfo,
+                    activeEventTotalRounds = activeEventTotalRounds,
+                    isLoadingComp = isLoadingComp,
+                    canScore = canScore,
+                    locale = locale,
+                    onOpenDrawer = { compVm.mobileRoundDrawerOpen.value = true },
+                    onOpenScoretaking = { compVm.setCompetitionTab("scoretake", true) }
+                )
 
-                Box(modifier = Modifier.flex(1).minWidth("320px")) {
-                    RoundResultsView(
-                        payload = currentRoundPayload,
-                        roundInfo = activeRoundInfo,
-                        isFinalRound = isFinalRound,
-                        linkedPayloads = linkedPayloads,
-                        h2hData = activeH2h,
-                        isLoadingRound = isLoadingRound,
-                        locale = locale,
-                        dualViewMode = dualViewMode,
-                        h2hViewMode = h2hViewMode,
-                        showForecast = showForecast,
-                        autoRefresh = autoRefresh,
-                        lastUpdatedAt = lastUpdatedAt,
-                        competitorSearch = competitorSearch,
+                Row(modifier = Modifier.fillMaxWidth().className("comp-results-split"), spacing = 18, wrap = false, verticalAlignment = "top") {
+                    DesktopEventSidebar(
+                        rounds = rounds,
+                        selectedRoundId = selectedRoundId,
+                        roundListFilter = roundListFilter,
+                        isLoadingComp = isLoadingComp,
                         canScore = canScore,
-                        onSearchChange = { q -> compVm.competitorSearch.value = q },
-                        onDualModeChange = { m -> compVm.dualViewMode.value = m },
-                        onSelectLinkedRound = { rid -> compVm.selectRound(rid) },
-                        onH2hModeChange = { m -> compVm.h2hViewMode.value = m },
-                        onToggleForecast = { compVm.showForecast.value = !compVm.showForecast.value },
-                        onToggleAutoRefresh = { compVm.autoRefresh.value = !compVm.autoRefresh.value },
-                        onManualRefresh = { compVm.loadRoundData(comp, selectedRoundId, false) },
-                        onSelectPerson = { regId -> compVm.openPersonPage(regId, true) },
-                        onScoreCompetitor = { regId ->
-                            if (canScore) {
-                                scoreVm.selectCompetitorForScoretaking(regId, true)
-                                compVm.setCompetitionTab("scoretake", true)
-                            }
-                        }
+                        locale = locale,
+                        onSelectRound = { rid -> compVm.selectRound(rid) },
+                        onFilterChange = { f -> compVm.roundListFilter.value = f },
+                        onOpenScoretaking = { compVm.setCompetitionTab("scoretake", true) }
                     )
+
+                    Box(modifier = Modifier.className("comp-results-main")) {
+                        RoundResultsView(
+                            payload = currentRoundPayload,
+                            roundInfo = activeRoundInfo,
+                            isFinalRound = isFinalRound,
+                            linkedPayloads = linkedPayloads,
+                            h2hData = activeH2h,
+                            isLoadingRound = isLoadingRound,
+                            locale = locale,
+                            dualViewMode = dualViewMode,
+                            h2hViewMode = h2hViewMode,
+                            showForecast = showForecast,
+                            autoRefresh = autoRefresh,
+                            lastUpdatedAt = lastUpdatedAt,
+                            competitorSearch = competitorSearch,
+                            canScore = canScore,
+                            onSearchChange = { q -> compVm.competitorSearch.value = q },
+                            onDualModeChange = { m -> compVm.dualViewMode.value = m },
+                            onSelectLinkedRound = { rid -> compVm.selectRound(rid) },
+                            onH2hModeChange = { m -> compVm.h2hViewMode.value = m },
+                            onToggleForecast = { compVm.showForecast.value = !compVm.showForecast.value },
+                            onToggleAutoRefresh = { compVm.autoRefresh.value = !compVm.autoRefresh.value },
+                            onManualRefresh = { compVm.loadRoundData(comp, selectedRoundId, false) },
+                            onSelectPerson = { regId -> compVm.openPersonPage(regId, true) },
+                            onScoreCompetitor = { regId ->
+                                if (canScore) {
+                                    scoreVm.selectCompetitorForScoretaking(regId, true)
+                                    compVm.setCompetitionTab("scoretake", true)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
+
+        MobileRoundDrawer(
+            isOpen = mobileRoundDrawerOpen,
+            rounds = rounds,
+            selectedRoundId = selectedRoundId,
+            roundListFilter = roundListFilter,
+            locale = locale,
+            onSelectRound = { rid -> compVm.selectRound(rid) },
+            onFilterChange = { f -> compVm.roundListFilter.value = f },
+            onClose = { compVm.mobileRoundDrawerOpen.value = false }
+        )
     }
 }

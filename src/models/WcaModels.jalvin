@@ -280,3 +280,9 @@ data class CompetitionSchedule(
     val timezones: List<String>,
     val activities: List<ScheduledActivity>
 )
+
+data class EventRoundGroup(
+    val eventId: String,
+    val rounds: List<RoundInfo>,
+    val hasLive: Boolean
+)
