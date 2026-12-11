@@ -536,30 +536,34 @@ fun parseWcaLivePersonOverview(gqlData: Any): Any {
                 }
             }
 
-            val rankVal: Int = jsonInt(rr, "ranking", 0)
-            results = results.concat(
-                listOf(
-                    LiveResultItem(
-                        globalPos = rankVal,
-                        localPos = rankVal,
-                        registrationId = safeId,
-                        best = jsonInt(rr, "best", 0),
-                        average = jsonInt(rr, "average", 0),
-                        singleRecordTag = jsonStr(rr, "singleRecordTag", ""),
-                        averageRecordTag = jsonStr(rr, "averageRecordTag", ""),
-                        advancing = isTruthy(rr) && rr["advancing"] == true,
-                        advancingQuestionable = isTruthy(rr) && rr["advancingQuestionable"] == true,
-                        lastAttemptEnteredAt = jsonStr(rr, "enteredAt", ""),
-                        eventId = evId,
-                        roundWcifId = wcifId,
-                        attempts = atts,
-                        forecastBest = 0,
-                        forecastWorst = 0,
-                        forecastProjected = 0,
-                        hasForecast = false
+            val bestVal: Int = jsonInt(rr, "best", 0)
+            val avgVal: Int = jsonInt(rr, "average", 0)
+            if (atts.length > 0 || bestVal != 0 || avgVal != 0) {
+                val rankVal: Int = jsonInt(rr, "ranking", 0)
+                results = results.concat(
+                    listOf(
+                        LiveResultItem(
+                            globalPos = rankVal,
+                            localPos = rankVal,
+                            registrationId = safeId,
+                            best = bestVal,
+                            average = avgVal,
+                            singleRecordTag = jsonStr(rr, "singleRecordTag", ""),
+                            averageRecordTag = jsonStr(rr, "averageRecordTag", ""),
+                            advancing = isTruthy(rr) && rr["advancing"] == true,
+                            advancingQuestionable = isTruthy(rr) && rr["advancingQuestionable"] == true,
+                            lastAttemptEnteredAt = jsonStr(rr, "enteredAt", ""),
+                            eventId = evId,
+                            roundWcifId = wcifId,
+                            attempts = atts,
+                            forecastBest = 0,
+                            forecastWorst = 0,
+                            forecastProjected = 0,
+                            hasForecast = false
+                        )
                     )
                 )
-            )
+            }
             i = i + 1
         }
     }

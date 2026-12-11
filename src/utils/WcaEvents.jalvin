@@ -566,10 +566,30 @@ data class CompetitorEventResultGroup(
     val results: List<LiveResultItem>
 )
 
+fun hasEnteredResult(res: LiveResultItem): Boolean {
+    if (res == null) {
+        return false
+    }
+    if (res.best != 0 || res.average != 0) {
+        return true
+    }
+    if (res.attempts != null && res.attempts.length > 0) {
+        for (a in res.attempts) {
+            if (a != null && a.value != 0) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
 fun groupCompetitorResultsByEvent(results: List<LiveResultItem>): List<CompetitorEventResultGroup> {
     var evOrder: List<String> = listOf()
     val byEvent: Any = JSON.parse("{}")
     for (res in results) {
+        if (!hasEnteredResult(res)) {
+            continue
+        }
         val evId: String = if (res.eventId.length > 0) res.eventId else parseRoundEventId(res.roundWcifId)
         if (!byEvent.hasOwnProperty(evId)) {
             evOrder = evOrder.concat(listOf(evId))

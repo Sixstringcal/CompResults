@@ -307,13 +307,17 @@ component fun CompetitorPageView(
 ) {
     val profileUrl: String = if (person != null && person.wcaId.length > 0) wcaPersonProfileUrl(person.wcaId) else ""
     val eventGroups: List<CompetitorEventResultGroup> = if (person != null && person.results.length > 0) groupCompetitorResultsByEvent(person.results) else listOf()
+    var totalEnteredRounds: Int = 0
+    for (eg in eventGroups) {
+        totalEnteredRounds = totalEnteredRounds + eg.results.length
+    }
     val showLoading: Boolean = isLoading && person == null
     val showNotFound: Boolean = !showLoading && person == null
     val showPerson: Boolean = person != null
     val hasResults: Boolean = showPerson && eventGroups.length > 0
     val showEmptyResults: Boolean = showPerson && eventGroups.length == 0
     val hasCountry: Boolean = showPerson && person.countryIso2.length > 0
-    val personMeta: String = if (showPerson) "${if (person.wcaId.length > 0) person.wcaId else tr(locale, "newcomer")}  ·  ${tr(locale, "registrant")} #${person.registrantId}  ·  ${eventGroups.length} ${tr(locale, "events").toLowerCase()}  ·  ${person.results.length} ${if (person.results.length == 1) tr(locale, "round_singular") else tr(locale, "rounds")}" else ""
+    val personMeta: String = if (showPerson) "${if (person.wcaId.length > 0) person.wcaId else tr(locale, "newcomer")}  ·  ${tr(locale, "registrant")} #${person.registrantId}  ·  ${eventGroups.length} ${tr(locale, "events").toLowerCase()}  ·  ${totalEnteredRounds} ${if (totalEnteredRounds == 1) tr(locale, "round_singular") else tr(locale, "rounds")}" else ""
 
     return Column(modifier = Modifier.fillMaxWidth(), spacing = 14) {
         Row(

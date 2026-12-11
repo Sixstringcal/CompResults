@@ -12,6 +12,9 @@ import src.services.ExternalPlatformsService.parseCubingChinaWcaV1Results
 import src.services.ExternalPlatformsService.parseCubingChinaWsBundle
 import src.utils.WcaFormat.findTrimmedIndicesForAo5
 import src.utils.WcaEvents.groupCompetitorResultsByEvent
+import src.utils.WcaEvents.hasEnteredResult
+import src.models.WcaModels.LiveResultItem
+import src.models.WcaModels.LiveAttemptItem
 import src.services.WcaApiService.parseRoundInfo
 import src.services.DemoDataService.demoSandbox
 import src.viewmodels.AppViewModel.AppViewModel
@@ -182,6 +185,72 @@ fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
                     assertEqual(vm.competition.inspectedResult.value != null, true)
                     vm.competition.selectRound("333-r2")
                     assertEqual(vm.competition.inspectedResult.value, null, "popup clears on round switch")
+                }
+            },
+            {
+                runner.testSync("Personal results omit rounds and entire event sections with no entered solves") {
+                    val sampleNo333: Any = JSON.parse(
+                        "{\"person\":{\"id\":\"1017999\",\"registrantId\":42,\"name\":\"No Three By Three\",\"wcaId\":\"2022TEST01\",\"country\":{\"iso2\":\"US\"},\"results\":[{\"ranking\":null,\"best\":0,\"average\":0,\"advancing\":false,\"advancingQuestionable\":false,\"attempts\":[],\"round\":{\"id\":\"157001\",\"number\":1,\"format\":{\"id\":\"a\"},\"competitionEvent\":{\"event\":{\"id\":\"333\"}}}},{\"ranking\":null,\"best\":0,\"average\":0,\"advancing\":false,\"advancingQuestionable\":false,\"attempts\":[{\"result\":0},{\"result\":0}],\"round\":{\"id\":\"157002\",\"number\":2,\"format\":{\"id\":\"a\"},\"competitionEvent\":{\"event\":{\"id\":\"222\"}}}},{\"ranking\":5,\"best\":210,\"average\":245,\"advancing\":true,\"advancingQuestionable\":false,\"attempts\":[{\"result\":210},{\"result\":240},{\"result\":250},{\"result\":245},{\"result\":290}],\"round\":{\"id\":\"157003\",\"number\":1,\"format\":{\"id\":\"a\"},\"competitionEvent\":{\"event\":{\"id\":\"222\"}}}},{\"ranking\":14,\"best\":-1,\"average\":-1,\"advancing\":false,\"advancingQuestionable\":false,\"attempts\":[{\"result\":-1},{\"result\":-1},{\"result\":-1}],\"round\":{\"id\":\"157004\",\"number\":1,\"format\":{\"id\":\"m\"},\"competitionEvent\":{\"event\":{\"id\":\"333bf\"}}}}]}}"
+                    )
+                    val overview: Any = parseWcaLivePersonOverview(sampleNo333)
+                    assertEqual(overview.results.length, 2, "WCA Live overview skips empty 333-r1 and 222-r2")
+                    assertEqual(overview.results[0].roundWcifId, "222-r1")
+                    assertEqual(overview.results[1].roundWcifId, "333bf-r1", "all-DNF entered round is preserved")
+
+                    // Direct groupCompetitorResultsByEvent also filters empty ILR/demo results
+                    val empty333: LiveResultItem = LiveResultItem(
+                        globalPos = 0,
+                        localPos = 0,
+                        registrationId = 42,
+                        best = 0,
+                        average = 0,
+                        singleRecordTag = "",
+                        averageRecordTag = "",
+                        advancing = false,
+                        advancingQuestionable = false,
+                        lastAttemptEnteredAt = "",
+                        eventId = "333",
+                        roundWcifId = "333-r1",
+                        attempts = listOf()
+                    )
+                    val zeroAttempt444: LiveResultItem = LiveResultItem(
+                        globalPos = 0,
+                        localPos = 0,
+                        registrationId = 42,
+                        best = 0,
+                        average = 0,
+                        singleRecordTag = "",
+                        averageRecordTag = "",
+                        advancing = false,
+                        advancingQuestionable = false,
+                        lastAttemptEnteredAt = "",
+                        eventId = "444",
+                        roundWcifId = "444-r1",
+                        attempts = listOf(LiveAttemptItem(attemptNumber = 1, value = 0))
+                    )
+                    val partial222: LiveResultItem = LiveResultItem(
+                        globalPos = 10,
+                        localPos = 10,
+                        registrationId = 42,
+                        best = 245,
+                        average = 0,
+                        singleRecordTag = "",
+                        averageRecordTag = "",
+                        advancing = false,
+                        advancingQuestionable = false,
+                        lastAttemptEnteredAt = "",
+                        eventId = "222",
+                        roundWcifId = "222-r1",
+                        attempts = listOf(LiveAttemptItem(attemptNumber = 1, value = 245))
+                    )
+                    assertEqual(hasEnteredResult(empty333), false, "empty round has no entered result")
+                    assertEqual(hasEnteredResult(zeroAttempt444), false, "all-zero attempts has no entered result")
+                    assertEqual(hasEnteredResult(partial222), true, "single entered solve counts as entered result")
+
+                    val grouped: Any = groupCompetitorResultsByEvent(listOf(empty333, zeroAttempt444, partial222))
+                    assertEqual(grouped.length, 1, "only 222 section appears; no 333 or 444 sections")
+                    assertEqual(grouped[0].eventId, "222")
+                    assertEqual(grouped[0].results.length, 1)
                 }
             }
         )
