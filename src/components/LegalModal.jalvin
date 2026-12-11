@@ -32,10 +32,10 @@ component fun LegalModal(
     ovSt["bottom"] = "0"
     ovSt["zIndex"] = "950"
     ovSt["backgroundColor"] = "rgba(0, 0, 0, 0.55)"
-    ovSt["padding"] = "20px"
+    ovSt["padding"] = "12px"
     ovSt["overflowY"] = "auto"
     ovSt["display"] = "flex"
-    ovSt["alignItems"] = "center"
+    ovSt["alignItems"] = "flex-start"
     ovSt["justifyContent"] = "center"
     overlayProps["style"] = ovSt
 
@@ -43,11 +43,12 @@ component fun LegalModal(
         modifier = Modifier
             .fillMaxWidth()
             .maxWidth(600)
+            .margin("auto 0")
             .background("var(--surface, #FFFFFF)")
             .borderRadius(6)
             .border("1px solid var(--border, #E0E0E0)")
             .boxShadow("0 12px 32px rgba(0, 0, 0, 0.28)")
-            .padding(22)
+            .padding(20)
     ) {
         Column(spacing = 14, modifier = Modifier.fillMaxWidth()) {
             Row(

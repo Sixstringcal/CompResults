@@ -143,10 +143,10 @@ component fun AuthModal() {
     ovSt["bottom"] = "0"
     ovSt["backgroundColor"] = "rgba(0, 0, 0, 0.55)"
     ovSt["zIndex"] = "200"
-    ovSt["padding"] = "20px"
+    ovSt["padding"] = "12px"
     ovSt["overflowY"] = "auto"
     ovSt["display"] = "flex"
-    ovSt["alignItems"] = "center"
+    ovSt["alignItems"] = "flex-start"
     ovSt["justifyContent"] = "center"
     overlayProps["style"] = ovSt
 
@@ -154,11 +154,12 @@ component fun AuthModal() {
         modifier = Modifier
             .fillMaxWidth()
             .maxWidth(if (isSignedInVerified) 520 else 440)
+            .margin("auto 0")
             .background("var(--surface, #FFFFFF)")
             .border("1px solid var(--border, #E0E0E0)")
             .borderRadius(6)
             .boxShadow("0 8px 28px rgba(0, 0, 0, 0.22)")
-            .padding(22)
+            .padding(20)
     ) {
             Column(modifier = Modifier.fillMaxWidth(), spacing = 16) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "start") {

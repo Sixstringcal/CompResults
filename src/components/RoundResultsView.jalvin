@@ -122,6 +122,7 @@ component fun AttemptDetailChip(
             .border("1px solid var(--border, #E0E0E0)")
             .borderRadius(6)
             .padding("8px 4px")
+            .className("result-detail-solve-chip")
     ) {
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = "center", spacing = 3) {
             Text(
@@ -209,7 +210,7 @@ component fun ResultDetailModal(
     closeBtnProps["style"] = closeBtnStyle
     val closeBtnEl: Any = jalvinCreateElement("button", closeBtnProps, "✕")
 
-    val modalInner: Any = Column(modifier = Modifier.fillMaxWidth().padding("16px"), spacing = 14) {
+    val modalInner: Any = Column(modifier = Modifier.fillMaxWidth().padding("16px").className("result-detail-inner"), spacing = 14) {
         // Header: Rank + Name + Flag + Close X
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -264,11 +265,11 @@ component fun ResultDetailModal(
             text = subtitleText,
             style = TextStyle.bodySmall,
             color = "var(--text-secondary, #616161)",
-            modifier = Modifier.Default.fontSize(12).fontWeight(500)
+            modifier = Modifier.Default.fontSize(12).fontWeight(500).className("result-detail-subtitle")
         )
 
         // Summary Avg & Best Cards
-        Row(modifier = Modifier.fillMaxWidth(), spacing = 10) {
+        Row(modifier = Modifier.fillMaxWidth().className("result-detail-stats"), spacing = 10) {
             if (showAvg) {
                 Box(
                     modifier = Modifier
@@ -277,8 +278,9 @@ component fun ResultDetailModal(
                         .border("1px solid var(--border, #E0E0E0)")
                         .borderRadius(8)
                         .padding("10px 12px")
+                        .className("result-detail-stat-card")
                 ) {
-                    Column(spacing = 4) {
+                    Column(modifier = Modifier.fillMaxWidth().className("result-detail-stat-inner"), spacing = 4) {
                         Text(
                             text = avgTitle,
                             style = TextStyle.labelSmall,
@@ -291,7 +293,7 @@ component fun ResultDetailModal(
                                 text = avgText,
                                 style = TextStyle.titleMedium,
                                 color = if (res.average == -1) "#EF5350" else "var(--text, #212121)",
-                                modifier = Modifier.Default.fontSize(20).fontWeight(if (ranksByAvg) 700 else 600)
+                                modifier = Modifier.Default.fontSize(20).fontWeight(if (ranksByAvg) 700 else 600).className("result-detail-stat-value")
                             )
                         }
                     }
@@ -305,8 +307,9 @@ component fun ResultDetailModal(
                     .border("1px solid var(--border, #E0E0E0)")
                     .borderRadius(8)
                     .padding("10px 12px")
+                    .className("result-detail-stat-card")
             ) {
-                Column(spacing = 4) {
+                Column(modifier = Modifier.fillMaxWidth().className("result-detail-stat-inner"), spacing = 4) {
                     Text(
                         text = tr(locale, "best"),
                         style = TextStyle.labelSmall,
@@ -319,7 +322,7 @@ component fun ResultDetailModal(
                             text = bestText,
                             style = TextStyle.titleMedium,
                             color = if (res.best == -1) "#EF5350" else "var(--text, #212121)",
-                            modifier = Modifier.Default.fontSize(20).fontWeight(if (!ranksByAvg) 700 else 600)
+                            modifier = Modifier.Default.fontSize(20).fontWeight(if (!ranksByAvg) 700 else 600).className("result-detail-stat-value")
                         )
                     }
                 }
@@ -332,7 +335,7 @@ component fun ResultDetailModal(
                 text = tr(locale, "solves"),
                 style = TextStyle.labelSmall,
                 color = "var(--text-muted, #757575)",
-                modifier = Modifier.Default.fontSize(11).fontWeight(600)
+                modifier = Modifier.Default.fontSize(11).fontWeight(600).className("result-detail-solves-label")
             )
             Row(modifier = Modifier.fillMaxWidth(), spacing = 6, wrap = true) {
                 for (ai in attemptIndices) {
@@ -360,6 +363,7 @@ component fun ResultDetailModal(
                     .borderRadius(6)
                     .background("#1565C0")
                     .cursor("pointer")
+                    .className("result-detail-action-btn")
             ) {
                 Text(
                     text = "${tr(locale, "all_comp_results")} →",
@@ -381,6 +385,7 @@ component fun ResultDetailModal(
                         .background("var(--surface-alt, #F5F5F5)")
                         .border("1px solid var(--border, #E0E0E0)")
                         .cursor("pointer")
+                        .className("result-detail-action-btn")
                 ) {
                     Text(
                         text = tr(locale, "edit"),

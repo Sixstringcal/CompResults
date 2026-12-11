@@ -164,7 +164,7 @@ fun injectGlobalStyles() {
                 }
 
                 .mobile-scroll-hint {
-                    display: none;
+                    display: none !important;
                 }
 
                 @media (max-width: 560px) {
@@ -176,7 +176,7 @@ fun injectGlobalStyles() {
                         gap: 6px !important;
                     }
                     .mobile-scroll-hint {
-                        display: block;
+                        display: block !important;
                     }
                 }
 
@@ -267,7 +267,7 @@ fun injectGlobalStyles() {
                 .comp-desktop-sidebar {
                     position: sticky !important;
                     top: 68px !important;
-                    max-height: calc(100vh - 86px) !important;
+                    max-height: calc(100dvh - 86px) !important;
                     overflow-y: auto !important;
                 }
                 .comp-results-split {
@@ -289,8 +289,6 @@ fun injectGlobalStyles() {
                     right: 0 !important;
                     bottom: 0 !important;
                     left: 0 !important;
-                    width: 100vw !important;
-                    height: 100vh !important;
                     background: rgba(0, 0, 0, 0.62) !important;
                     z-index: 1100 !important;
                     display: flex !important;
@@ -302,7 +300,7 @@ fun injectGlobalStyles() {
                     background: var(--surface, #FFFFFF) !important;
                     border-top: 1px solid var(--border, #E0E0E0) !important;
                     border-radius: 16px 16px 0 0 !important;
-                    max-height: 78vh !important;
+                    max-height: 86% !important;
                     width: 100% !important;
                     display: flex !important;
                     flex-direction: column !important;
@@ -312,9 +310,11 @@ fun injectGlobalStyles() {
                 }
                 .comp-round-sheet-scroll {
                     overflow-y: auto !important;
-                    max-height: calc(78vh - 68px) !important;
+                    flex: 1 1 auto !important;
+                    min-height: 0 !important;
                     width: 100% !important;
                     -webkit-overflow-scrolling: touch;
+                    overscroll-behavior: contain;
                     padding: 10px 14px 20px 14px !important;
                 }
                 :root {
@@ -400,6 +400,9 @@ fun injectGlobalStyles() {
                 .results-tap-hint {
                     display: none !important;
                 }
+                .results-swipe-hint {
+                    display: none !important;
+                }
                 .results-row-clickable {
                     cursor: pointer !important;
                     transition: background-color 0.12s ease !important;
@@ -413,26 +416,85 @@ fun injectGlobalStyles() {
                     right: 0 !important;
                     bottom: 0 !important;
                     left: 0 !important;
-                    width: 100vw !important;
-                    height: 100vh !important;
                     background: rgba(0, 0, 0, 0.64) !important;
                     z-index: 1200 !important;
                     display: flex !important;
                     align-items: center !important;
                     justify-content: center !important;
-                    padding: 16px !important;
+                    padding: 12px !important;
+                    overflow-y: auto !important;
+                    -webkit-overflow-scrolling: touch;
+                    overscroll-behavior: contain;
                     box-sizing: border-box !important;
                 }
                 .result-detail-modal {
                     width: 100% !important;
                     max-width: 440px !important;
-                    max-height: 90vh !important;
+                    max-height: 100% !important;
                     overflow-y: auto !important;
+                    -webkit-overflow-scrolling: touch;
+                    overscroll-behavior: contain;
+                    margin: auto !important;
                     background: var(--surface, #FFFFFF) !important;
                     border: 1px solid var(--border, #E0E0E0) !important;
                     border-radius: 10px !important;
                     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45) !important;
                     display: block !important;
+                }
+                /* Short landscape viewports (e.g. Android Chrome with top address bar + bottom toolbar) */
+                @media (max-height: 500px) {
+                    .app-header-bar {
+                        position: static !important;
+                    }
+                    .header-inner-row {
+                        height: 40px !important;
+                        padding: 0 12px !important;
+                    }
+                    .comp-main-container {
+                        padding: 8px 12px 18px 12px !important;
+                    }
+                    .comp-round-sheet {
+                        max-height: 94% !important;
+                        border-radius: 12px 12px 0 0 !important;
+                    }
+                    .result-detail-backdrop {
+                        padding: 6px 10px !important;
+                    }
+                    .result-detail-modal {
+                        max-width: 620px !important;
+                        border-radius: 8px !important;
+                    }
+                    .result-detail-inner {
+                        padding: 8px 12px !important;
+                        gap: 6px !important;
+                    }
+                    .result-detail-subtitle {
+                        display: none !important;
+                    }
+                    .result-detail-stats {
+                        gap: 8px !important;
+                    }
+                    .result-detail-stat-card {
+                        padding: 5px 10px !important;
+                    }
+                    .result-detail-stat-inner {
+                        flex-direction: row !important;
+                        align-items: baseline !important;
+                        justify-content: space-between !important;
+                        gap: 8px !important;
+                    }
+                    .result-detail-stat-value {
+                        font-size: 16px !important;
+                    }
+                    .result-detail-solves-label {
+                        display: none !important;
+                    }
+                    .result-detail-solve-chip {
+                        padding: 4px 4px !important;
+                    }
+                    .result-detail-action-btn {
+                        padding: 6px 12px !important;
+                    }
                 }
                 /* Unfolded foldable / mid-width (680px - 779px): tighten solve columns so all 5 solves + Avg + Best fit with 0 scrollbar */
                 @media (min-width: 680px) and (max-width: 779px) {

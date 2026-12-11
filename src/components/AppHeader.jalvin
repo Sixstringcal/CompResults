@@ -112,6 +112,7 @@ component fun AppHeader(
             .position("sticky")
             .top(0)
             .zIndex(50)
+            .className("app-header-bar")
     ) {
         Row(
             modifier = Modifier

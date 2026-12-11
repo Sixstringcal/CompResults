@@ -280,13 +280,17 @@ component fun PopupDialogOverlay(
     ovSt["display"] = "flex"
     ovSt["alignItems"] = "center"
     ovSt["justifyContent"] = "center"
-    ovSt["padding"] = "20px"
+    ovSt["padding"] = "12px"
+    ovSt["overflowY"] = "auto"
     overlayProps["style"] = ovSt
 
     val cardProps: Any = JSON.parse("{}")
     val cardSt: Any = JSON.parse("{}")
     cardSt["width"] = "100%"
     cardSt["maxWidth"] = "440px"
+    cardSt["maxHeight"] = "100%"
+    cardSt["overflowY"] = "auto"
+    cardSt["margin"] = "auto"
     cardSt["backgroundColor"] = "var(--surface, #FFFFFF)"
     cardSt["color"] = "var(--text, #212121)"
     cardSt["border"] = "2px solid ${accentColor}"
@@ -460,14 +464,16 @@ component fun QuitCompetitorsModal(
     ovSt["display"] = "flex"
     ovSt["alignItems"] = "center"
     ovSt["justifyContent"] = "center"
-    ovSt["padding"] = "20px"
+    ovSt["padding"] = "12px"
+    ovSt["overflowY"] = "auto"
     overlayProps["style"] = ovSt
 
     val cardProps: Any = JSON.parse("{}")
     val cardSt: Any = JSON.parse("{}")
     cardSt["width"] = "100%"
     cardSt["maxWidth"] = "560px"
-    cardSt["maxHeight"] = "85vh"
+    cardSt["maxHeight"] = "100%"
+    cardSt["margin"] = "auto"
     cardSt["backgroundColor"] = "var(--surface, #FFFFFF)"
     cardSt["color"] = "var(--text, #212121)"
     cardSt["border"] = "1px solid var(--border, #E0E0E0)"
