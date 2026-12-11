@@ -1,4 +1,5 @@
 import @jalvin/runtime.listOf
+import @jalvin/runtime.jalvinCreateElement
 import @jalvin/ui.Box
 import @jalvin/ui.Row
 import @jalvin/ui.Column
@@ -10,36 +11,30 @@ import src.models.WcaModels.H2hRoundData
 import src.models.WcaModels.H2hMatchInfo
 import src.models.WcaModels.H2hSetInfo
 import src.models.WcaModels.H2hAttemptInfo
+import src.models.WcaModels.H2hCompetitorInfo
 import src.models.WcaModels.RoundPayload
 import src.models.WcaModels.LiveResultItem
 import src.models.WcaModels.LiveCompetitor
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.compareSingles
+import src.utils.H2hBracketTree.BracketStageColumn
+import src.utils.H2hBracketTree.BracketTreeLayout
+import src.utils.H2hBracketTree.stageKeyForName
+import src.utils.H2hBracketTree.buildH2hBracketTree
+import src.utils.H2hBracketTree.findMatchInTree
+import src.utils.H2hBracketTree.findFeederMatches
+import src.utils.H2hBracketTree.findNextMatch
+import src.utils.H2hBracketTree.collectSetRaceNumbers
+import src.utils.H2hBracketTree.findSetRaceValue
+import src.utils.H2hBracketTree.computeSetRaceScore
+import src.utils.H2hBracketTree.bestSingleInMatch
+import src.utils.I18n.tr
 import src.components.CountryFlag.CountryFlag
 
-fun findRaceValue(attempts: List<H2hAttemptInfo>, raceNum: Int, userId: Int): Int {
-    for (a in attempts) {
-        if (a.setAttemptNumber == raceNum && a.userId == userId) {
-            return a.value
-        }
-    }
-    return 0
-}
-
-fun collectRaceNumbers(setInfo: H2hSetInfo): List<Int> {
-    var nums: List<Int> = listOf()
-    for (a in setInfo.attempts) {
-        var exists: Boolean = false
-        for (n in nums) {
-            if (n == a.setAttemptNumber) { exists = true }
-        }
-        if (!exists) {
-            nums = nums.concat(listOf(a.setAttemptNumber))
-        }
-    }
-    return nums.slice().sort { x, y -> x - y }
-}
+const val BRACKET_NODE_WIDTH: Int = 200
+const val BRACKET_BASE_SLOT_H: Int = 104
+const val BRACKET_CONN_WIDTH: Int = 24
 
 fun findRegIdByUserId(comps: List<LiveCompetitor>, userId: Int): Int {
     if (userId <= 0) {
@@ -51,182 +46,6 @@ fun findRegIdByUserId(comps: List<LiveCompetitor>, userId: Int): Int {
         }
     }
     return 0
-}
-
-component fun H2hMatchCard(
-    match: H2hMatchInfo,
-    eventId: String,
-    competitors: List<LiveCompetitor>,
-    locale: String = "en",
-    onSelectPerson: (Int) -> Unit
-) {
-    val compA: Any = if (match.competitors.length > 0) match.competitors[0] else null
-    val compB: Any = if (match.competitors.length > 1) match.competitors[1] else null
-    val aWon: Boolean = compA != null && match.winnerUserId == compA.userId && match.winnerUserId > 0
-    val bWon: Boolean = compB != null && match.winnerUserId == compB.userId && match.winnerUserId > 0
-    val isFinal: Boolean = match.stageName == "Final"
-    val regIdA: Int = if (compA != null) findRegIdByUserId(competitors, compA.userId) else 0
-    val regIdB: Int = if (compB != null) findRegIdByUserId(competitors, compB.userId) else 0
-
-    return Box(
-        modifier = Modifier
-            .width("310px")
-            .flex(1)
-            .minWidth("270px")
-            .background("var(--surface, #FFFFFF)")
-            .border(if (isFinal) "1px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)")
-            .borderRadius(4)
-            .overflow("hidden")
-    ) {
-        Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding("7px 12px")
-                    .background(if (isFinal) "var(--accent-soft, #E3F2FD)" else "var(--surface-alt, #F5F5F5)")
-                    .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
-                horizontalArrangement = "spaceBetween",
-                verticalAlignment = "center"
-            ) {
-                Text(
-                    text = match.stageName,
-                    style = TextStyle.labelSmall,
-                    color = if (isFinal) "var(--accent, #1565C0)" else "var(--text-secondary, #616161)",
-                    modifier = Modifier.Default.fontSize(12).fontWeight(500)
-                )
-                Text(
-                    text = "Match ${match.matchNumber}",
-                    style = TextStyle.bodySmall,
-                    color = "var(--text-faint, #9E9E9E)",
-                    modifier = Modifier.Default.fontSize(11)
-                )
-            }
-
-            if (compA != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding("8px 12px")
-                        .background(if (aWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
-                        .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
-                    horizontalArrangement = "spaceBetween",
-                    verticalAlignment = "center"
-                ) {
-                    Row(spacing = 6, verticalAlignment = "center") {
-                        Button(
-                            onClick = {
-                                if (regIdA > 0) {
-                                    onSelectPerson(regIdA)
-                                }
-                            },
-                            variant = "text",
-                            modifier = Modifier.padding(0).background("transparent").cursor(if (regIdA > 0) "pointer" else "default")
-                        ) {
-                            Text(
-                                text = compA.name,
-                                style = TextStyle.bodyMedium,
-                                color = if (aWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
-                                modifier = Modifier.Default.fontWeight(if (aWon) 700 else 400).fontSize(14)
-                            )
-                        }
-                        if (compA.countryIso2.length > 0) {
-                            CountryFlag(iso2 = compA.countryIso2, locale = locale, size = 15)
-                        }
-                    }
-                    Text(
-                        text = "${match.scoreA}",
-                        style = TextStyle.bodyMedium,
-                        color = if (aWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
-                        modifier = Modifier.Default.fontWeight(700).fontSize(15)
-                    )
-                }
-            }
-
-            if (compB != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding("8px 12px")
-                        .background(if (bWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
-                        .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
-                    horizontalArrangement = "spaceBetween",
-                    verticalAlignment = "center"
-                ) {
-                    Row(spacing = 6, verticalAlignment = "center") {
-                        Button(
-                            onClick = {
-                                if (regIdB > 0) {
-                                    onSelectPerson(regIdB)
-                                }
-                            },
-                            variant = "text",
-                            modifier = Modifier.padding(0).background("transparent").cursor(if (regIdB > 0) "pointer" else "default")
-                        ) {
-                            Text(
-                                text = compB.name,
-                                style = TextStyle.bodyMedium,
-                                color = if (bWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
-                                modifier = Modifier.Default.fontWeight(if (bWon) 700 else 400).fontSize(14)
-                            )
-                        }
-                        if (compB.countryIso2.length > 0) {
-                            CountryFlag(iso2 = compB.countryIso2, locale = locale, size = 15)
-                        }
-                    }
-                    Text(
-                        text = "${match.scoreB}",
-                        style = TextStyle.bodyMedium,
-                        color = if (bWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
-                        modifier = Modifier.Default.fontWeight(700).fontSize(15)
-                    )
-                }
-            }
-
-            if (match.sets.length > 0 && compA != null && compB != null) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding("8px 12px").background("var(--surface-alt, #FAFAFA)"),
-                    spacing = 5
-                ) {
-                    for (setInfo in match.sets) {
-                        val races: List<Int> = collectRaceNumbers(setInfo)
-                        Column(modifier = Modifier.fillMaxWidth(), spacing = 2) {
-                            Text(
-                                text = "Set ${setInfo.setNumber}",
-                                style = TextStyle.bodySmall,
-                                color = "var(--text-faint, #9E9E9E)",
-                                modifier = Modifier.Default.fontSize(11).fontWeight(500)
-                            )
-                            for (rn in races) {
-                                val vA: Int = findRaceValue(setInfo.attempts, rn, compA.userId)
-                                val vB: Int = findRaceValue(setInfo.attempts, rn, compB.userId)
-                                val cmp: Int = if (vA != 0 && vB != 0) compareSingles(vA, vB) else 0
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = "spaceBetween",
-                                    verticalAlignment = "center"
-                                ) {
-                                    Text(text = "Race ${rn}", style = TextStyle.bodySmall, color = "var(--text-faint, #9E9E9E)", modifier = Modifier.Default.fontSize(12).width(46))
-                                    Text(
-                                        text = if (vA != 0) formatAttemptValue(vA, eventId, false) else "—",
-                                        style = TextStyle.bodySmall,
-                                        color = if (cmp < 0) "var(--success, #2E7D32)" else if (vA == -1) "#EF5350" else "var(--text-secondary, #616161)",
-                                        modifier = Modifier.Default.fontWeight(if (cmp < 0) 700 else 400).fontSize(13)
-                                    )
-                                    Text(text = "–", style = TextStyle.bodySmall, color = "var(--text-faint, #BDBDBD)", modifier = Modifier.Default.fontSize(12))
-                                    Text(
-                                        text = if (vB != 0) formatAttemptValue(vB, eventId, false) else "—",
-                                        style = TextStyle.bodySmall,
-                                        color = if (cmp > 0) "var(--success, #2E7D32)" else if (vB == -1) "#EF5350" else "var(--text-secondary, #616161)",
-                                        modifier = Modifier.Default.fontWeight(if (cmp > 0) 700 else 400).fontSize(13)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 fun h2hStageForRank(rank: Int, totalCompetitors: Int = 16): String {
@@ -255,15 +74,2031 @@ fun compareH2hStandings(a: LiveResultItem, b: LiveResultItem): Int {
     return compareSingles(a.best, b.best)
 }
 
+fun localizedStageLabel(stageName: String, locale: String): String {
+    val k: String = stageKeyForName(stageName)
+    return tr(locale, k)
+}
+
+fun formatMatchSummaryChip(m: H2hMatchInfo, locale: String): String {
+    val nameA: String = if (m.competitors.length > 0) m.competitors[0].name else tr(locale, "tbd")
+    val nameB: String = if (m.competitors.length > 1) m.competitors[1].name else tr(locale, "tbd")
+    val stageLbl: String = localizedStageLabel(m.stageName, locale)
+    return "${stageLbl} · M${m.matchNumber}: ${nameA} ${m.scoreA}–${m.scoreB} ${nameB}"
+}
+
+// Lightweight exact-geometry bracket connector column between two adjacent stages
+component fun BracketConnectorColumn(
+    leftCount: Int,
+    rightCount: Int,
+    treeHeight: Int
+) {
+    val colProps: Any = JSON.parse("{}")
+    val colStyle: Any = JSON.parse("{}")
+    colStyle["width"] = "var(--h2h-conn-w, 24px)"
+    colStyle["minWidth"] = "var(--h2h-conn-w, 24px)"
+    colStyle["height"] = "${treeHeight}px"
+    colStyle["display"] = "flex"
+    colStyle["flexDirection"] = "column"
+    colStyle["flexShrink"] = "0"
+    colProps["style"] = colStyle
+
+    val cells: Any = JSON.parse("[]")
+    if (rightCount > 0 && leftCount == rightCount * 2) {
+        val pairH: Double = treeHeight / rightCount
+        var i: Int = 0
+        while (i < rightCount) {
+            val forkProps: Any = JSON.parse("{}")
+            val forkStyle: Any = JSON.parse("{}")
+            forkStyle["position"] = "absolute"
+            forkStyle["left"] = "0"
+            forkStyle["top"] = "25%"
+            forkStyle["height"] = "50%"
+            forkStyle["width"] = "50%"
+            forkStyle["borderTop"] = "2px solid var(--border-strong, #BDBDBD)"
+            forkStyle["borderRight"] = "2px solid var(--border-strong, #BDBDBD)"
+            forkStyle["borderBottom"] = "2px solid var(--border-strong, #BDBDBD)"
+            forkStyle["borderRadius"] = "0 4px 4px 0"
+            forkStyle["boxSizing"] = "border-box"
+            forkProps["style"] = forkStyle
+            val forkEl: Any = jalvinCreateElement("div", forkProps)
+
+            val stemProps: Any = JSON.parse("{}")
+            val stemStyle: Any = JSON.parse("{}")
+            stemStyle["position"] = "absolute"
+            stemStyle["left"] = "50%"
+            stemStyle["top"] = "50%"
+            stemStyle["width"] = "50%"
+            stemStyle["height"] = "2px"
+            stemStyle["marginTop"] = "-1px"
+            stemStyle["backgroundColor"] = "var(--border-strong, #BDBDBD)"
+            stemProps["style"] = stemStyle
+            val stemEl: Any = jalvinCreateElement("div", stemProps)
+
+            val cellProps: Any = JSON.parse("{}")
+            val cellStyle: Any = JSON.parse("{}")
+            cellStyle["position"] = "relative"
+            cellStyle["width"] = "100%"
+            cellStyle["height"] = "${pairH}px"
+            cellStyle["boxSizing"] = "border-box"
+            cellProps["style"] = cellStyle
+            cells.push(jalvinCreateElement("div", cellProps, forkEl, stemEl))
+            i = i + 1
+        }
+    } else if (rightCount > 0) {
+        val slotH: Double = treeHeight / rightCount
+        var j: Int = 0
+        while (j < rightCount) {
+            val lineProps: Any = JSON.parse("{}")
+            val lineStyle: Any = JSON.parse("{}")
+            lineStyle["position"] = "absolute"
+            lineStyle["left"] = "0"
+            lineStyle["top"] = "50%"
+            lineStyle["width"] = "100%"
+            lineStyle["height"] = "2px"
+            lineStyle["marginTop"] = "-1px"
+            lineStyle["backgroundColor"] = "var(--border-strong, #BDBDBD)"
+            lineProps["style"] = lineStyle
+            val lineEl: Any = jalvinCreateElement("div", lineProps)
+
+            val cellProps: Any = JSON.parse("{}")
+            val cellStyle: Any = JSON.parse("{}")
+            cellStyle["position"] = "relative"
+            cellStyle["width"] = "100%"
+            cellStyle["height"] = "${slotH}px"
+            cellProps["style"] = cellStyle
+            cells.push(jalvinCreateElement("div", cellProps, lineEl))
+            j = j + 1
+        }
+    }
+
+    return jalvinCreateElement("div", colProps, cells)
+}
+
+// Single horizontal connector stem from Final into Champion trophy card
+component fun ChampionConnectorStem(treeHeight: Int) {
+    val lineProps: Any = JSON.parse("{}")
+    val lineStyle: Any = JSON.parse("{}")
+    lineStyle["position"] = "absolute"
+    lineStyle["left"] = "0"
+    lineStyle["top"] = "50%"
+    lineStyle["width"] = "100%"
+    lineStyle["height"] = "2px"
+    lineStyle["marginTop"] = "-1px"
+    lineStyle["backgroundColor"] = "var(--accent, #1565C0)"
+    lineProps["style"] = lineStyle
+    val lineEl: Any = jalvinCreateElement("div", lineProps)
+
+    val wrapProps: Any = JSON.parse("{}")
+    val wrapStyle: Any = JSON.parse("{}")
+    wrapStyle["position"] = "relative"
+    wrapStyle["width"] = "var(--h2h-champ-stem-w, 18px)"
+    wrapStyle["minWidth"] = "var(--h2h-champ-stem-w, 18px)"
+    wrapStyle["height"] = "${treeHeight}px"
+    wrapStyle["flexShrink"] = "0"
+    wrapProps["style"] = wrapStyle
+    return jalvinCreateElement("div", wrapProps, lineEl)
+}
+
+// Compact interactive bracket node card on the tournament tree
+component fun H2hBracketNodeCard(
+    match: H2hMatchInfo,
+    locale: String,
+    isAccent: Boolean,
+    onSelectMatch: (Int) -> Unit
+) {
+    val compA: Any = if (match.competitors.length > 0) match.competitors[0] else null
+    val compB: Any = if (match.competitors.length > 1) match.competitors[1] else null
+    val aWon: Boolean = compA != null && match.winnerUserId == compA.userId && match.winnerUserId > 0
+    val bWon: Boolean = compB != null && match.winnerUserId == compB.userId && match.winnerUserId > 0
+    val nameA: String = if (compA != null) compA.name else tr(locale, "tbd")
+    val nameB: String = if (compB != null) compB.name else tr(locale, "tbd")
+    val isoA: String = if (compA != null) compA.countryIso2 else ""
+    val isoB: String = if (compB != null) compB.countryIso2 else ""
+    val stageLbl: String = localizedStageLabel(match.stageName, locale)
+    val ariaLbl: String = "${stageLbl} ${tr(locale, "match")} ${match.matchNumber}: ${nameA} ${match.scoreA} - ${match.scoreB} ${nameB}"
+
+    val btnProps: Any = JSON.parse("{}")
+    btnProps["type"] = "button"
+    btnProps["aria-label"] = ariaLbl
+    btnProps["className"] = "h2h-bracket-node"
+    btnProps["onClick"] = { _ -> onSelectMatch(match.matchNumber) }
+    val btnStyle: Any = JSON.parse("{}")
+    btnStyle["width"] = "var(--h2h-node-w, 200px)"
+    btnStyle["minWidth"] = "var(--h2h-node-w, 200px)"
+    btnStyle["padding"] = "0"
+    btnStyle["margin"] = "0"
+    btnStyle["textAlign"] = "left"
+    btnStyle["background"] = "var(--surface, #FFFFFF)"
+    btnStyle["border"] = if (isAccent) "1.5px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)"
+    btnStyle["borderRadius"] = "6px"
+    btnStyle["overflow"] = "hidden"
+    btnStyle["cursor"] = "pointer"
+    btnStyle["display"] = "block"
+    btnProps["style"] = btnStyle
+
+    val inner: Any = Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+        // Micro match header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("4px 9px")
+                .background(if (isAccent) "var(--accent-soft, #E3F2FD)" else "var(--surface-alt, #F5F5F5)")
+                .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center"
+        ) {
+            Text(
+                text = "M${match.matchNumber}",
+                style = TextStyle.labelSmall,
+                color = if (isAccent) "var(--accent, #1565C0)" else "var(--text-faint, #9E9E9E)",
+                modifier = Modifier.Default.fontSize(11).fontWeight(600)
+            )
+            Text(
+                text = "▸",
+                style = TextStyle.labelSmall,
+                color = if (isAccent) "var(--accent, #1565C0)" else "var(--text-faint, #9E9E9E)",
+                modifier = Modifier.Default.fontSize(11)
+            )
+        }
+
+        // Competitor A row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("6px 9px")
+                .background(if (aWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
+                .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 6
+        ) {
+            Row(modifier = Modifier.flex(1).minWidth(0), spacing = 6, verticalAlignment = "center") {
+                if (isoA.length > 0) {
+                    CountryFlag(iso2 = isoA, locale = locale, size = 14)
+                }
+                Text(
+                    text = nameA,
+                    style = TextStyle.bodySmall,
+                    color = if (aWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default
+                        .fontWeight(if (aWon) 700 else 400)
+                        .fontSize(13)
+                        .className("h2h-node-name")
+                )
+            }
+            Text(
+                text = "${match.scoreA}",
+                style = TextStyle.bodySmall,
+                color = if (aWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                modifier = Modifier.Default.fontWeight(700).fontSize(13)
+            )
+        }
+
+        // Competitor B row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("6px 9px")
+                .background(if (bWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 6
+        ) {
+            Row(modifier = Modifier.flex(1).minWidth(0), spacing = 6, verticalAlignment = "center") {
+                if (isoB.length > 0) {
+                    CountryFlag(iso2 = isoB, locale = locale, size = 14)
+                }
+                Text(
+                    text = nameB,
+                    style = TextStyle.bodySmall,
+                    color = if (bWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default
+                        .fontWeight(if (bWon) 700 else 400)
+                        .fontSize(13)
+                        .className("h2h-node-name")
+                )
+            }
+            Text(
+                text = "${match.scoreB}",
+                style = TextStyle.bodySmall,
+                color = if (bWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                modifier = Modifier.Default.fontWeight(700).fontSize(13)
+            )
+        }
+    }
+
+    return jalvinCreateElement("button", btnProps, inner)
+}
+
+// Single stage column of vertically spaced match nodes
+component fun BracketStageColumnView(
+    col: BracketStageColumn,
+    treeHeight: Int,
+    locale: String,
+    onSelectMatch: (Int) -> Unit
+) {
+    val count: Int = if (col.matches.length > 0) col.matches.length else 1
+    val slotH: Double = treeHeight / count
+    val isFinalCol: Boolean = col.stageName == "Final"
+
+    val colProps: Any = JSON.parse("{}")
+    val colStyle: Any = JSON.parse("{}")
+    colStyle["width"] = "var(--h2h-node-w, 200px)"
+    colStyle["minWidth"] = "var(--h2h-node-w, 200px)"
+    colStyle["height"] = "${treeHeight}px"
+    colStyle["display"] = "flex"
+    colStyle["flexDirection"] = "column"
+    colStyle["flexShrink"] = "0"
+    colProps["style"] = colStyle
+
+    val slotEls: Any = JSON.parse("[]")
+    for (m in col.matches) {
+        val slotProps: Any = JSON.parse("{}")
+        val slotStyle: Any = JSON.parse("{}")
+        slotStyle["height"] = "${slotH}px"
+        slotStyle["display"] = "flex"
+        slotStyle["alignItems"] = "center"
+        slotStyle["justifyContent"] = "center"
+        slotStyle["boxSizing"] = "border-box"
+        slotProps["style"] = slotStyle
+        val cardEl: Any = H2hBracketNodeCard(
+            match = m,
+            locale = locale,
+            isAccent = isFinalCol,
+            onSelectMatch = onSelectMatch
+        )
+        slotEls.push(jalvinCreateElement("div", slotProps, cardEl))
+    }
+
+    return jalvinCreateElement("div", colProps, slotEls)
+}
+
+// Champion leaf card connected to the Final
+component fun ChampionLeafCard(
+    champion: H2hCompetitorInfo,
+    treeHeight: Int,
+    competitors: List<LiveCompetitor>,
+    locale: String,
+    onSelectPerson: (Int) -> Unit
+) {
+    val regId: Int = findRegIdByUserId(competitors, champion.userId)
+    val wrapProps: Any = JSON.parse("{}")
+    val wrapStyle: Any = JSON.parse("{}")
+    wrapStyle["width"] = "var(--h2h-champ-w, 168px)"
+    wrapStyle["minWidth"] = "var(--h2h-champ-w, 168px)"
+    wrapStyle["height"] = "${treeHeight}px"
+    wrapStyle["display"] = "flex"
+    wrapStyle["alignItems"] = "center"
+    wrapStyle["flexShrink"] = "0"
+    wrapProps["style"] = wrapStyle
+
+    val cardEl: Any = Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background("var(--h2h-win-bg, #F1F8E9)")
+            .border("1.5px solid var(--success, #2E7D32)")
+            .borderRadius(6)
+            .padding("10px 12px")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 4) {
+            Text(
+                text = "★ ${tr(locale, "champion")}",
+                style = TextStyle.labelSmall,
+                color = "var(--success, #2E7D32)",
+                modifier = Modifier.Default.fontSize(11).fontWeight(700)
+            )
+            Row(spacing = 6, verticalAlignment = "center") {
+                if (champion.countryIso2.length > 0) {
+                    CountryFlag(iso2 = champion.countryIso2, locale = locale, size = 16)
+                }
+                Button(
+                    onClick = {
+                        if (regId > 0) {
+                            onSelectPerson(regId)
+                        }
+                    },
+                    variant = "text",
+                    modifier = Modifier.padding(0).background("transparent").cursor(if (regId > 0) "pointer" else "default")
+                ) {
+                    Text(
+                        text = champion.name,
+                        style = TextStyle.bodyMedium,
+                        color = "var(--text, #212121)",
+                        modifier = Modifier.Default.fontWeight(700).fontSize(14)
+                    )
+                }
+            }
+        }
+    }
+
+    return jalvinCreateElement("div", wrapProps, cardEl)
+}
+
+// Single race row inside a Set breakdown card
+component fun H2hRaceRow(
+    raceNum: Int,
+    vA: Int,
+    vB: Int,
+    eventId: String,
+    locale: String
+) {
+    val cmp: Int = if (vA != 0 && vB != 0) compareSingles(vA, vB) else 0
+    val textA: String = if (vA != 0) formatAttemptValue(vA, eventId, false) else "—"
+    val textB: String = if (vB != 0) formatAttemptValue(vB, eventId, false) else "—"
+    val colorA: String = if (cmp < 0) "var(--success, #2E7D32)" else if (vA == -1) "#EF5350" else "var(--text-secondary, #616161)"
+    val colorB: String = if (cmp > 0) "var(--success, #2E7D32)" else if (vB == -1) "#EF5350" else "var(--text-secondary, #616161)"
+
+    return Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("4px 0")
+            .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
+        horizontalArrangement = "spaceBetween",
+        verticalAlignment = "center",
+        spacing = 8
+    ) {
+        Text(
+            text = "${tr(locale, "race")} ${raceNum}",
+            style = TextStyle.bodySmall,
+            color = "var(--text-faint, #9E9E9E)",
+            modifier = Modifier.Default.fontSize(12).width(58)
+        )
+        Row(modifier = Modifier.flex(1), horizontalArrangement = "center", verticalAlignment = "center", spacing = 14) {
+            Text(
+                text = textA,
+                style = TextStyle.bodySmall,
+                color = colorA,
+                modifier = Modifier.Default.fontWeight(if (cmp < 0) 700 else 400).fontSize(14).width(54).textAlign("right")
+            )
+            Text(
+                text = "–",
+                style = TextStyle.bodySmall,
+                color = "var(--text-faint, #BDBDBD)",
+                modifier = Modifier.Default.fontSize(12)
+            )
+            Text(
+                text = textB,
+                style = TextStyle.bodySmall,
+                color = colorB,
+                modifier = Modifier.Default.fontWeight(if (cmp > 0) 700 else 400).fontSize(14).width(54).textAlign("left")
+            )
+        }
+    }
+}
+
+// Single Set breakdown card inside Match Detail
+component fun H2hSetCard(
+    setInfo: H2hSetInfo,
+    userA: Int,
+    userB: Int,
+    eventId: String,
+    locale: String
+) {
+    val races: List<Int> = collectSetRaceNumbers(setInfo)
+    val setScore: Any = computeSetRaceScore(setInfo, userA, userB)
+    val winsA: Int = setScore["winsA"]
+    val winsB: Int = setScore["winsB"]
+
+    return Box(
+        modifier = Modifier
+            .flex(1)
+            .minWidth("240px")
+            .background("var(--surface, #FFFFFF)")
+            .border("1px solid var(--border, #E0E0E0)")
+            .borderRadius(6)
+            .overflow("hidden")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("8px 12px")
+                    .background("var(--surface-alt, #F5F5F5)")
+                    .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "center"
+            ) {
+                Text(
+                    text = "${tr(locale, "set_label")} ${setInfo.setNumber}",
+                    style = TextStyle.labelSmall,
+                    color = "var(--text, #212121)",
+                    modifier = Modifier.Default.fontSize(13).fontWeight(600)
+                )
+                Text(
+                    text = "${winsA} – ${winsB}",
+                    style = TextStyle.labelSmall,
+                    color = "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(700)
+                )
+            }
+
+            Column(modifier = Modifier.fillMaxWidth().padding("8px 12px"), spacing = 6) {
+                for (rn in races) {
+                    H2hRaceRow(
+                        raceNum = rn,
+                        vA = findSetRaceValue(setInfo.attempts, rn, userA),
+                        vB = findSetRaceValue(setInfo.attempts, rn, userB),
+                        eventId = eventId,
+                        locale = locale
+                    )
+                }
+            }
+        }
+    }
+}
+
+// Drill-down Match Detail View when a user clicks into any bracket match
+component fun H2hMatchDetailView(
+    match: H2hMatchInfo,
+    tree: BracketTreeLayout,
+    eventId: String,
+    competitors: List<LiveCompetitor>,
+    locale: String,
+    onBackToBracket: () -> Unit,
+    onSelectMatch: (Int) -> Unit,
+    onSelectPerson: (Int) -> Unit
+) {
+    val compA: Any = if (match.competitors.length > 0) match.competitors[0] else null
+    val compB: Any = if (match.competitors.length > 1) match.competitors[1] else null
+    val userA: Int = if (compA != null) compA.userId else 0
+    val userB: Int = if (compB != null) compB.userId else 0
+    val aWon: Boolean = compA != null && match.winnerUserId == compA.userId && match.winnerUserId > 0
+    val bWon: Boolean = compB != null && match.winnerUserId == compB.userId && match.winnerUserId > 0
+    val regIdA: Int = if (compA != null) findRegIdByUserId(competitors, compA.userId) else 0
+    val regIdB: Int = if (compB != null) findRegIdByUserId(competitors, compB.userId) else 0
+    val nameA: String = if (compA != null) compA.name else tr(locale, "tbd")
+    val nameB: String = if (compB != null) compB.name else tr(locale, "tbd")
+    val isoA: String = if (compA != null) compA.countryIso2 else ""
+    val isoB: String = if (compB != null) compB.countryIso2 else ""
+    val bestA: Int = if (compA != null) bestSingleInMatch(match, compA.userId) else 0
+    val bestB: Int = if (compB != null) bestSingleInMatch(match, compB.userId) else 0
+    val stageLbl: String = localizedStageLabel(match.stageName, locale)
+    val feeders: List<H2hMatchInfo> = findFeederMatches(tree, match.matchNumber)
+    val nextMatch: Any = findNextMatch(tree, match.matchNumber)
+    val hasNext: Boolean = nextMatch != null
+    val nextMatchNum: Int = if (nextMatch != null) nextMatch.matchNumber else 0
+    val nextMatchChip: String = if (nextMatch != null) formatMatchSummaryChip(nextMatch, locale) else ""
+    val showSets: Boolean = match.sets.length > 0 && compA != null && compB != null
+    val showWalkover: Boolean = match.sets.length == 0 && match.winnerUserId > 0
+    val showTraversal: Boolean = feeders.length > 0 || hasNext
+
+    return Column(modifier = Modifier.fillMaxWidth(), spacing = 14) {
+        // Breadcrumb bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            wrap = true,
+            spacing = 8
+        ) {
+            Button(
+                onClick = onBackToBracket,
+                variant = "text",
+                modifier = Modifier
+                    .padding("6px 12px")
+                    .borderRadius(4)
+                    .background("var(--surface-alt, #F5F5F5)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .cursor("pointer")
+            ) {
+                Text(
+                    text = "← ${tr(locale, "back_to_bracket")}",
+                    style = TextStyle.labelSmall,
+                    color = "var(--accent, #1565C0)",
+                    modifier = Modifier.Default.fontSize(13).fontWeight(600)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .padding("4px 10px")
+                    .borderRadius(4)
+                    .background("var(--accent-soft, #E3F2FD)")
+            ) {
+                Text(
+                    text = "${stageLbl} · ${tr(locale, "match")} ${match.matchNumber}",
+                    style = TextStyle.labelSmall,
+                    color = "var(--accent, #1565C0)",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                )
+            }
+        }
+
+        // Head-to-Head Hero Scoreboard Card (Desktop 3-col + Mobile 2-row stacked)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background("var(--surface, #FFFFFF)")
+                .border("1px solid var(--border, #E0E0E0)")
+                .borderRadius(6)
+                .overflow("hidden")
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                Row(
+                    modifier = Modifier.className("h2h-hero-desktop"),
+                    verticalAlignment = "stretch",
+                    spacing = 0
+                ) {
+                    // Competitor A pane
+                    Box(
+                        modifier = Modifier
+                            .flex(1)
+                            .minWidth("200px")
+                            .padding("16px 18px")
+                            .background(if (aWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth(), spacing = 6) {
+                            Row(spacing = 8, verticalAlignment = "center", wrap = true) {
+                                if (isoA.length > 0) {
+                                    CountryFlag(iso2 = isoA, locale = locale, size = 18)
+                                }
+                                Button(
+                                    onClick = {
+                                        if (regIdA > 0) {
+                                            onSelectPerson(regIdA)
+                                        }
+                                    },
+                                    variant = "text",
+                                    modifier = Modifier.padding(0).background("transparent").cursor(if (regIdA > 0) "pointer" else "default")
+                                ) {
+                                    Text(
+                                        text = nameA,
+                                        style = TextStyle.titleSmall,
+                                        color = "var(--text, #212121)",
+                                        modifier = Modifier.Default.fontWeight(if (aWon) 700 else 500).fontSize(16)
+                                    )
+                                }
+                            }
+                            if (bestA > 0) {
+                                Text(
+                                    text = "${tr(locale, "best_in_match")}: ${formatAttemptValue(bestA, eventId, false)}",
+                                    style = TextStyle.bodySmall,
+                                    color = "var(--text-muted, #757575)",
+                                    modifier = Modifier.Default.fontSize(12)
+                                )
+                            }
+                            if (regIdA > 0) {
+                                Button(
+                                    onClick = { onSelectPerson(regIdA) },
+                                    variant = "text",
+                                    modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                                ) {
+                                    Text(
+                                        text = "${tr(locale, "view_profile_results")} →",
+                                        style = TextStyle.labelSmall,
+                                        color = "var(--accent, #1565C0)",
+                                        modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Center Score
+                    Box(
+                        modifier = Modifier
+                            .padding("16px 22px")
+                            .background("var(--surface-alt, #F5F5F5)"),
+                        contentAlignment = "center"
+                    ) {
+                        Column(horizontalAlignment = "center", spacing = 4) {
+                            Row(spacing = 10, verticalAlignment = "center") {
+                                Text(
+                                    text = "${match.scoreA}",
+                                    style = TextStyle.titleMedium,
+                                    color = if (aWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                                    modifier = Modifier.Default.fontSize(26).fontWeight(700)
+                                )
+                                Text(
+                                    text = "–",
+                                    style = TextStyle.titleMedium,
+                                    color = "var(--text-faint, #9E9E9E)",
+                                    modifier = Modifier.Default.fontSize(20)
+                                )
+                                Text(
+                                    text = "${match.scoreB}",
+                                    style = TextStyle.titleMedium,
+                                    color = if (bWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                                    modifier = Modifier.Default.fontSize(26).fontWeight(700)
+                                )
+                            }
+                            if (showWalkover) {
+                                Text(
+                                    text = tr(locale, "walkover"),
+                                    style = TextStyle.labelSmall,
+                                    color = "var(--text-muted, #757575)",
+                                    modifier = Modifier.Default.fontSize(11)
+                                )
+                            }
+                        }
+                    }
+
+                    // Competitor B pane
+                    Box(
+                        modifier = Modifier
+                            .flex(1)
+                            .minWidth("200px")
+                            .padding("16px 18px")
+                            .background(if (bWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth(), spacing = 6, horizontalAlignment = "end") {
+                            Row(spacing = 8, verticalAlignment = "center", wrap = true) {
+                                Button(
+                                    onClick = {
+                                        if (regIdB > 0) {
+                                            onSelectPerson(regIdB)
+                                        }
+                                    },
+                                    variant = "text",
+                                    modifier = Modifier.padding(0).background("transparent").cursor(if (regIdB > 0) "pointer" else "default")
+                                ) {
+                                    Text(
+                                        text = nameB,
+                                        style = TextStyle.titleSmall,
+                                        color = "var(--text, #212121)",
+                                        modifier = Modifier.Default.fontWeight(if (bWon) 700 else 500).fontSize(16)
+                                    )
+                                }
+                                if (isoB.length > 0) {
+                                    CountryFlag(iso2 = isoB, locale = locale, size = 18)
+                                }
+                            }
+                            if (bestB > 0) {
+                                Text(
+                                    text = "${tr(locale, "best_in_match")}: ${formatAttemptValue(bestB, eventId, false)}",
+                                    style = TextStyle.bodySmall,
+                                    color = "var(--text-muted, #757575)",
+                                    modifier = Modifier.Default.fontSize(12)
+                                )
+                            }
+                            if (regIdB > 0) {
+                                Button(
+                                    onClick = { onSelectPerson(regIdB) },
+                                    variant = "text",
+                                    modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                                ) {
+                                    Text(
+                                        text = "${tr(locale, "view_profile_results")} →",
+                                        style = TextStyle.labelSmall,
+                                        color = "var(--accent, #1565C0)",
+                                        modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Mobile 2-row stacked hero scoreboard (clean alignment on narrow screens)
+                Column(modifier = Modifier.className("h2h-hero-mobile"), spacing = 0) {
+                    // Row A
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding("12px 14px")
+                            .background(if (aWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
+                            .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
+                        horizontalArrangement = "spaceBetween",
+                        verticalAlignment = "center",
+                        spacing = 10
+                    ) {
+                        Column(modifier = Modifier.flex(1).minWidth(0), spacing = 4) {
+                            Row(spacing = 7, verticalAlignment = "center") {
+                                if (isoA.length > 0) {
+                                    CountryFlag(iso2 = isoA, locale = locale, size = 16)
+                                }
+                                Button(
+                                    onClick = {
+                                        if (regIdA > 0) {
+                                            onSelectPerson(regIdA)
+                                        }
+                                    },
+                                    variant = "text",
+                                    modifier = Modifier.padding(0).background("transparent").cursor(if (regIdA > 0) "pointer" else "default")
+                                ) {
+                                    Text(
+                                        text = nameA,
+                                        style = TextStyle.bodyMedium,
+                                        color = "var(--text, #212121)",
+                                        modifier = Modifier.Default.fontWeight(if (aWon) 700 else 500).fontSize(15)
+                                    )
+                                }
+                            }
+                            Row(spacing = 10, verticalAlignment = "center", wrap = true) {
+                                if (bestA > 0) {
+                                    Text(
+                                        text = "${tr(locale, "best_in_match")}: ${formatAttemptValue(bestA, eventId, false)}",
+                                        style = TextStyle.bodySmall,
+                                        color = "var(--text-muted, #757575)",
+                                        modifier = Modifier.Default.fontSize(12)
+                                    )
+                                }
+                                if (regIdA > 0) {
+                                    Button(
+                                        onClick = { onSelectPerson(regIdA) },
+                                        variant = "text",
+                                        modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                                    ) {
+                                        Text(
+                                            text = "${tr(locale, "view_profile_results")} →",
+                                            style = TextStyle.labelSmall,
+                                            color = "var(--accent, #1565C0)",
+                                            modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = "${match.scoreA}",
+                            style = TextStyle.titleMedium,
+                            color = if (aWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(24).fontWeight(700)
+                        )
+                    }
+
+                    // Row B
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding("12px 14px")
+                            .background(if (bWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)"),
+                        horizontalArrangement = "spaceBetween",
+                        verticalAlignment = "center",
+                        spacing = 10
+                    ) {
+                        Column(modifier = Modifier.flex(1).minWidth(0), spacing = 4) {
+                            Row(spacing = 7, verticalAlignment = "center") {
+                                if (isoB.length > 0) {
+                                    CountryFlag(iso2 = isoB, locale = locale, size = 16)
+                                }
+                                Button(
+                                    onClick = {
+                                        if (regIdB > 0) {
+                                            onSelectPerson(regIdB)
+                                        }
+                                    },
+                                    variant = "text",
+                                    modifier = Modifier.padding(0).background("transparent").cursor(if (regIdB > 0) "pointer" else "default")
+                                ) {
+                                    Text(
+                                        text = nameB,
+                                        style = TextStyle.bodyMedium,
+                                        color = "var(--text, #212121)",
+                                        modifier = Modifier.Default.fontWeight(if (bWon) 700 else 500).fontSize(15)
+                                    )
+                                }
+                            }
+                            Row(spacing = 10, verticalAlignment = "center", wrap = true) {
+                                if (bestB > 0) {
+                                    Text(
+                                        text = "${tr(locale, "best_in_match")}: ${formatAttemptValue(bestB, eventId, false)}",
+                                        style = TextStyle.bodySmall,
+                                        color = "var(--text-muted, #757575)",
+                                        modifier = Modifier.Default.fontSize(12)
+                                    )
+                                }
+                                if (regIdB > 0) {
+                                    Button(
+                                        onClick = { onSelectPerson(regIdB) },
+                                        variant = "text",
+                                        modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                                    ) {
+                                        Text(
+                                            text = "${tr(locale, "view_profile_results")} →",
+                                            style = TextStyle.labelSmall,
+                                            color = "var(--accent, #1565C0)",
+                                            modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = "${match.scoreB}",
+                            style = TextStyle.titleMedium,
+                            color = if (bWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(24).fontWeight(700)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Set-by-set & race-by-race breakdown cards
+        if (showSets) {
+            Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
+                for (setInfo in match.sets) {
+                    H2hSetCard(
+                        setInfo = setInfo,
+                        userA = userA,
+                        userB = userB,
+                        eventId = eventId,
+                        locale = locale
+                    )
+                }
+            }
+        }
+
+        // Bracket traversal buttons (Previous feeder matches & Next match)
+        if (showTraversal) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = "spaceBetween",
+                verticalAlignment = "top",
+                wrap = true,
+                spacing = 12
+            ) {
+                if (feeders.length > 0) {
+                    Column(spacing = 6) {
+                        Text(
+                            text = tr(locale, "feeder_matches"),
+                            style = TextStyle.labelSmall,
+                            color = "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(11).fontWeight(600)
+                        )
+                        Row(spacing = 8, wrap = true) {
+                            for (fm in feeders) {
+                                Button(
+                                    onClick = { onSelectMatch(fm.matchNumber) },
+                                    variant = "text",
+                                    modifier = Modifier
+                                        .padding("6px 10px")
+                                        .borderRadius(4)
+                                        .background("var(--surface, #FFFFFF)")
+                                        .border("1px solid var(--border, #E0E0E0)")
+                                        .cursor("pointer")
+                                ) {
+                                    Text(
+                                        text = "← ${formatMatchSummaryChip(fm, locale)}",
+                                        style = TextStyle.bodySmall,
+                                        color = "var(--text, #212121)",
+                                        modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (hasNext) {
+                    Column(spacing = 6, horizontalAlignment = "end") {
+                        Text(
+                            text = tr(locale, "next_match"),
+                            style = TextStyle.labelSmall,
+                            color = "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(11).fontWeight(600)
+                        )
+                        Button(
+                            onClick = { onSelectMatch(nextMatchNum) },
+                            variant = "text",
+                            modifier = Modifier
+                                .padding("6px 10px")
+                                .borderRadius(4)
+                                .background("var(--accent-soft, #E3F2FD)")
+                                .border("1px solid var(--accent, #1565C0)")
+                                .cursor("pointer")
+                        ) {
+                            Text(
+                                text = "${nextMatchChip} →",
+                                style = TextStyle.bodySmall,
+                                color = "var(--accent, #1565C0)",
+                                modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Full-width interactive match card for Mobile Stage Bracket view
+component fun H2hMobileMatchCard(
+    match: H2hMatchInfo,
+    locale: String,
+    isAccent: Boolean,
+    showStageBadge: Boolean,
+    onSelectMatch: (Int) -> Unit
+) {
+    val compA: Any = if (match.competitors.length > 0) match.competitors[0] else null
+    val compB: Any = if (match.competitors.length > 1) match.competitors[1] else null
+    val aWon: Boolean = compA != null && match.winnerUserId == compA.userId && match.winnerUserId > 0
+    val bWon: Boolean = compB != null && match.winnerUserId == compB.userId && match.winnerUserId > 0
+    val nameA: String = if (compA != null) compA.name else tr(locale, "tbd")
+    val nameB: String = if (compB != null) compB.name else tr(locale, "tbd")
+    val isoA: String = if (compA != null) compA.countryIso2 else ""
+    val isoB: String = if (compB != null) compB.countryIso2 else ""
+    val stageLbl: String = localizedStageLabel(match.stageName, locale)
+    val headerLabel: String = if (showStageBadge) "${stageLbl} · ${tr(locale, "match")} ${match.matchNumber}" else "${tr(locale, "match")} ${match.matchNumber}"
+
+    val btnProps: Any = JSON.parse("{}")
+    btnProps["type"] = "button"
+    btnProps["aria-label"] = "${stageLbl} ${tr(locale, "match")} ${match.matchNumber}: ${nameA} ${match.scoreA} - ${match.scoreB} ${nameB}"
+    btnProps["className"] = "h2h-bracket-node"
+    btnProps["onClick"] = { _ -> onSelectMatch(match.matchNumber) }
+    val btnStyle: Any = JSON.parse("{}")
+    btnStyle["width"] = "100%"
+    btnStyle["padding"] = "0"
+    btnStyle["margin"] = "0"
+    btnStyle["textAlign"] = "left"
+    btnStyle["background"] = "var(--surface, #FFFFFF)"
+    btnStyle["border"] = if (isAccent) "1.5px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)"
+    btnStyle["borderRadius"] = "8px"
+    btnStyle["overflow"] = "hidden"
+    btnStyle["cursor"] = "pointer"
+    btnStyle["display"] = "block"
+    btnProps["style"] = btnStyle
+
+    val inner: Any = Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("6px 12px")
+                .background(if (isAccent) "var(--accent-soft, #E3F2FD)" else "var(--surface-alt, #F5F5F5)")
+                .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center"
+        ) {
+            Text(
+                text = headerLabel,
+                style = TextStyle.labelSmall,
+                color = if (isAccent) "var(--accent, #1565C0)" else "var(--text-secondary, #616161)",
+                modifier = Modifier.Default.fontSize(12).fontWeight(600)
+            )
+            Text(
+                text = "▸",
+                style = TextStyle.labelSmall,
+                color = if (isAccent) "var(--accent, #1565C0)" else "var(--text-faint, #9E9E9E)",
+                modifier = Modifier.Default.fontSize(12)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("10px 12px")
+                .background(if (aWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
+                .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 8
+        ) {
+            Row(modifier = Modifier.flex(1).minWidth(0), spacing = 8, verticalAlignment = "center") {
+                if (isoA.length > 0) {
+                    CountryFlag(iso2 = isoA, locale = locale, size = 16)
+                }
+                Text(
+                    text = nameA,
+                    style = TextStyle.bodyMedium,
+                    color = if (aWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontWeight(if (aWon) 700 else 400).fontSize(14).className("h2h-node-name")
+                )
+            }
+            Text(
+                text = "${match.scoreA}",
+                style = TextStyle.bodyMedium,
+                color = if (aWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                modifier = Modifier.Default.fontWeight(700).fontSize(16)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("10px 12px")
+                .background(if (bWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 8
+        ) {
+            Row(modifier = Modifier.flex(1).minWidth(0), spacing = 8, verticalAlignment = "center") {
+                if (isoB.length > 0) {
+                    CountryFlag(iso2 = isoB, locale = locale, size = 16)
+                }
+                Text(
+                    text = nameB,
+                    style = TextStyle.bodyMedium,
+                    color = if (bWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontWeight(if (bWon) 700 else 400).fontSize(14).className("h2h-node-name")
+                )
+            }
+            Text(
+                text = "${match.scoreB}",
+                style = TextStyle.bodyMedium,
+                color = if (bWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                modifier = Modifier.Default.fontWeight(700).fontSize(16)
+            )
+        }
+    }
+
+    return jalvinCreateElement("button", btnProps, inner)
+}
+
+// Paired feeder bracket block on Mobile (links two feeder matches directly to their parent match)
+component fun H2hMobileBracketPairCard(
+    topMatch: H2hMatchInfo,
+    bottomMatch: Any,
+    parentMatch: Any,
+    locale: String,
+    onSelectMatch: (Int) -> Unit
+) {
+    val hasBottom: Boolean = bottomMatch != null
+    val hasParent: Boolean = parentMatch != null
+    val parentNum: Int = if (parentMatch != null) parentMatch.matchNumber else 0
+    val parentLabel: String = if (parentMatch != null) "${tr(locale, "advances_to")} ${localizedStageLabel(parentMatch.stageName, locale)} · M${parentMatch.matchNumber} →" else ""
+
+    return Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background("var(--surface-alt, #F5F5F5)")
+            .border("1px solid var(--border, #E0E0E0)")
+            .borderRadius(8)
+            .padding("10px")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+            H2hMobileMatchCard(
+                match = topMatch,
+                locale = locale,
+                isAccent = false,
+                showStageBadge = false,
+                onSelectMatch = onSelectMatch
+            )
+            if (hasBottom) {
+                H2hMobileMatchCard(
+                    match = bottomMatch,
+                    locale = locale,
+                    isAccent = false,
+                    showStageBadge = false,
+                    onSelectMatch = onSelectMatch
+                )
+            }
+            if (hasParent) {
+                Button(
+                    onClick = { onSelectMatch(parentNum) },
+                    variant = "text",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding("6px 10px")
+                        .borderRadius(6)
+                        .background("var(--accent-soft, #E3F2FD)")
+                        .cursor("pointer")
+                ) {
+                    Text(
+                        text = parentLabel,
+                        style = TextStyle.labelSmall,
+                        color = "var(--accent, #1565C0)",
+                        modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun shortMobileStageTabLabel(stageName: String, locale: String): String {
+    return localizedStageLabel(stageName, locale)
+}
+
+component fun H2hMobileStageTabButton(
+    col: BracketStageColumn,
+    activeStage: String,
+    locale: String,
+    onSelectMobileStage: (String) -> Unit
+) {
+    val isSel: Boolean = activeStage == col.stageName
+    return Button(
+        onClick = { onSelectMobileStage(col.stageName) },
+        variant = "text",
+        modifier = Modifier
+            .flex(1)
+            .padding("7px 6px")
+            .borderRadius(6)
+            .background(if (isSel) "var(--accent, #1565C0)" else "transparent")
+            .cursor("pointer")
+    ) {
+        Text(
+            text = shortMobileStageTabLabel(col.stageName, locale),
+            style = TextStyle.labelSmall,
+            color = if (isSel) "#FFFFFF" else "var(--text-secondary, #616161)",
+            modifier = Modifier.Default.fontSize(12).fontWeight(if (isSel) 700 else 500)
+        )
+    }
+}
+
+// Vertical fork connector merging two side-by-side cards into a centered match ("down") or splitting ("up")
+component fun VerticalBracketFork(direction: String) {
+    val wrapProps: Any = JSON.parse("{}")
+    val wrapStyle: Any = JSON.parse("{}")
+    wrapStyle["position"] = "relative"
+    wrapStyle["width"] = "100%"
+    wrapStyle["height"] = "24px"
+    wrapProps["style"] = wrapStyle
+
+    val uProps: Any = JSON.parse("{}")
+    val uStyle: Any = JSON.parse("{}")
+    uStyle["position"] = "absolute"
+    uStyle["left"] = "25%"
+    uStyle["width"] = "50%"
+    uStyle["height"] = "50%"
+    uStyle["borderLeft"] = "2px solid var(--border-strong, #BDBDBD)"
+    uStyle["borderRight"] = "2px solid var(--border-strong, #BDBDBD)"
+    uStyle["boxSizing"] = "border-box"
+
+    val stemProps: Any = JSON.parse("{}")
+    val stemStyle: Any = JSON.parse("{}")
+    stemStyle["position"] = "absolute"
+    stemStyle["left"] = "50%"
+    stemStyle["marginLeft"] = "-1px"
+    stemStyle["width"] = "2px"
+    stemStyle["height"] = "50%"
+    stemStyle["backgroundColor"] = "var(--border-strong, #BDBDBD)"
+
+    if (direction == "down") {
+        uStyle["top"] = "0"
+        uStyle["borderBottom"] = "2px solid var(--border-strong, #BDBDBD)"
+        uStyle["borderRadius"] = "0 0 6px 6px"
+        stemStyle["top"] = "50%"
+    } else {
+        uStyle["top"] = "50%"
+        uStyle["borderTop"] = "2px solid var(--border-strong, #BDBDBD)"
+        uStyle["borderRadius"] = "6px 6px 0 0"
+        stemStyle["top"] = "0"
+    }
+
+    uProps["style"] = uStyle
+    stemProps["style"] = stemStyle
+    val uEl: Any = jalvinCreateElement("div", uProps)
+    val stemEl: Any = jalvinCreateElement("div", stemProps)
+    return jalvinCreateElement("div", wrapProps, uEl, stemEl)
+}
+
+// Single vertical center stem connecting Semifinal <-> Final
+component fun VerticalCenterStem(heightPx: Int, isAccent: Boolean) {
+    val wrapProps: Any = JSON.parse("{}")
+    val wrapStyle: Any = JSON.parse("{}")
+    wrapStyle["position"] = "relative"
+    wrapStyle["width"] = "100%"
+    wrapStyle["height"] = "${heightPx}px"
+    wrapProps["style"] = wrapStyle
+
+    val lineProps: Any = JSON.parse("{}")
+    val lineStyle: Any = JSON.parse("{}")
+    lineStyle["position"] = "absolute"
+    lineStyle["left"] = "50%"
+    lineStyle["marginLeft"] = "-1px"
+    lineStyle["top"] = "0"
+    lineStyle["width"] = "2px"
+    lineStyle["height"] = "100%"
+    lineStyle["backgroundColor"] = if (isAccent) "var(--accent, #1565C0)" else "var(--border-strong, #BDBDBD)"
+    lineProps["style"] = lineStyle
+    val lineEl: Any = jalvinCreateElement("div", lineProps)
+    return jalvinCreateElement("div", wrapProps, lineEl)
+}
+
+// Compact interactive card used inside the Portrait Vertical Full Bracket Tree
+component fun H2hVerticalCompactCard(
+    match: H2hMatchInfo,
+    locale: String,
+    isAccent: Boolean,
+    headerText: String,
+    rightBadge: String,
+    onSelectMatch: (Int) -> Unit
+) {
+    val compA: Any = if (match.competitors.length > 0) match.competitors[0] else null
+    val compB: Any = if (match.competitors.length > 1) match.competitors[1] else null
+    val aWon: Boolean = compA != null && match.winnerUserId == compA.userId && match.winnerUserId > 0
+    val bWon: Boolean = compB != null && match.winnerUserId == compB.userId && match.winnerUserId > 0
+    val nameA: String = if (compA != null) compA.name else tr(locale, "tbd")
+    val nameB: String = if (compB != null) compB.name else tr(locale, "tbd")
+    val isoA: String = if (compA != null) compA.countryIso2 else ""
+    val isoB: String = if (compB != null) compB.countryIso2 else ""
+    val hasBadge: Boolean = rightBadge.length > 0
+
+    val btnProps: Any = JSON.parse("{}")
+    btnProps["type"] = "button"
+    btnProps["aria-label"] = "${headerText}: ${nameA} ${match.scoreA} - ${match.scoreB} ${nameB}"
+    btnProps["className"] = "h2h-bracket-node"
+    btnProps["onClick"] = { _ -> onSelectMatch(match.matchNumber) }
+    val btnStyle: Any = JSON.parse("{}")
+    btnStyle["width"] = "100%"
+    btnStyle["minWidth"] = "0"
+    btnStyle["padding"] = "0"
+    btnStyle["margin"] = "0"
+    btnStyle["textAlign"] = "left"
+    btnStyle["background"] = "var(--surface, #FFFFFF)"
+    btnStyle["border"] = if (isAccent) "1.5px solid var(--accent, #1565C0)" else "1px solid var(--border, #E0E0E0)"
+    btnStyle["borderRadius"] = "6px"
+    btnStyle["overflow"] = "hidden"
+    btnStyle["cursor"] = "pointer"
+    btnStyle["display"] = "block"
+    btnProps["style"] = btnStyle
+
+    val inner: Any = Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("3px 8px")
+                .background(if (isAccent) "var(--accent-soft, #E3F2FD)" else "var(--surface-alt, #F5F5F5)")
+                .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 4
+        ) {
+            Text(
+                text = headerText,
+                style = TextStyle.labelSmall,
+                color = if (isAccent) "var(--accent, #1565C0)" else "var(--text-faint, #9E9E9E)",
+                modifier = Modifier.Default.fontSize(10).fontWeight(600)
+            )
+            Text(
+                text = if (hasBadge) rightBadge else "▸",
+                style = TextStyle.labelSmall,
+                color = if (hasBadge) "var(--success, #2E7D32)" else if (isAccent) "var(--accent, #1565C0)" else "var(--text-faint, #9E9E9E)",
+                modifier = Modifier.Default.fontSize(10).fontWeight(if (hasBadge) 700 else 500)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("5px 8px")
+                .background(if (aWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)")
+                .boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 5
+        ) {
+            Row(modifier = Modifier.flex(1).minWidth(0), spacing = 5, verticalAlignment = "center") {
+                if (isoA.length > 0) {
+                    CountryFlag(iso2 = isoA, locale = locale, size = 13)
+                }
+                Text(
+                    text = nameA,
+                    style = TextStyle.bodySmall,
+                    color = if (aWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontWeight(if (aWon) 700 else 400).fontSize(12).className("h2h-node-name")
+                )
+            }
+            Text(
+                text = "${match.scoreA}",
+                style = TextStyle.bodySmall,
+                color = if (aWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                modifier = Modifier.Default.fontWeight(700).fontSize(13)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("5px 8px")
+                .background(if (bWon) "var(--h2h-win-bg, #F1F8E9)" else "var(--surface, #FFFFFF)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 5
+        ) {
+            Row(modifier = Modifier.flex(1).minWidth(0), spacing = 5, verticalAlignment = "center") {
+                if (isoB.length > 0) {
+                    CountryFlag(iso2 = isoB, locale = locale, size = 13)
+                }
+                Text(
+                    text = nameB,
+                    style = TextStyle.bodySmall,
+                    color = if (bWon) "var(--text, #212121)" else "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontWeight(if (bWon) 700 else 400).fontSize(12).className("h2h-node-name")
+                )
+            }
+            Text(
+                text = "${match.scoreB}",
+                style = TextStyle.bodySmall,
+                color = if (bWon) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
+                modifier = Modifier.Default.fontWeight(700).fontSize(13)
+            )
+        }
+    }
+
+    return jalvinCreateElement("button", btnProps, inner)
+}
+
+// Symmetric Vertical Full Knockout Bracket Tree for Portrait Mobile (zero horizontal scroll!)
+component fun H2hVerticalBracketTree(
+    tree: BracketTreeLayout,
+    locale: String,
+    onSelectMatch: (Int) -> Unit
+) {
+    // Locate Final, Semifinal, Quarterfinal, and optional R16 columns
+    var finalCol: Any = null
+    var sfCol: Any = null
+    var qfCol: Any = null
+    var earlyCol: Any = null
+    for (c in tree.columns) {
+        if (c.stageName == "Final") { finalCol = c }
+        else if (c.stageName == "Semifinal") { sfCol = c }
+        else if (c.stageName == "Quarterfinal") { qfCol = c }
+        else { earlyCol = c }
+    }
+
+    val hasFinal: Boolean = finalCol != null && finalCol.matches.length > 0
+    val finalMatch: Any = if (hasFinal) finalCol.matches[0] else null
+    val champBadge: String = if (tree.champion != null) "★ ${tree.champion.name}" else ""
+    val hasTwoSf: Boolean = sfCol != null && sfCol.matches.length >= 2
+    val sfTop: Any = if (hasTwoSf) sfCol.matches[0] else null
+    val sfBot: Any = if (hasTwoSf) sfCol.matches[1] else null
+    val hasFourQf: Boolean = qfCol != null && qfCol.matches.length >= 4
+    val qfTopLeft: Any = if (hasFourQf) qfCol.matches[0] else null
+    val qfTopRight: Any = if (hasFourQf) qfCol.matches[1] else null
+    val qfBotLeft: Any = if (hasFourQf) qfCol.matches[2] else null
+    val qfBotRight: Any = if (hasFourQf) qfCol.matches[3] else null
+    val hasEarly: Boolean = earlyCol != null && earlyCol.matches.length > 0
+    val earlyHalf: Int = if (hasEarly) earlyCol.matches.length / 2 else 0
+    val earlyTop: List<H2hMatchInfo> = if (hasEarly) earlyCol.matches.slice(0, earlyHalf) else listOf()
+    val earlyBot: List<H2hMatchInfo> = if (hasEarly) earlyCol.matches.slice(earlyHalf) else listOf()
+    val earlyLabel: String = if (hasEarly) localizedStageLabel(earlyCol.stageName, locale) else ""
+    val showSymmetric: Boolean = hasFinal && hasTwoSf
+    val hasThird: Boolean = tree.thirdPlaceMatches.length > 0
+
+    return Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
+        if (showSymmetric) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(8)
+                    .padding("12px 10px")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 0, horizontalAlignment = "center") {
+                    if (hasEarly) {
+                        Text(
+                            text = earlyLabel,
+                            style = TextStyle.labelSmall,
+                            color = "var(--text-faint, #9E9E9E)",
+                            modifier = Modifier.Default.fontSize(10).fontWeight(600).paddingBottom(6)
+                        )
+                        Row(modifier = Modifier.fillMaxWidth().paddingBottom(8), spacing = 6, wrap = true) {
+                            for (em in earlyTop) {
+                                Box(modifier = Modifier.flex(1).minWidth("145px")) {
+                                    H2hVerticalCompactCard(
+                                        match = em,
+                                        locale = locale,
+                                        isAccent = false,
+                                        headerText = "M${em.matchNumber}",
+                                        rightBadge = "",
+                                        onSelectMatch = onSelectMatch
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (hasFourQf) {
+                        Text(
+                            text = tr(locale, "stage_qf"),
+                            style = TextStyle.labelSmall,
+                            color = "var(--text-faint, #9E9E9E)",
+                            modifier = Modifier.Default.fontSize(10).fontWeight(600).paddingBottom(5)
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                            Box(modifier = Modifier.flex(1).minWidth(0)) {
+                                H2hVerticalCompactCard(
+                                    match = qfTopLeft,
+                                    locale = locale,
+                                    isAccent = false,
+                                    headerText = "M${qfTopLeft.matchNumber}",
+                                    rightBadge = "",
+                                    onSelectMatch = onSelectMatch
+                                )
+                            }
+                            Box(modifier = Modifier.flex(1).minWidth(0)) {
+                                H2hVerticalCompactCard(
+                                    match = qfTopRight,
+                                    locale = locale,
+                                    isAccent = false,
+                                    headerText = "M${qfTopRight.matchNumber}",
+                                    rightBadge = "",
+                                    onSelectMatch = onSelectMatch
+                                )
+                            }
+                        }
+                        VerticalBracketFork(direction = "down")
+                    }
+
+                    // Top Semifinal
+                    Box(modifier = Modifier.width("78%").minWidth("210px")) {
+                        H2hVerticalCompactCard(
+                            match = sfTop,
+                            locale = locale,
+                            isAccent = false,
+                            headerText = "${tr(locale, "stage_sf")} · M${sfTop.matchNumber}",
+                            rightBadge = "",
+                            onSelectMatch = onSelectMatch
+                        )
+                    }
+
+                    VerticalCenterStem(heightPx = 16, isAccent = true)
+
+                    // Championship Final Centerpiece
+                    Box(modifier = Modifier.width("92%").minWidth("240px")) {
+                        H2hVerticalCompactCard(
+                            match = finalMatch,
+                            locale = locale,
+                            isAccent = true,
+                            headerText = "${tr(locale, "stage_final")} · M${finalMatch.matchNumber}",
+                            rightBadge = champBadge,
+                            onSelectMatch = onSelectMatch
+                        )
+                    }
+
+                    VerticalCenterStem(heightPx = 16, isAccent = true)
+
+                    // Bottom Semifinal
+                    Box(modifier = Modifier.width("78%").minWidth("210px")) {
+                        H2hVerticalCompactCard(
+                            match = sfBot,
+                            locale = locale,
+                            isAccent = false,
+                            headerText = "${tr(locale, "stage_sf")} · M${sfBot.matchNumber}",
+                            rightBadge = "",
+                            onSelectMatch = onSelectMatch
+                        )
+                    }
+
+                    if (hasFourQf) {
+                        VerticalBracketFork(direction = "up")
+                        Row(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                            Box(modifier = Modifier.flex(1).minWidth(0)) {
+                                H2hVerticalCompactCard(
+                                    match = qfBotLeft,
+                                    locale = locale,
+                                    isAccent = false,
+                                    headerText = "M${qfBotLeft.matchNumber}",
+                                    rightBadge = "",
+                                    onSelectMatch = onSelectMatch
+                                )
+                            }
+                            Box(modifier = Modifier.flex(1).minWidth(0)) {
+                                H2hVerticalCompactCard(
+                                    match = qfBotRight,
+                                    locale = locale,
+                                    isAccent = false,
+                                    headerText = "M${qfBotRight.matchNumber}",
+                                    rightBadge = "",
+                                    onSelectMatch = onSelectMatch
+                                )
+                            }
+                        }
+                        Text(
+                            text = tr(locale, "stage_qf"),
+                            style = TextStyle.labelSmall,
+                            color = "var(--text-faint, #9E9E9E)",
+                            modifier = Modifier.Default.fontSize(10).fontWeight(600).paddingTop(5)
+                        )
+                    }
+
+                    if (hasEarly) {
+                        Row(modifier = Modifier.fillMaxWidth().paddingTop(8), spacing = 6, wrap = true) {
+                            for (em in earlyBot) {
+                                Box(modifier = Modifier.flex(1).minWidth("145px")) {
+                                    H2hVerticalCompactCard(
+                                        match = em,
+                                        locale = locale,
+                                        isAccent = false,
+                                        headerText = "M${em.matchNumber}",
+                                        rightBadge = "",
+                                        onSelectMatch = onSelectMatch
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = earlyLabel,
+                            style = TextStyle.labelSmall,
+                            color = "var(--text-faint, #9E9E9E)",
+                            modifier = Modifier.Default.fontSize(10).fontWeight(600).paddingTop(5)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!showSymmetric) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 10) {
+                for (col in tree.columns) {
+                    Text(
+                        text = "${tr(locale, col.stageKey)} (${col.matches.length})",
+                        style = TextStyle.labelSmall,
+                        color = "var(--text-secondary, #616161)",
+                        modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                    )
+                    for (m in col.matches) {
+                        H2hMobileMatchCard(
+                            match = m,
+                            locale = locale,
+                            isAccent = col.stageName == "Final",
+                            showStageBadge = false,
+                            onSelectMatch = onSelectMatch
+                        )
+                    }
+                }
+            }
+        }
+
+        if (hasThird) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 6) {
+                Text(
+                    text = tr(locale, "third_place"),
+                    style = TextStyle.labelSmall,
+                    color = "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                )
+                for (tm in tree.thirdPlaceMatches) {
+                    H2hMobileMatchCard(
+                        match = tm,
+                        locale = locale,
+                        isAccent = false,
+                        showStageBadge = true,
+                        onSelectMatch = onSelectMatch
+                    )
+                }
+            }
+        }
+    }
+}
+
+// Mobile Portrait Bracket Experience (Default: Full Vertical Bracket Tree + Stage-by-Stage tabs)
+component fun H2hMobileStageBracket(
+    tree: BracketTreeLayout,
+    canvasEl: Any,
+    competitors: List<LiveCompetitor>,
+    locale: String,
+    mobileStage: String,
+    onSelectMobileStage: (String) -> Unit,
+    onSelectMatch: (Int) -> Unit,
+    onSelectPerson: (Int) -> Unit
+) {
+    var activeStage: String = if (mobileStage.length > 0) mobileStage else "__vtree__"
+    var activeColIdx: Int = -1
+    if (activeStage != "__vtree__") {
+        var ci: Int = 0
+        while (ci < tree.columns.length) {
+            if (tree.columns[ci].stageName == activeStage) {
+                activeColIdx = ci
+            }
+            ci = ci + 1
+        }
+        if (activeColIdx < 0) {
+            activeStage = "__vtree__"
+        }
+    }
+
+    val isFullTreeTab: Boolean = activeStage == "__vtree__"
+    val activeCol: Any = if (activeColIdx >= 0) tree.columns[activeColIdx] else null
+    val nextCol: Any = if (activeColIdx >= 0 && activeColIdx + 1 < tree.columns.length) tree.columns[activeColIdx + 1] else null
+    val isFinalStage: Boolean = activeCol != null && activeCol.stageName == "Final"
+    val showChampBanner: Boolean = !isFullTreeTab && isFinalStage && tree.champion != null
+    val champRegId: Int = if (tree.champion != null) findRegIdByUserId(competitors, tree.champion.userId) else 0
+    val champName: String = if (tree.champion != null) tree.champion.name else ""
+    val champIso: String = if (tree.champion != null) tree.champion.countryIso2 else ""
+    val usePairedLayout: Boolean = !isFullTreeTab && activeCol != null && nextCol != null && activeCol.matches.length == nextCol.matches.length * 2
+    val useSingleCards: Boolean = !isFullTreeTab && activeCol != null && !usePairedLayout
+    val showThirdOnMobile: Boolean = !isFullTreeTab && isFinalStage && tree.thirdPlaceMatches.length > 0
+
+    // Precompute pair indices for paired rounds (QF / SF)
+    val pairIndices: Any = JSON.parse("[]")
+    if (usePairedLayout && activeCol != null) {
+        var pi: Int = 0
+        while (pi < activeCol.matches.length) {
+            pairIndices.push(pi)
+            pi = pi + 2
+        }
+    }
+
+    return Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
+        // Segmented stage tabs: Full Vertical Bracket (default) + individual stage views
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background("var(--surface-alt, #F5F5F5)")
+                .border("1px solid var(--border, #E0E0E0)")
+                .borderRadius(8)
+                .padding("3px")
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), spacing = 3, verticalAlignment = "center") {
+                Button(
+                    onClick = { onSelectMobileStage("__vtree__") },
+                    variant = "text",
+                    modifier = Modifier
+                        .padding("7px 10px")
+                        .borderRadius(6)
+                        .background(if (isFullTreeTab) "var(--accent, #1565C0)" else "transparent")
+                        .cursor("pointer")
+                ) {
+                    Text(
+                        text = tr(locale, "tree_view"),
+                        style = TextStyle.labelSmall,
+                        color = if (isFullTreeTab) "#FFFFFF" else "var(--text-secondary, #616161)",
+                        modifier = Modifier.Default.fontSize(12).fontWeight(if (isFullTreeTab) 700 else 500)
+                    )
+                }
+                for (col in tree.columns) {
+                    H2hMobileStageTabButton(
+                        col = col,
+                        activeStage = activeStage,
+                        locale = locale,
+                        onSelectMobileStage = onSelectMobileStage
+                    )
+                }
+            }
+        }
+
+        if (isFullTreeTab) {
+            H2hVerticalBracketTree(
+                tree = tree,
+                locale = locale,
+                onSelectMatch = onSelectMatch
+            )
+        }
+
+        if (showChampBanner) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background("var(--h2h-win-bg, #F1F8E9)")
+                    .border("1.5px solid var(--success, #2E7D32)")
+                    .borderRadius(8)
+                    .padding("10px 14px")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = "spaceBetween",
+                    verticalAlignment = "center",
+                    spacing = 8
+                ) {
+                    Row(spacing = 8, verticalAlignment = "center") {
+                        Text(
+                            text = "★ ${tr(locale, "champion")}",
+                            style = TextStyle.labelSmall,
+                            color = "var(--success, #2E7D32)",
+                            modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                        )
+                        if (champIso.length > 0) {
+                            CountryFlag(iso2 = champIso, locale = locale, size = 16)
+                        }
+                        Text(
+                            text = champName,
+                            style = TextStyle.bodyMedium,
+                            color = "var(--text, #212121)",
+                            modifier = Modifier.Default.fontWeight(700).fontSize(14)
+                        )
+                    }
+                    if (champRegId > 0) {
+                        Button(
+                            onClick = { onSelectPerson(champRegId) },
+                            variant = "text",
+                            modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                        ) {
+                            Text(
+                                text = "${tr(locale, "view_profile_results")} →",
+                                style = TextStyle.labelSmall,
+                                color = "var(--accent, #1565C0)",
+                                modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (usePairedLayout) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
+                for (pi in pairIndices) {
+                    H2hMobileBracketPairCard(
+                        topMatch = activeCol.matches[pi],
+                        bottomMatch = if (pi + 1 < activeCol.matches.length) activeCol.matches[pi + 1] else null,
+                        parentMatch = if (nextCol != null && (pi / 2) < nextCol.matches.length) nextCol.matches[pi / 2] else null,
+                        locale = locale,
+                        onSelectMatch = onSelectMatch
+                    )
+                }
+            }
+        }
+
+        if (useSingleCards) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 10) {
+                for (m in activeCol.matches) {
+                    H2hMobileMatchCard(
+                        match = m,
+                        locale = locale,
+                        isAccent = isFinalStage,
+                        showStageBadge = true,
+                        onSelectMatch = onSelectMatch
+                    )
+                }
+            }
+        }
+
+        if (showThirdOnMobile) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                Text(
+                    text = tr(locale, "third_place"),
+                    style = TextStyle.labelSmall,
+                    color = "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                )
+                for (tm in tree.thirdPlaceMatches) {
+                    H2hMobileMatchCard(
+                        match = tm,
+                        locale = locale,
+                        isAccent = false,
+                        showStageBadge = true,
+                        onSelectMatch = onSelectMatch
+                    )
+                }
+            }
+        }
+    }
+}
+
+// Visual Left-to-Right Knockout Bracket Tree Overview (Desktop tree + Mobile stage-tab bracket)
+component fun H2hVisualBracketTree(
+    tree: BracketTreeLayout,
+    competitors: List<LiveCompetitor>,
+    locale: String,
+    mobileStage: String = "",
+    onSelectMobileStage: (String) -> Unit = { _ -> },
+    onSelectMatch: (Int) -> Unit,
+    onSelectPerson: (Int) -> Unit
+) {
+    var maxColMatches: Int = 1
+    for (c in tree.columns) {
+        if (c.matches.length > maxColMatches) {
+            maxColMatches = c.matches.length
+        }
+    }
+    val treeHeight: Int = maxColMatches * BRACKET_BASE_SLOT_H
+
+    val headerEls: Any = JSON.parse("[]")
+    val bodyEls: Any = JSON.parse("[]")
+    var ci: Int = 0
+    while (ci < tree.columns.length) {
+        val col: BracketStageColumn = tree.columns[ci]
+
+        val hdrProps: Any = JSON.parse("{}")
+        val hdrStyle: Any = JSON.parse("{}")
+        hdrStyle["width"] = "var(--h2h-node-w, 200px)"
+        hdrStyle["minWidth"] = "var(--h2h-node-w, 200px)"
+        hdrStyle["padding"] = "0 2px 8px 2px"
+        hdrStyle["boxSizing"] = "border-box"
+        hdrStyle["flexShrink"] = "0"
+        hdrProps["style"] = hdrStyle
+        val hdrText: Any = Text(
+            text = "${tr(locale, col.stageKey)} (${col.matches.length})",
+            style = TextStyle.labelSmall,
+            color = "var(--text-secondary, #616161)",
+            modifier = Modifier.Default.fontSize(12).fontWeight(600)
+        )
+        headerEls.push(jalvinCreateElement("div", hdrProps, hdrText))
+
+        bodyEls.push(
+            BracketStageColumnView(
+                col = col,
+                treeHeight = treeHeight,
+                locale = locale,
+                onSelectMatch = onSelectMatch
+            )
+        )
+
+        if (ci + 1 < tree.columns.length) {
+            val nextCol: BracketStageColumn = tree.columns[ci + 1]
+            val spProps: Any = JSON.parse("{}")
+            val spStyle: Any = JSON.parse("{}")
+            spStyle["width"] = "var(--h2h-conn-w, 24px)"
+            spStyle["minWidth"] = "var(--h2h-conn-w, 24px)"
+            spStyle["flexShrink"] = "0"
+            spProps["style"] = spStyle
+            headerEls.push(jalvinCreateElement("div", spProps))
+
+            bodyEls.push(
+                BracketConnectorColumn(
+                    leftCount = col.matches.length,
+                    rightCount = nextCol.matches.length,
+                    treeHeight = treeHeight
+                )
+            )
+        }
+        ci = ci + 1
+    }
+
+    if (tree.champion != null) {
+        val champSpProps: Any = JSON.parse("{}")
+        val champSpStyle: Any = JSON.parse("{}")
+        champSpStyle["width"] = "var(--h2h-champ-stem-w, 18px)"
+        champSpStyle["minWidth"] = "var(--h2h-champ-stem-w, 18px)"
+        champSpStyle["flexShrink"] = "0"
+        champSpProps["style"] = champSpStyle
+        headerEls.push(jalvinCreateElement("div", champSpProps))
+
+        val champHdrProps: Any = JSON.parse("{}")
+        val champHdrStyle: Any = JSON.parse("{}")
+        champHdrStyle["width"] = "var(--h2h-champ-w, 168px)"
+        champHdrStyle["minWidth"] = "var(--h2h-champ-w, 168px)"
+        champHdrStyle["padding"] = "0 2px 8px 2px"
+        champHdrStyle["flexShrink"] = "0"
+        champHdrProps["style"] = champHdrStyle
+        headerEls.push(
+            jalvinCreateElement(
+                "div",
+                champHdrProps,
+                Text(
+                    text = tr(locale, "champion"),
+                    style = TextStyle.labelSmall,
+                    color = "var(--success, #2E7D32)",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                )
+            )
+        )
+
+        bodyEls.push(ChampionConnectorStem(treeHeight = treeHeight))
+        bodyEls.push(
+            ChampionLeafCard(
+                champion = tree.champion,
+                treeHeight = treeHeight,
+                competitors = competitors,
+                locale = locale,
+                onSelectPerson = onSelectPerson
+            )
+        )
+    }
+
+    val hdrRowProps: Any = JSON.parse("{}")
+    val hdrRowStyle: Any = JSON.parse("{}")
+    hdrRowStyle["display"] = "flex"
+    hdrRowStyle["flexDirection"] = "row"
+    hdrRowStyle["alignItems"] = "center"
+    hdrRowProps["style"] = hdrRowStyle
+    val headerRowEl: Any = jalvinCreateElement("div", hdrRowProps, headerEls)
+
+    val bodyRowProps: Any = JSON.parse("{}")
+    val bodyRowStyle: Any = JSON.parse("{}")
+    bodyRowStyle["display"] = "flex"
+    bodyRowStyle["flexDirection"] = "row"
+    bodyRowStyle["alignItems"] = "stretch"
+    bodyRowProps["style"] = bodyRowStyle
+    val bodyRowEl: Any = jalvinCreateElement("div", bodyRowProps, bodyEls)
+
+    val canvasProps: Any = JSON.parse("{}")
+    val canvasStyle: Any = JSON.parse("{}")
+    canvasStyle["display"] = "inline-flex"
+    canvasStyle["flexDirection"] = "column"
+    canvasProps["style"] = canvasStyle
+    val canvasEl: Any = jalvinCreateElement("div", canvasProps, headerRowEl, bodyRowEl)
+
+    return Column(modifier = Modifier.fillMaxWidth(), spacing = 14) {
+        Text(
+            text = tr(locale, "click_match_hint"),
+            style = TextStyle.bodySmall,
+            color = "var(--text-muted, #757575)",
+            modifier = Modifier.Default.fontSize(12)
+        )
+
+        // Desktop: Full Left-to-Right Visual Knockout Bracket Tree
+        Box(modifier = Modifier.className("h2h-desktop-tree-only")) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 14) {
+                if (tree.columns.length > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background("var(--surface, #FFFFFF)")
+                            .border("1px solid var(--border, #E0E0E0)")
+                            .borderRadius(6)
+                            .padding("14px 16px")
+                    ) {
+                        Box(modifier = Modifier.className("h2h-bracket-scroll")) {
+                            canvasEl
+                        }
+                    }
+                }
+
+                if (tree.thirdPlaceMatches.length > 0) {
+                    Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                        Text(
+                            text = "${tr(locale, "third_place")} (${tree.thirdPlaceMatches.length})",
+                            style = TextStyle.labelSmall,
+                            color = "var(--text-secondary, #616161)",
+                            modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
+                            for (tm in tree.thirdPlaceMatches) {
+                                H2hBracketNodeCard(
+                                    match = tm,
+                                    locale = locale,
+                                    isAccent = false,
+                                    onSelectMatch = onSelectMatch
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mobile: Crisp Stage-Tab Bracket with Full-Width Paired Match Cards + Optional Tree View
+        Box(modifier = Modifier.className("h2h-mobile-stage-only")) {
+            H2hMobileStageBracket(
+                tree = tree,
+                canvasEl = canvasEl,
+                competitors = competitors,
+                locale = locale,
+                mobileStage = mobileStage,
+                onSelectMobileStage = onSelectMobileStage,
+                onSelectMatch = onSelectMatch,
+                onSelectPerson = onSelectPerson
+            )
+        }
+
+        if (tree.otherMatches.length > 0) {
+            Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                Text(
+                    text = "${tr(locale, "in_progress")} (${tree.otherMatches.length})",
+                    style = TextStyle.labelSmall,
+                    color = "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontSize(12).fontWeight(600)
+                )
+                Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
+                    for (om in tree.otherMatches) {
+                        H2hBracketNodeCard(
+                            match = om,
+                            locale = locale,
+                            isAccent = false,
+                            onSelectMatch = onSelectMatch
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 component fun H2HBracketView(
     payload: RoundPayload,
     h2hData: Any,
     locale: String = "en",
     viewMode: String,
+    selectedMatchNumber: Int = 0,
+    mobileStage: String = "",
     onViewModeChange: (String) -> Unit,
+    onSelectMatch: (Int) -> Unit = { _ -> },
+    onSelectMobileStage: (String) -> Unit = { _ -> },
     onSelectPerson: (Int) -> Unit
 ) {
-    val stageOrderNames: List<String> = listOf("Final", "Third Place", "Semifinal", "Quarterfinal", "Stage of 12", "Round of 16")
+    val hasMatches: Boolean = h2hData != null && h2hData.matches.length > 0
+    val tree: Any = if (hasMatches) buildH2hBracketTree(h2hData.matches) else null
+    val activeMatch: Any = if (tree != null && selectedMatchNumber > 0) findMatchInTree(tree, selectedMatchNumber) else null
+    val showEmptyBracket: Boolean = viewMode == "bracket" && (!hasMatches || tree == null)
+    val showMatchDetail: Boolean = viewMode == "bracket" && hasMatches && tree != null && activeMatch != null
+    val showVisualTree: Boolean = viewMode == "bracket" && hasMatches && tree != null && activeMatch == null
+    val showStandings: Boolean = viewMode != "bracket"
+    val sortedStandings: List<LiveResultItem> = if (showStandings) payload.results.slice().sort { a, b -> compareH2hStandings(a, b) } else listOf()
 
     return Column(modifier = Modifier.fillMaxWidth(), spacing = 16) {
         Row(
@@ -274,7 +2109,7 @@ component fun H2HBracketView(
             spacing = 10
         ) {
             Text(
-                text = "Head to Head knockout (Article I): ranked by stage reached, then best single (Reg 9f16b; singles record-eligible per Reg 9i4).",
+                text = tr(locale, "h2h_note"),
                 style = TextStyle.bodySmall,
                 color = "#616161",
                 modifier = Modifier.Default.fontSize(13)
@@ -291,7 +2126,7 @@ component fun H2HBracketView(
                         .cursor("pointer")
                 ) {
                     Text(
-                        text = "Bracket",
+                        text = tr(locale, "bracket"),
                         style = TextStyle.labelSmall,
                         color = if (viewMode == "bracket") "#FFFFFF" else "#424242",
                         modifier = Modifier.Default.fontWeight(500).fontSize(13)
@@ -307,7 +2142,7 @@ component fun H2HBracketView(
                         .cursor("pointer")
                 ) {
                     Text(
-                        text = "Standings",
+                        text = tr(locale, "standings"),
                         style = TextStyle.labelSmall,
                         color = if (viewMode == "standings") "#FFFFFF" else "#424242",
                         modifier = Modifier.Default.fontWeight(500).fontSize(13)
@@ -316,59 +2151,44 @@ component fun H2HBracketView(
             }
         }
 
-        if (viewMode == "bracket") {
-            if (h2hData == null || h2hData.matches.length == 0) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(20).background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4)
-                ) {
-                    Text(
-                        text = "No bracket matches published via /head-to-head yet. Switch to Standings to view live singles.",
-                        style = TextStyle.bodySmall,
-                        color = "#757575"
-                    )
-                }
-            } else {
-                Column(modifier = Modifier.fillMaxWidth(), spacing = 18) {
-                    for (stageLabel in stageOrderNames) {
-                        val stageMatches: List<H2hMatchInfo> = h2hData.matches.filter { m -> m.stageName == stageLabel }
-                        if (stageMatches.length > 0) {
-                            Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
-                                Text(
-                                    text = "${stageLabel} (${stageMatches.length})",
-                                    style = TextStyle.labelMedium,
-                                    color = "#424242",
-                                    modifier = Modifier.Default.fontWeight(500).fontSize(14)
-                                )
-                                Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
-                                    for (m in stageMatches) {
-                                        H2hMatchCard(match = m, eventId = payload.eventId, competitors = payload.competitors, locale = locale, onSelectPerson = onSelectPerson)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    val otherMatches: List<H2hMatchInfo> = h2hData.matches.filter { m -> m.stageOrder == 0 }
-                    if (otherMatches.length > 0) {
-                        Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
-                            Text(
-                                text = "In progress (${otherMatches.length})",
-                                style = TextStyle.labelMedium,
-                                color = "#424242",
-                                modifier = Modifier.Default.fontWeight(500).fontSize(14)
-                            )
-                            Row(modifier = Modifier.fillMaxWidth(), spacing = 12, wrap = true) {
-                                for (m in otherMatches) {
-                                    H2hMatchCard(match = m, eventId = payload.eventId, competitors = payload.competitors, locale = locale, onSelectPerson = onSelectPerson)
-                                }
-                            }
-                        }
-                    }
-                }
+        if (showEmptyBracket) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(20).background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4)
+            ) {
+                Text(
+                    text = tr(locale, "no_bracket_matches"),
+                    style = TextStyle.bodySmall,
+                    color = "#757575"
+                )
             }
-        } else {
-            val sorted: List<LiveResultItem> = payload.results.slice().sort { a, b -> compareH2hStandings(a, b) }
+        }
 
+        if (showMatchDetail) {
+            H2hMatchDetailView(
+                match = activeMatch,
+                tree = tree,
+                eventId = payload.eventId,
+                competitors = payload.competitors,
+                locale = locale,
+                onBackToBracket = { onSelectMatch(0) },
+                onSelectMatch = onSelectMatch,
+                onSelectPerson = onSelectPerson
+            )
+        }
+
+        if (showVisualTree) {
+            H2hVisualBracketTree(
+                tree = tree,
+                competitors = payload.competitors,
+                locale = locale,
+                mobileStage = mobileStage,
+                onSelectMobileStage = onSelectMobileStage,
+                onSelectMatch = onSelectMatch,
+                onSelectPerson = onSelectPerson
+            )
+        }
+
+        if (showStandings) {
             Box(
                 modifier = Modifier.fillMaxWidth().background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4).overflowX("auto")
             ) {
@@ -379,13 +2199,13 @@ component fun H2HBracketView(
                         spacing = 12
                     ) {
                         Text(text = "#", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(30).textAlign("center").fontWeight(500).fontSize(12))
-                        Text(text = "Name", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).fontWeight(500).fontSize(12))
-                        Text(text = "Stage", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(1).fontWeight(500).fontSize(12))
-                        Text(text = "Best single", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(104).textAlign("right").fontWeight(500).fontSize(12))
-                        Text(text = "Solves", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).textAlign("right").fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "name"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "stage"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(1).fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "best_single"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(104).textAlign("right").fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "solves"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).textAlign("right").fontWeight(500).fontSize(12))
                     }
 
-                    for (res in sorted) {
+                    for (res in sortedStandings) {
                         val compObj: Any = findCompObj(payload.competitors, res.registrationId)
                         if (compObj != null) {
                             var solvesStr: String = ""

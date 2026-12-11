@@ -4,6 +4,7 @@ import tests.TestHarness.assertOk
 import tests.TestHarness.assertEqual
 import tests.TestHarness.runSequential
 import src.utils.I18n.SUPPORTED_LOCALES
+import src.utils.I18n.TRANSLATIONS
 import src.utils.I18n.localeNativeName
 import src.utils.I18n.normalizeLocale
 import src.utils.I18n.tr
@@ -33,6 +34,126 @@ fun runI18nAndThemeTests(runner: TestSuiteRunner): Any {
                     assertEqual(tr("es", "competitions"), "Competiciones")
                     assertEqual(tr("ja", "results"), "結果")
                     assertEqual(tr("en", "missing_key_xyz"), "missing_key_xyz")
+
+                    // Strict 100% bidirectional translation parity across all 11 locales
+                    val g: Any = globalThis
+                    val objCtor: Any = g["Object"]
+                    val enDict: Any = TRANSLATIONS["en"]
+                    val enKeys: Any = objCtor.keys(enDict)
+                    assertOk(enKeys.length >= 100, "Expected >=100 English translation keys")
+                    for (loc in SUPPORTED_LOCALES) {
+                        val locDict: Any = TRANSLATIONS[loc]
+                        assertOk(locDict != null, "Missing locale dictionary for ${loc}")
+                        var ki: Int = 0
+                        while (ki < enKeys.length) {
+                            val k: String = "${enKeys[ki]}"
+                            val hasK: Boolean = locDict.hasOwnProperty(k)
+                            val rawVal: String = if (hasK) "${locDict[k]}".trim() else ""
+                            assertOk(hasK && rawVal.length > 0, "Locale '${loc}' is missing translation for key '${k}'")
+                            ki = ki + 1
+                        }
+                        val locKeys: Any = objCtor.keys(locDict)
+                        var lki: Int = 0
+                        while (lki < locKeys.length) {
+                            val lk: String = "${locKeys[lki]}"
+                            assertOk(enDict.hasOwnProperty(lk), "Locale '${loc}' has orphan key '${lk}' not present in 'en'")
+                            lki = lki + 1
+                        }
+                    }
+                }
+            },
+            {
+                runner.testSync("All tr() keys in src/ and all public UI component strings have translations across all 11 locales") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+                    val regExpCtor: Any = g["RegExp"]
+                    val enDict: Any = TRANSLATIONS["en"]
+
+                    // 1. Recursively collect all .jalvin files under src/
+                    val srcDir: String = path.join(root, "src")
+                    val stack: Any = JSON.parse("[]")
+                    stack.push(srcDir)
+                    val srcFiles: Any = JSON.parse("[]")
+                    while (stack.length > 0) {
+                        val dir: String = "${stack.pop()}"
+                        val entries: Any = fs.readdirSync(dir)
+                        var ei: Int = 0
+                        while (ei < entries.length) {
+                            val name: String = "${entries[ei]}"
+                            val full: String = path.join(dir, name)
+                            val st: Any = fs.statSync(full)
+                            if (st.isDirectory() == true) {
+                                stack.push(full)
+                            } else if (full.endsWith(".jalvin")) {
+                                srcFiles.push(full)
+                            }
+                            ei = ei + 1
+                        }
+                    }
+                    assertOk(srcFiles.length > 10, "Expected to scan >10 Jalvin source files under src/")
+
+                    // 2. Verify every tr(..., "key") call in src/ exists and is non-empty in ALL 11 locales
+                    val trRe: Any = regExpCtor("\\btr\\([^,]+,\\s*\"([^\"]+)\"\\)", "g")
+                    val usedKeys: Any = JSON.parse("{}")
+                    var usedCount: Int = 0
+                    var fi: Int = 0
+                    while (fi < srcFiles.length) {
+                        val filePath: String = "${srcFiles[fi]}"
+                        val content: String = "${fs.readFileSync(filePath, "utf8")}"
+                        trRe.lastIndex = 0
+                        var m: Any = trRe.exec(content)
+                        while (m != null) {
+                            val key: String = "${m[1]}"
+                            if (!usedKeys.hasOwnProperty(key)) {
+                                usedKeys[key] = true
+                                usedCount = usedCount + 1
+                            }
+                            assertOk(enDict.hasOwnProperty(key), "tr() key '${key}' in ${filePath} is missing from TRANSLATIONS['en']")
+                            for (loc in SUPPORTED_LOCALES) {
+                                val locDict: Any = TRANSLATIONS[loc]
+                                val hasK: Boolean = locDict != null && locDict.hasOwnProperty(key)
+                                val valStr: String = if (hasK) "${locDict[key]}".trim() else ""
+                                assertOk(hasK && valStr.length > 0, "tr() key '${key}' used in ${filePath} is missing in locale '${loc}'")
+                            }
+                            m = trRe.exec(content)
+                        }
+                        fi = fi + 1
+                    }
+                    assertOk(usedCount >= 80, "Expected >=80 unique tr() keys used across src/, found ${usedCount}")
+
+                    // 3. Guard public UI components against accidental untranslated static English text/placeholder literals
+                    val publicComponents: List<String> = listOf(
+                        "AppHeader.jalvin",
+                        "HomePage.jalvin",
+                        "CompetitionPage.jalvin",
+                        "RoundResultsView.jalvin",
+                        "PodiumsView.jalvin",
+                        "H2HBracketView.jalvin",
+                        "CompetitorPageView.jalvin"
+                    )
+                    val allowedLiterals: Any = JSON.parse("{\"CompResults\":true,\"Staging\":true,\"Live Comp ID\":true,\"Event (333)\":true,\"Round (1/f)\":true}")
+                    val strCtor: Any = g["String"]
+                    val interpToken: String = "${strCtor.fromCharCode(36)}{"
+                    val propRe: Any = regExpCtor("\\b(?:text|placeholder)\\s*=\\s*\"([^\"]+)\"", "g")
+                    val alphaRe: Any = regExpCtor("[A-Za-z]{2,}", "")
+                    for (compFile in publicComponents) {
+                        val compPath: String = path.join(root, "src", "components", compFile)
+                        val compSrc: String = "${fs.readFileSync(compPath, "utf8")}"
+                        propRe.lastIndex = 0
+                        var pm: Any = propRe.exec(compSrc)
+                        while (pm != null) {
+                            val lit: String = "${pm[1]}"
+                            val hasInterpolation: Boolean = lit.includes(interpToken)
+                            val hasWords: Boolean = alphaRe.test(lit) == true
+                            val isAllowed: Boolean = allowedLiterals.hasOwnProperty(lit)
+                            if (!hasInterpolation && hasWords && !isAllowed) {
+                                assertOk(false, "Untranslated literal \"${lit}\" in src/components/${compFile} — add a tr(locale, key) translation in I18n.jalvin")
+                            }
+                            pm = propRe.exec(compSrc)
+                        }
+                    }
                 }
             },
             {

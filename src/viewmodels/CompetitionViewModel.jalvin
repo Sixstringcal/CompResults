@@ -41,6 +41,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     val competitionTab = MutableStateFlow("results") // "results" | "podiums" | "scoretake" | "person"
     val dualViewMode = MutableStateFlow("combined") // "combined" | "single"
     val h2hViewMode = MutableStateFlow("bracket") // "bracket" | "standings"
+    val selectedH2hMatchNumber = MutableStateFlow(0) // 0 = full bracket overview, >0 = drilled into match
+    val mobileH2hStage = MutableStateFlow("") // "" = auto-select latest stage, stageName, or "__tree__"
     val showForecast = MutableStateFlow(false)
     val autoRefresh = MutableStateFlow(true)
     val lastUpdatedAt = MutableStateFlow("")
@@ -272,6 +274,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.currentView.value = "home"
         this.selectedPerson.value = null
         this.selectedPersonRegId.value = 0
+        this.selectedH2hMatchNumber.value = 0
+        this.mobileH2hStage.value = ""
         this.pendingDesiredTab = ""
         this.currentCompetitionSchedule.value = null
         this.mobileRoundDrawerOpen.value = false
@@ -371,6 +375,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.competitionTab.value = if (initialTab == "scoretake") "results" else initialTab
         this.selectedPerson.value = null
         this.selectedPersonRegId.value = 0
+        this.selectedH2hMatchNumber.value = 0
+        this.mobileH2hStage.value = ""
         this.myCompetitionRegId.value = 0
         this.competitorSearch.value = ""
         this.mobileRoundDrawerOpen.value = false
@@ -748,6 +754,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
 
     fun selectRound(roundId: String) {
         this.selectedRoundId.value = roundId
+        this.selectedH2hMatchNumber.value = 0
+        this.mobileH2hStage.value = ""
         this.mobileRoundDrawerOpen.value = false
         this.onRoundChanged(roundId)
         val comp: Any = this.selectedCompetition.value
@@ -1061,6 +1069,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     fun closePersonModal() {
         this.selectedPerson.value = null
         this.selectedPersonRegId.value = 0
+        this.selectedH2hMatchNumber.value = 0
+        this.mobileH2hStage.value = ""
         if (this.competitionTab.value == "person") {
             this.competitionTab.value = "results"
             this.syncCompetitionHash()

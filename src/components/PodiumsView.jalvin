@@ -13,6 +13,7 @@ import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaFormat.formatName
 import src.utils.WcaFormat.formatShowsAverage
 import src.utils.WcaFormat.formatAttemptValue
+import src.utils.I18n.tr
 import src.components.CountryFlag.CountryFlag
 
 fun findPodiumComp(comps: List<LiveCompetitor>, regId: Int): Any {
@@ -52,7 +53,7 @@ component fun PodiumsView(
         return Box(
             modifier = Modifier.fillMaxWidth().padding(24).background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4)
         ) {
-            Text(text = "No podium results published yet for this competition.", style = TextStyle.bodySmall, color = "#757575")
+            Text(text = tr(locale, "no_podiums"), style = TextStyle.bodySmall, color = "#757575")
         }
     }
 
@@ -92,7 +93,7 @@ component fun PodiumsView(
                             variant = "text",
                             modifier = Modifier.padding("4px 8px").borderRadius(4).cursor("pointer")
                         ) {
-                            Text(text = "View round", style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(12))
+                            Text(text = tr(locale, "view_round"), style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(12))
                         }
                     }
 

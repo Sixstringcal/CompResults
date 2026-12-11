@@ -16,6 +16,7 @@ import src.utils.WcaEvents.countryFlagUrl
 import src.utils.WcaEvents.isMultiCountryCode
 import src.utils.WcaEvents.localizedCountryName
 import src.utils.WcaEvents.formatDateRange
+import src.utils.WcaEvents.formatTimeAgo
 import src.utils.WcaEvents.roundStateLabel
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaEvents.isOfficialRecordTag
@@ -157,6 +158,41 @@ fun runWcaEventsTests(runner: TestSuiteRunner): Any {
                     vm.selectRound("666-r1")
                     assertEqual(vm.comp.mobileRoundDrawerOpen.value, false, "selecting a round auto-closes mobile drawer")
                     assertEqual(vm.selectedRoundId.value, "666-r1")
+                }
+            },
+            {
+                runner.testSync("formatTimeAgo handles date-only today/yesterday, future timestamps without faking 'just now', and localizes across languages") {
+                    val fixedNow: Double = Date.parse("2026-12-10T20:00:00Z")
+                    val nowDate: Any = Date(fixedNow)
+                    val m1: Int = nowDate.getMonth() + 1
+                    val d1: Int = nowDate.getDate()
+                    val m1Str: String = if (m1 < 10) "0${m1}" else "${m1}"
+                    val d1Str: String = if (d1 < 10) "0${d1}" else "${d1}"
+                    val localTodayIso: String = "${nowDate.getFullYear()}-${m1Str}-${d1Str}"
+                    val yestDate: Any = Date(fixedNow - 86400000.0)
+                    val m2: Int = yestDate.getMonth() + 1
+                    val d2: Int = yestDate.getDate()
+                    val m2Str: String = if (m2 < 10) "0${m2}" else "${m2}"
+                    val d2Str: String = if (d2 < 10) "0${d2}" else "${d2}"
+                    val localYestIso: String = "${yestDate.getFullYear()}-${m2Str}-${d2Str}"
+
+                    // Date-only strings must NEVER show "just now"
+                    assertEqual(formatTimeAgo(localTodayIso, "en", fixedNow), "today", "date-only today shows today")
+                    assertEqual(formatTimeAgo(localYestIso, "en", fixedNow), "yesterday", "date-only yesterday shows yesterday")
+                    assertEqual(formatTimeAgo(localTodayIso, "es", fixedNow), "hoy", "Spanish today")
+                    assertEqual(formatTimeAgo(localYestIso, "es", fixedNow), "ayer", "Spanish yesterday")
+                    assertEqual(formatTimeAgo(localTodayIso, "ja", fixedNow), "今日", "Japanese today")
+
+                    // Future timestamp (e.g. comp endDate 3 days ahead) must NEVER say "just now"
+                    assertEqual(formatTimeAgo("2026-12-13T23:59:00.000Z", "en", fixedNow), "today", "future timestamp never says just now")
+
+                    // Genuine recent solve timestamp (10s ago) shows localized just now
+                    assertEqual(formatTimeAgo("2026-12-10T19:59:50Z", "en", fixedNow), "just now", "10s ago shows just now")
+                    assertEqual(formatTimeAgo("2026-12-10T19:59:50Z", "es", fixedNow), "ahora mismo", "Spanish just now")
+
+                    // Older solve timestamps (2h ago)
+                    val twoHoursAgoEn: String = formatTimeAgo("2026-12-10T18:00:00Z", "en", fixedNow)
+                    assertOk(twoHoursAgoEn.includes("2") && twoHoursAgoEn.includes("ago"), "2h ago formatted cleanly: ${twoHoursAgoEn}")
                 }
             }
         )

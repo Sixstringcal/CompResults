@@ -742,7 +742,7 @@ fun parseOfficialCompetitionRecords(
     if (!isTruthy(rawRounds) || !isDef(rawRounds.length)) {
         return out
     }
-    val enteredIso: String = if (compEndDate.length > 0) "${compEndDate}T23:59:59.000Z" else ""
+    val enteredIso: String = if (compEndDate.length >= 10) compEndDate.substring(0, 10) else ""
     var rIdx: Int = 0
     while (rIdx < rawRounds.length) {
         val rd: Any = rawRounds[rIdx]

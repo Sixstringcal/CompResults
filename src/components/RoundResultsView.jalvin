@@ -31,6 +31,7 @@ import src.utils.WcaFormat.computeProjectedPace
 import src.utils.WcaFormat.computeAdvancementStatuses
 import src.utils.WcaFormat.formatAdvancementCriteriaLabel
 import src.models.WcaModels.ProjectedPace
+import src.utils.I18n.tr
 import src.components.H2HBracketView.H2HBracketView
 
 fun findCompetitorById(comps: List<LiveCompetitor>, regId: Int): Any {
@@ -180,7 +181,7 @@ component fun ResultRowLine(
                 }
             } else {
                 Text(
-                    text = "Other round",
+                    text = tr(locale, "other_round"),
                     style = TextStyle.bodySmall,
                     color = "#9E9E9E",
                     modifier = Modifier.Default.fontSize(12)
@@ -278,7 +279,7 @@ component fun ResultRowLine(
                     modifier = Modifier.padding("2px 6px").cursor("pointer")
                 ) {
                     Text(
-                        text = "Edit",
+                        text = tr(locale, "edit"),
                         style = TextStyle.labelSmall,
                         color = "#1565C0",
                         modifier = Modifier.Default.fontWeight(500).fontSize(12)
@@ -301,6 +302,8 @@ component fun RoundResultsView(
     locale: String = "en",
     dualViewMode: String,
     h2hViewMode: String,
+    selectedH2hMatchNumber: Int = 0,
+    mobileH2hStage: String = "",
     showForecast: Boolean,
     autoRefresh: Boolean,
     lastUpdatedAt: String,
@@ -310,6 +313,8 @@ component fun RoundResultsView(
     onDualModeChange: (String) -> Unit,
     onSelectLinkedRound: (String) -> Unit,
     onH2hModeChange: (String) -> Unit,
+    onSelectH2hMatch: (Int) -> Unit = { _ -> },
+    onSelectMobileH2hStage: (String) -> Unit = { _ -> },
     onToggleForecast: () -> Unit,
     onToggleAutoRefresh: () -> Unit,
     onManualRefresh: () -> Unit,
@@ -325,7 +330,7 @@ component fun RoundResultsView(
                 .border("1px solid #E0E0E0")
                 .borderRadius(4)
         ) {
-            Text(text = "Loading round results...", style = TextStyle.bodySmall, color = "#757575")
+            Text(text = tr(locale, "loading_round_results"), style = TextStyle.bodySmall, color = "#757575")
         }
     }
 
@@ -338,7 +343,7 @@ component fun RoundResultsView(
                 .border("1px solid #E0E0E0")
                 .borderRadius(4)
         ) {
-            Text(text = "Select a round from the list to view live results.", style = TextStyle.bodySmall, color = "#757575")
+            Text(text = tr(locale, "select_round_prompt"), style = TextStyle.bodySmall, color = "#757575")
         }
     }
 
@@ -372,22 +377,22 @@ component fun RoundResultsView(
                         modifier = Modifier.Default.fontWeight(500).fontSize(18)
                     )
                     Row(spacing = 10, wrap = true) {
-                        Text(text = "Time limit: ${tlStr}", style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.fontSize(13))
+                        Text(text = "${tr(locale, "time_limit")}: ${tlStr}", style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.fontSize(13))
                         if (cutoffStr.length > 0) {
-                            Text(text = "·  Cutoff: ${cutoffStr}", style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(13).fontWeight(500))
+                            Text(text = "·  ${tr(locale, "cutoff")}: ${cutoffStr}", style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(13).fontWeight(500))
                         }
                         if (advCriteriaStr.length > 0) {
                             Text(text = "·  ${advCriteriaStr}", style = TextStyle.bodySmall, color = "#2E7D32", modifier = Modifier.Default.fontSize(13).fontWeight(500))
                         }
                         Text(
-                            text = "·  ${payload.completedCompetitors}/${payload.competitors.length} completed",
+                            text = "·  ${payload.completedCompetitors}/${payload.competitors.length} ${tr(locale, "completed")}",
                             style = TextStyle.bodySmall,
                             color = "#616161",
                             modifier = Modifier.Default.fontSize(13)
                         )
                         if (lastUpdatedAt.length > 0) {
                             Text(
-                                text = "·  Updated ${formatTimeAgo(lastUpdatedAt)}",
+                                text = "·  ${tr(locale, "updated")} ${formatTimeAgo(lastUpdatedAt, locale)}",
                                 style = TextStyle.bodySmall,
                                 color = "#9E9E9E",
                                 modifier = Modifier.Default.fontSize(12)
@@ -425,7 +430,7 @@ component fun RoundResultsView(
                             .cursor("pointer")
                     ) {
                         Text(
-                            text = if (autoRefresh) "Auto-refresh" else "Paused",
+                            text = if (autoRefresh) tr(locale, "auto_refresh") else tr(locale, "paused"),
                             style = TextStyle.labelSmall,
                             color = if (autoRefresh) "var(--success, #2E7D32)" else "var(--text-muted, #757575)",
                             modifier = Modifier.Default.fontWeight(500).fontSize(13)
@@ -436,7 +441,7 @@ component fun RoundResultsView(
                         variant = "text",
                         modifier = Modifier.padding("5px 10px").borderRadius(4).cursor("pointer")
                     ) {
-                        Text(text = "Refresh", style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(13))
+                        Text(text = tr(locale, "refresh"), style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(13))
                     }
                 }
             }
@@ -450,7 +455,7 @@ component fun RoundResultsView(
                     spacing = 8
                 ) {
                     Text(
-                        text = "Dual round (Reg 9v): ranked by better result across linked rounds.",
+                        text = tr(locale, "dual_note"),
                         style = TextStyle.bodySmall,
                         color = "#616161",
                         modifier = Modifier.Default.fontSize(13)
@@ -466,7 +471,7 @@ component fun RoundResultsView(
                                 .cursor("pointer")
                         ) {
                             Text(
-                                text = "Combined",
+                                text = tr(locale, "combined"),
                                 style = TextStyle.labelSmall,
                                 color = if (dualViewMode == "combined") "#FFFFFF" else "#424242",
                                 modifier = Modifier.Default.fontWeight(500).fontSize(12)
@@ -507,7 +512,11 @@ component fun RoundResultsView(
                 h2hData = h2hData,
                 locale = locale,
                 viewMode = h2hViewMode,
+                selectedMatchNumber = selectedH2hMatchNumber,
+                mobileStage = mobileH2hStage,
                 onViewModeChange = onH2hModeChange,
+                onSelectMatch = onSelectH2hMatch,
+                onSelectMobileStage = onSelectMobileH2hStage,
                 onSelectPerson = onSelectPerson
             )
         } else {
@@ -522,7 +531,7 @@ component fun RoundResultsView(
                     Input(
                         value = competitorSearch,
                         onValueChange = onSearchChange,
-                        placeholder = "Search competitors...",
+                        placeholder = tr(locale, "search_competitors"),
                         type = "search",
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -530,12 +539,12 @@ component fun RoundResultsView(
                 Row(spacing = 14, verticalAlignment = "center", wrap = true) {
                     Row(spacing = 5, verticalAlignment = "center") {
                         Box(modifier = Modifier.width(10).height(10).borderRadius(2).background("#4CAF50")) {}
-                        Text(text = if (isFinalRound) "Podium" else "Guaranteed advancing", style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
+                        Text(text = if (isFinalRound) tr(locale, "podium") else tr(locale, "guaranteed_advancing"), style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
                     }
                     if (!isFinalRound) {
                         Row(spacing = 5, verticalAlignment = "center") {
                             Box(modifier = Modifier.width(10).height(10).borderRadius(2).background("#FBC02D")) {}
-                            Text(text = "Likely advancing", style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
+                            Text(text = tr(locale, "likely_advancing"), style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
                         }
                     }
                 }
@@ -543,7 +552,7 @@ component fun RoundResultsView(
 
             Box(modifier = Modifier.fillMaxWidth().className("mobile-scroll-hint")) {
                 Text(
-                    text = "Swipe horizontally to view all attempts →",
+                    text = "${tr(locale, "swipe_attempts")} →",
                     style = TextStyle.bodySmall,
                     color = "var(--text-faint, #757575)",
                     modifier = Modifier.Default.fontSize(11)
@@ -569,9 +578,9 @@ component fun RoundResultsView(
                         spacing = 8
                     ) {
                         Text(text = "#", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(34).textAlign("center").fontWeight(500).fontSize(12))
-                        Text(text = "Name", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).minWidth("160px").fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "name"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).minWidth("160px").fontWeight(500).fontSize(12))
                         if (showCombined) {
-                            Text(text = "Round", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(36).textAlign("center").fontWeight(500).fontSize(12))
+                            Text(text = tr(locale, "round"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(36).textAlign("center").fontWeight(500).fontSize(12))
                         }
                         var hIdx: Int = 1
                         while (hIdx <= solveCount) {
@@ -589,7 +598,7 @@ component fun RoundResultsView(
                         }
                         if (showAvg) {
                             Text(
-                                text = if (showForecast) "Avg / BPA·WPA (Pace)" else if (payload.format == "m" || payload.format == "3") "Mean" else "Average",
+                                text = if (showForecast) "Avg / BPA·WPA (Pace)" else if (payload.format == "m" || payload.format == "3") tr(locale, "mean") else tr(locale, "average"),
                                 style = TextStyle.labelSmall,
                                 color = "#616161",
                                 modifier = Modifier.Default
@@ -600,7 +609,7 @@ component fun RoundResultsView(
                             )
                         }
                         Text(
-                            text = "Best",
+                            text = tr(locale, "best"),
                             style = TextStyle.labelSmall,
                             color = "#616161",
                             modifier = Modifier.Default

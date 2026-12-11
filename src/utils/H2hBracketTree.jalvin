@@ -1,0 +1,322 @@
+import @jalvin/runtime.listOf
+import src.models.WcaModels.H2hMatchInfo
+import src.models.WcaModels.H2hSetInfo
+import src.models.WcaModels.H2hAttemptInfo
+import src.models.WcaModels.H2hCompetitorInfo
+import src.utils.WcaFormat.compareSingles
+
+data class BracketStageColumn(
+    val stageName: String,
+    val stageKey: String,
+    val matches: List<H2hMatchInfo>
+)
+
+data class BracketTreeLayout(
+    val columns: List<BracketStageColumn>,
+    val thirdPlaceMatches: List<H2hMatchInfo>,
+    val otherMatches: List<H2hMatchInfo>,
+    val champion: Any
+)
+
+fun stageKeyForName(stageName: String): String {
+    return when (stageName) {
+        "Round of 16" -> "stage_r16"
+        "Stage of 12" -> "stage_12"
+        "Quarterfinal" -> "stage_qf"
+        "Semifinal" -> "stage_sf"
+        "Final" -> "stage_final"
+        "Third Place" -> "third_place"
+        else -> "in_progress"
+    }
+}
+
+fun matchHasUser(m: H2hMatchInfo, userId: Int): Boolean {
+    if (userId <= 0) {
+        return false
+    }
+    for (c in m.competitors) {
+        if (c.userId == userId) {
+            return true
+        }
+    }
+    return false
+}
+
+fun listContainsMatchNumber(list: List<H2hMatchInfo>, matchNumber: Int): Boolean {
+    for (item in list) {
+        if (item.matchNumber == matchNumber) {
+            return true
+        }
+    }
+    return false
+}
+
+fun orderFeederStageByParent(
+    feederMatches: List<H2hMatchInfo>,
+    parentMatches: List<H2hMatchInfo>
+): List<H2hMatchInfo> {
+    var ordered: List<H2hMatchInfo> = listOf()
+    val sortedFeeders: List<H2hMatchInfo> = feederMatches.slice().sort { a, b -> a.matchNumber - b.matchNumber }
+
+    for (parent in parentMatches) {
+        for (pComp in parent.competitors) {
+            for (cand in sortedFeeders) {
+                if (!listContainsMatchNumber(ordered, cand.matchNumber) && matchHasUser(cand, pComp.userId)) {
+                    ordered = ordered.concat(listOf(cand))
+                }
+            }
+        }
+    }
+
+    for (rem in sortedFeeders) {
+        if (!listContainsMatchNumber(ordered, rem.matchNumber)) {
+            ordered = ordered.concat(listOf(rem))
+        }
+    }
+    return ordered
+}
+
+fun buildH2hBracketTree(matches: List<H2hMatchInfo>): BracketTreeLayout {
+    val leftToRightStages: List<String> = listOf("Round of 16", "Stage of 12", "Quarterfinal", "Semifinal", "Final")
+    var rawCols: List<BracketStageColumn> = listOf()
+
+    for (stName in leftToRightStages) {
+        val stMatches: List<H2hMatchInfo> = matches
+            .filter { m -> m.stageName == stName }
+            .slice()
+            .sort { a, b -> a.matchNumber - b.matchNumber }
+        if (stMatches.length > 0) {
+            rawCols = rawCols.concat(
+                listOf(
+                    BracketStageColumn(
+                        stageName = stName,
+                        stageKey = stageKeyForName(stName),
+                        matches = stMatches
+                    )
+                )
+            )
+        }
+    }
+
+    // Align earlier rounds top-to-bottom against their parent matches walking right-to-left
+    if (rawCols.length >= 2) {
+        val mutableCols: Any = rawCols.slice()
+        var idx: Int = mutableCols.length - 2
+        while (idx >= 0) {
+            val curCol: BracketStageColumn = mutableCols[idx]
+            val nextCol: BracketStageColumn = mutableCols[idx + 1]
+            val aligned: List<H2hMatchInfo> = orderFeederStageByParent(curCol.matches, nextCol.matches)
+            mutableCols[idx] = BracketStageColumn(
+                stageName = curCol.stageName,
+                stageKey = curCol.stageKey,
+                matches = aligned
+            )
+            idx = idx - 1
+        }
+        rawCols = mutableCols
+    }
+
+    val thirdMatches: List<H2hMatchInfo> = matches
+        .filter { m -> m.stageName == "Third Place" }
+        .slice()
+        .sort { a, b -> a.matchNumber - b.matchNumber }
+
+    val otherMatches: List<H2hMatchInfo> = matches
+        .filter { m ->
+            m.stageName != "Round of 16" &&
+                m.stageName != "Stage of 12" &&
+                m.stageName != "Quarterfinal" &&
+                m.stageName != "Semifinal" &&
+                m.stageName != "Final" &&
+                m.stageName != "Third Place"
+        }
+        .slice()
+        .sort { a, b -> a.matchNumber - b.matchNumber }
+
+    var champ: Any = null
+    for (col in rawCols) {
+        if (col.stageName == "Final" && col.matches.length > 0) {
+            val fm: H2hMatchInfo = col.matches[0]
+            if (fm.winnerUserId > 0) {
+                for (c in fm.competitors) {
+                    if (c.userId == fm.winnerUserId) {
+                        champ = c
+                    }
+                }
+            }
+        }
+    }
+
+    return BracketTreeLayout(
+        columns = rawCols,
+        thirdPlaceMatches = thirdMatches,
+        otherMatches = otherMatches,
+        champion = champ
+    )
+}
+
+fun findMatchInTree(tree: BracketTreeLayout, matchNumber: Int): Any {
+    if (matchNumber <= 0) {
+        return null
+    }
+    for (col in tree.columns) {
+        for (m in col.matches) {
+            if (m.matchNumber == matchNumber) {
+                return m
+            }
+        }
+    }
+    for (tm in tree.thirdPlaceMatches) {
+        if (tm.matchNumber == matchNumber) {
+            return tm
+        }
+    }
+    for (om in tree.otherMatches) {
+        if (om.matchNumber == matchNumber) {
+            return om
+        }
+    }
+    return null
+}
+
+fun findFeederMatches(tree: BracketTreeLayout, matchNumber: Int): List<H2hMatchInfo> {
+    var target: Any = null
+    var prevColIdx: Int = -1
+    var ci: Int = 0
+    while (ci < tree.columns.length) {
+        val col: BracketStageColumn = tree.columns[ci]
+        for (m in col.matches) {
+            if (m.matchNumber == matchNumber) {
+                target = m
+                prevColIdx = ci - 1
+            }
+        }
+        ci = ci + 1
+    }
+
+    if (target == null) {
+        for (tm in tree.thirdPlaceMatches) {
+            if (tm.matchNumber == matchNumber) {
+                target = tm
+                var sfIdx: Int = 0
+                while (sfIdx < tree.columns.length) {
+                    if (tree.columns[sfIdx].stageName == "Semifinal") {
+                        prevColIdx = sfIdx
+                    }
+                    sfIdx = sfIdx + 1
+                }
+            }
+        }
+    }
+
+    if (target == null || prevColIdx < 0 || prevColIdx >= tree.columns.length) {
+        return listOf()
+    }
+
+    var feeders: List<H2hMatchInfo> = listOf()
+    val prevMatches: List<H2hMatchInfo> = tree.columns[prevColIdx].matches
+    for (comp in target.competitors) {
+        for (pm in prevMatches) {
+            if (!listContainsMatchNumber(feeders, pm.matchNumber) && matchHasUser(pm, comp.userId)) {
+                feeders = feeders.concat(listOf(pm))
+            }
+        }
+    }
+    return feeders
+}
+
+fun findNextMatch(tree: BracketTreeLayout, matchNumber: Int): Any {
+    var target: Any = null
+    var nextColIdx: Int = -1
+    var ci: Int = 0
+    while (ci < tree.columns.length) {
+        val col: BracketStageColumn = tree.columns[ci]
+        for (m in col.matches) {
+            if (m.matchNumber == matchNumber) {
+                target = m
+                nextColIdx = ci + 1
+            }
+        }
+        ci = ci + 1
+    }
+    if (target == null || nextColIdx < 0 || nextColIdx >= tree.columns.length) {
+        return null
+    }
+    val nextMatches: List<H2hMatchInfo> = tree.columns[nextColIdx].matches
+    if (target.winnerUserId > 0) {
+        for (nm in nextMatches) {
+            if (matchHasUser(nm, target.winnerUserId)) {
+                return nm
+            }
+        }
+    }
+    for (comp in target.competitors) {
+        for (nm in nextMatches) {
+            if (matchHasUser(nm, comp.userId)) {
+                return nm
+            }
+        }
+    }
+    return null
+}
+
+fun collectSetRaceNumbers(setInfo: H2hSetInfo): List<Int> {
+    var nums: List<Int> = listOf()
+    for (a in setInfo.attempts) {
+        var exists: Boolean = false
+        for (n in nums) {
+            if (n == a.setAttemptNumber) {
+                exists = true
+            }
+        }
+        if (!exists) {
+            nums = nums.concat(listOf(a.setAttemptNumber))
+        }
+    }
+    return nums.slice().sort { x, y -> x - y }
+}
+
+fun findSetRaceValue(attempts: List<H2hAttemptInfo>, raceNum: Int, userId: Int): Int {
+    for (a in attempts) {
+        if (a.setAttemptNumber == raceNum && a.userId == userId) {
+            return a.value
+        }
+    }
+    return 0
+}
+
+fun computeSetRaceScore(setInfo: H2hSetInfo, userA: Int, userB: Int): Any {
+    val races: List<Int> = collectSetRaceNumbers(setInfo)
+    var winsA: Int = 0
+    var winsB: Int = 0
+    for (rn in races) {
+        val vA: Int = findSetRaceValue(setInfo.attempts, rn, userA)
+        val vB: Int = findSetRaceValue(setInfo.attempts, rn, userB)
+        if (vA != 0 && vB != 0) {
+            val cmp: Int = compareSingles(vA, vB)
+            if (cmp < 0) {
+                winsA = winsA + 1
+            } else if (cmp > 0) {
+                winsB = winsB + 1
+            }
+        }
+    }
+    val out: Any = JSON.parse("{}")
+    out["winsA"] = winsA
+    out["winsB"] = winsB
+    return out
+}
+
+fun bestSingleInMatch(match: H2hMatchInfo, userId: Int): Int {
+    var best: Int = 0
+    for (st in match.sets) {
+        for (a in st.attempts) {
+            if (a.userId == userId && a.value > 0) {
+                if (best == 0 || a.value < best) {
+                    best = a.value
+                }
+            }
+        }
+    }
+    return best
+}

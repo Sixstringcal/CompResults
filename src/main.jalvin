@@ -317,7 +317,54 @@ fun injectGlobalStyles() {
                     -webkit-overflow-scrolling: touch;
                     padding: 10px 14px 20px 14px !important;
                 }
-                @media (max-width: 819px) {
+                :root {
+                    --h2h-node-w: 200px;
+                    --h2h-conn-w: 24px;
+                    --h2h-champ-w: 168px;
+                    --h2h-champ-stem-w: 18px;
+                }
+                .h2h-bracket-scroll {
+                    width: 100% !important;
+                    overflow-x: auto !important;
+                    -webkit-overflow-scrolling: touch;
+                    padding: 4px 2px 10px 2px !important;
+                }
+                .h2h-bracket-node {
+                    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease !important;
+                }
+                .h2h-bracket-node:hover {
+                    border-color: var(--accent, #1565C0) !important;
+                    box-shadow: 0 4px 14px rgba(21, 101, 192, 0.22) !important;
+                    transform: translateY(-1px) !important;
+                }
+                .h2h-node-name {
+                    overflow: hidden !important;
+                    white-space: nowrap !important;
+                    text-overflow: ellipsis !important;
+                    min-width: 0 !important;
+                    display: block !important;
+                }
+                .h2h-desktop-tree-only {
+                    display: block !important;
+                    width: 100% !important;
+                }
+                .h2h-mobile-stage-only {
+                    display: none !important;
+                    width: 100% !important;
+                }
+                .h2h-hero-desktop {
+                    display: flex !important;
+                    width: 100% !important;
+                }
+                .h2h-hero-mobile {
+                    display: none !important;
+                    width: 100% !important;
+                }
+                .h2h-mobile-swipe-hint {
+                    display: none !important;
+                }
+                /* Unfolded foldables, tablets, and landscape phones: hide left sidebar so results & horizontal bracket get full width */
+                @media (max-width: 959px), (max-height: 500px) and (orientation: landscape) {
                     .comp-mobile-picker-only {
                         display: block !important;
                     }
@@ -330,6 +377,39 @@ fun injectGlobalStyles() {
                     }
                     .comp-main-container {
                         padding: 14px 12px 24px 12px !important;
+                    }
+                    :root {
+                        --h2h-node-w: 176px;
+                        --h2h-conn-w: 20px;
+                        --h2h-champ-w: 152px;
+                        --h2h-champ-stem-w: 16px;
+                    }
+                }
+                /* Unfolded foldable portrait/square inner screen (640px - 779px): fit full horizontal 8-player bracket cleanly */
+                @media (min-width: 640px) and (max-width: 779px) {
+                    :root {
+                        --h2h-node-w: 152px;
+                        --h2h-conn-w: 16px;
+                        --h2h-champ-w: 134px;
+                        --h2h-champ-stem-w: 12px;
+                    }
+                }
+                /* Portrait phones (<= 639px): switch to vertical full-bracket tree + stacked mobile hero */
+                @media (max-width: 639px) {
+                    .h2h-desktop-tree-only {
+                        display: none !important;
+                    }
+                    .h2h-mobile-stage-only {
+                        display: block !important;
+                    }
+                    .h2h-hero-desktop {
+                        display: none !important;
+                    }
+                    .h2h-hero-mobile {
+                        display: flex !important;
+                    }
+                    .h2h-mobile-swipe-hint {
+                        display: block !important;
                     }
                 }
             """

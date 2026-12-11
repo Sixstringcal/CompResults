@@ -11,6 +11,7 @@ import src.utils.WcaEvents.eventName
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.wcaPersonProfileUrl
+import src.utils.I18n.tr
 import src.components.CountryFlag.CountryFlag
 
 fun findRoundInfoById(rounds: List<RoundInfo>, roundId: String): Any {
@@ -88,7 +89,7 @@ component fun CompetitorPageView(
                     .cursor("pointer")
             ) {
                 Text(
-                    text = "← Back to results",
+                    text = "← ${tr(locale, "back_to_results")}",
                     style = TextStyle.labelSmall,
                     color = "var(--accent, #1565C0)",
                     modifier = Modifier.Default.fontWeight(500).fontSize(13)
@@ -96,7 +97,7 @@ component fun CompetitorPageView(
             }
 
             if (profileUrl.length > 0) {
-                ExternalProfileLink(url = profileUrl, label = "View WCA Profile ↗")
+                ExternalProfileLink(url = profileUrl, label = "${tr(locale, "view_wca_profile")} ↗")
             }
         }
 
@@ -110,14 +111,14 @@ component fun CompetitorPageView(
         ) {
             if (isLoading && person == null) {
                 Text(
-                    text = "Loading competitor results...",
+                    text = tr(locale, "loading_competitor"),
                     style = TextStyle.bodySmall,
                     color = "var(--text-muted, #757575)",
                     modifier = Modifier.Default.fontSize(13)
                 )
             } else if (person == null) {
                 Text(
-                    text = "Competitor not found in this competition.",
+                    text = tr(locale, "competitor_not_found"),
                     style = TextStyle.bodySmall,
                     color = "var(--text-muted, #757575)",
                     modifier = Modifier.Default.fontSize(13)
@@ -165,7 +166,7 @@ component fun CompetitorPageView(
                                             .background("#E8F5E9")
                                     ) {
                                         Text(
-                                            text = "You",
+                                            text = tr(locale, "you"),
                                             style = TextStyle.labelSmall,
                                             color = "#2E7D32",
                                             modifier = Modifier.Default.fontSize(11).fontWeight(700)
@@ -174,7 +175,7 @@ component fun CompetitorPageView(
                                 }
                             }
                             Text(
-                                text = "${if (person.wcaId.length > 0) person.wcaId else "Newcomer"}  ·  Registrant #${person.registrantId}  ·  ${person.results.length} round(s)",
+                                text = "${if (person.wcaId.length > 0) person.wcaId else tr(locale, "newcomer")}  ·  ${tr(locale, "registrant")} #${person.registrantId}  ·  ${person.results.length} ${if (person.results.length == 1) tr(locale, "round_singular") else tr(locale, "rounds")}",
                                 style = TextStyle.bodySmall,
                                 color = "var(--text-muted, #757575)",
                                 modifier = Modifier.Default.fontSize(13)
@@ -191,7 +192,7 @@ component fun CompetitorPageView(
                                 .borderRadius(4)
                         ) {
                             Text(
-                                text = "No results entered yet for this competitor.",
+                                text = tr(locale, "no_competitor_results"),
                                 style = TextStyle.bodySmall,
                                 color = "var(--text-muted, #757575)",
                                 modifier = Modifier.Default.fontSize(13)
@@ -259,7 +260,7 @@ component fun CompetitorPageView(
                                                 }
                                             }
                                             Text(
-                                                text = if (attemptsStr.length > 0) attemptsStr else "No attempts entered",
+                                                text = if (attemptsStr.length > 0) attemptsStr else tr(locale, "no_attempts_entered"),
                                                 style = TextStyle.bodySmall,
                                                 color = "var(--text-secondary, #616161)",
                                                 modifier = Modifier.Default.fontSize(13)
@@ -270,7 +271,7 @@ component fun CompetitorPageView(
                                             if (res.average != 0) {
                                                 Column(horizontalAlignment = "end", spacing = 1) {
                                                     Text(
-                                                        text = "Average",
+                                                        text = tr(locale, "average"),
                                                         style = TextStyle.bodySmall,
                                                         color = "var(--text-faint, #9E9E9E)",
                                                         modifier = Modifier.Default.fontSize(11)
@@ -292,7 +293,7 @@ component fun CompetitorPageView(
                                             }
                                             Column(horizontalAlignment = "end", spacing = 1) {
                                                 Text(
-                                                    text = "Best",
+                                                    text = tr(locale, "best"),
                                                     style = TextStyle.bodySmall,
                                                     color = "var(--text-faint, #9E9E9E)",
                                                     modifier = Modifier.Default.fontSize(11)

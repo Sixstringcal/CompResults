@@ -229,7 +229,7 @@ component fun DesktopEventSidebar(
                     spacing = 6
                 ) {
                     Text(
-                        text = if (totalEventCount > 0) "Events (${totalEventCount})" else "${tr(locale, "events_rounds")} (0)",
+                        text = if (totalEventCount > 0) "${tr(locale, "events")} (${totalEventCount})" else "${tr(locale, "events_rounds")} (0)",
                         style = TextStyle.labelMedium,
                         color = "var(--text-secondary, #616161)",
                         modifier = Modifier.Default.fontWeight(600).fontSize(12)
@@ -247,7 +247,7 @@ component fun DesktopEventSidebar(
                                     .cursor("pointer")
                             ) {
                                 Text(
-                                    text = "All",
+                                    text = tr(locale, "all"),
                                     style = TextStyle.labelSmall,
                                     color = if (!effectiveLiveOnly) "var(--accent, #1565C0)" else "var(--text-muted, #757575)",
                                     modifier = Modifier.Default.fontSize(11).fontWeight(if (!effectiveLiveOnly) 600 else 500)
@@ -264,7 +264,7 @@ component fun DesktopEventSidebar(
                                     .cursor("pointer")
                             ) {
                                 Text(
-                                    text = "Live (${liveCount})",
+                                    text = "${tr(locale, "live")} (${liveCount})",
                                     style = TextStyle.labelSmall,
                                     color = if (effectiveLiveOnly) "var(--accent, #1565C0)" else "var(--success, #2E7D32)",
                                     modifier = Modifier.Default.fontSize(11).fontWeight(if (effectiveLiveOnly) 600 else 500)
@@ -273,7 +273,7 @@ component fun DesktopEventSidebar(
                         }
                     } else if (rounds.length > 0) {
                         Text(
-                            text = "${rounds.length} rounds",
+                            text = "${rounds.length} ${if (rounds.length == 1) tr(locale, "round_singular") else tr(locale, "rounds")}",
                             style = TextStyle.labelSmall,
                             color = "var(--text-muted, #757575)",
                             modifier = Modifier.Default.fontSize(11)
@@ -295,7 +295,7 @@ component fun DesktopEventSidebar(
                             variant = "text",
                             modifier = Modifier.padding("5px 10px").borderRadius(4).background("var(--accent-soft, #E3F2FD)").cursor("pointer")
                         ) {
-                            Text(text = "Open Scoretaking →", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                            Text(text = "${tr(locale, "open_scoretaking")} →", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
                         }
                     }
                 }
@@ -345,7 +345,7 @@ component fun MobileRoundPickerBar(
             progressTxt = "${activeRoundInfo.totalCompetitors} ${tr(locale, "competitors")}"
         }
     }
-    var subTxt: String = "${rounds.length} rounds"
+    var subTxt: String = "${rounds.length} ${if (rounds.length == 1) tr(locale, "round_singular") else tr(locale, "rounds")}"
     if (stateTxt.length > 0 && progressTxt.length > 0) {
         subTxt = "${stateTxt} · ${progressTxt}"
     } else if (stateTxt.length > 0) {
@@ -417,7 +417,7 @@ component fun MobileRoundPickerBar(
                             .background("var(--accent-soft, #E3F2FD)")
                     ) {
                         Text(
-                            text = "Switch round ▾",
+                            text = "${tr(locale, "switch_round")} ▾",
                             style = TextStyle.labelSmall,
                             color = "var(--accent, #1565C0)",
                             modifier = Modifier.Default.fontSize(12).fontWeight(600)
@@ -459,7 +459,7 @@ component fun MobileRoundPickerBar(
                             variant = "text",
                             modifier = Modifier.padding("5px 10px").borderRadius(4).background("var(--accent-soft, #E3F2FD)").cursor("pointer")
                         ) {
-                            Text(text = "Open Scoretaking →", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
+                            Text(text = "${tr(locale, "open_scoretaking")} →", style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontSize(12).fontWeight(500))
                         }
                     }
                 }
@@ -520,7 +520,7 @@ component fun MobileDrawerEventCard(
 ) {
     val evTitle: String = eventName(group.eventId)
     val totalForEv: Int = countEventRounds(allRounds, group.eventId)
-    val countSuffix: String = if (group.rounds.length == 1) "1 round" else "${group.rounds.length} rounds"
+    val countSuffix: String = if (group.rounds.length == 1) "1 ${tr(locale, "round_singular")}" else "${group.rounds.length} ${tr(locale, "rounds")}"
 
     return Box(
         modifier = Modifier
@@ -631,7 +631,7 @@ component fun MobileRoundDrawer(
                                             .cursor("pointer")
                                     ) {
                                         Text(
-                                            text = "All",
+                                            text = tr(locale, "all"),
                                             style = TextStyle.labelSmall,
                                             color = if (!effectiveLiveOnly) "var(--accent, #1565C0)" else "var(--text-secondary, #616161)",
                                             modifier = Modifier.Default.fontSize(12).fontWeight(if (!effectiveLiveOnly) 600 else 500)
@@ -648,7 +648,7 @@ component fun MobileRoundDrawer(
                                             .cursor("pointer")
                                     ) {
                                         Text(
-                                            text = "Live (${liveCount})",
+                                            text = "${tr(locale, "live")} (${liveCount})",
                                             style = TextStyle.labelSmall,
                                             color = if (effectiveLiveOnly) "var(--accent, #1565C0)" else "var(--success, #2E7D32)",
                                             modifier = Modifier.Default.fontSize(12).fontWeight(if (effectiveLiveOnly) 600 else 500)
@@ -720,6 +720,8 @@ component fun CompetitionPage() {
     val isLoadingRound: Boolean = collectAsState(compVm.isLoadingRound)
     val dualViewMode: String = collectAsState(compVm.dualViewMode)
     val h2hViewMode: String = collectAsState(compVm.h2hViewMode)
+    val selectedH2hMatchNumber: Int = collectAsState(compVm.selectedH2hMatchNumber)
+    val mobileH2hStage: String = collectAsState(compVm.mobileH2hStage)
     val showForecast: Boolean = collectAsState(compVm.showForecast)
     val autoRefresh: Boolean = collectAsState(compVm.autoRefresh)
     val lastUpdatedAt: String = collectAsState(compVm.lastUpdatedAt)
@@ -806,7 +808,7 @@ component fun CompetitionPage() {
                                 .cursor("pointer")
                         ) {
                             Text(
-                                text = "My Results",
+                                text = tr(locale, "my_results"),
                                 style = TextStyle.labelSmall,
                                 color = "#FFFFFF",
                                 modifier = Modifier.Default.fontWeight(700).fontSize(13)
@@ -877,7 +879,7 @@ component fun CompetitionPage() {
                         variant = "text",
                         modifier = Modifier.padding("4px 10px").borderRadius(4).background("#FFFFFF").border("1px solid #FFE082").cursor("pointer")
                     ) {
-                        Text(text = "Retry", style = TextStyle.labelSmall, color = "#E65100", modifier = Modifier.Default.fontSize(12).fontWeight(700))
+                        Text(text = tr(locale, "retry"), style = TextStyle.labelSmall, color = "#E65100", modifier = Modifier.Default.fontSize(12).fontWeight(700))
                     }
                 }
             }
@@ -894,13 +896,13 @@ component fun CompetitionPage() {
             ) {
                 Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
                     Text(
-                        text = "CubingChina live WebSocket stream",
+                        text = tr(locale, "cubingchina_ws_title"),
                         style = TextStyle.labelMedium,
                         color = "#212121",
                         modifier = Modifier.Default.fontWeight(500).fontSize(13)
                     )
                     Text(
-                        text = "Synced results load via the WCA API. For an ongoing competition not yet synced, enter its numeric CubingChina Live ID to stream over WebSocket.",
+                        text = tr(locale, "cubingchina_ws_desc"),
                         style = TextStyle.bodySmall,
                         color = "#757575",
                         modifier = Modifier.Default.fontSize(12)
@@ -920,7 +922,7 @@ component fun CompetitionPage() {
                             variant = "text",
                             modifier = Modifier.padding("7px 14px").borderRadius(4).background("#1565C0").cursor("pointer")
                         ) {
-                            Text(text = "Connect", style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontWeight(500).fontSize(13))
+                            Text(text = tr(locale, "connect"), style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontWeight(500).fontSize(13))
                         }
                     }
                 }
@@ -992,6 +994,8 @@ component fun CompetitionPage() {
                             locale = locale,
                             dualViewMode = dualViewMode,
                             h2hViewMode = h2hViewMode,
+                            selectedH2hMatchNumber = selectedH2hMatchNumber,
+                            mobileH2hStage = mobileH2hStage,
                             showForecast = showForecast,
                             autoRefresh = autoRefresh,
                             lastUpdatedAt = lastUpdatedAt,
@@ -1000,7 +1004,12 @@ component fun CompetitionPage() {
                             onSearchChange = { q -> compVm.competitorSearch.value = q },
                             onDualModeChange = { m -> compVm.dualViewMode.value = m },
                             onSelectLinkedRound = { rid -> compVm.selectRound(rid) },
-                            onH2hModeChange = { m -> compVm.h2hViewMode.value = m },
+                            onH2hModeChange = { m ->
+                                compVm.h2hViewMode.value = m
+                                compVm.selectedH2hMatchNumber.value = 0
+                            },
+                            onSelectH2hMatch = { mn -> compVm.selectedH2hMatchNumber.value = mn },
+                            onSelectMobileH2hStage = { st -> compVm.mobileH2hStage.value = st },
                             onToggleForecast = { compVm.showForecast.value = !compVm.showForecast.value },
                             onToggleAutoRefresh = { compVm.autoRefresh.value = !compVm.autoRefresh.value },
                             onManualRefresh = { compVm.loadRoundData(comp, selectedRoundId, false) },

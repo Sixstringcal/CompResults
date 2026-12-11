@@ -182,30 +182,125 @@ fun formatDateRange(startDate: String, endDate: String): String {
     }
 }
 
-fun formatTimeAgo(isoTimestamp: String): String {
-    if (isoTimestamp.length == 0) {
-        return ""
+val relativeTimeFormatCache: Any = JSON.parse("{}")
+
+fun getRelativeTimeFormatter(locale: String): Any {
+    val locKey: String = if (locale != null && locale.length > 0) locale else "en"
+    if (relativeTimeFormatCache.hasOwnProperty(locKey)) {
+        return relativeTimeFormatCache[locKey]
     }
     try {
-        val thenMs: Any = Date(isoTimestamp).getTime()
-        val nowMs: Any = Date().getTime()
+        val g: Any = globalThis
+        val intlObj: Any = g["Intl"]
+        val reflectObj: Any = g["Reflect"]
+        if (intlObj != null && intlObj["RelativeTimeFormat"] != null && reflectObj != null) {
+            val opts: Any = JSON.parse("{\"numeric\":\"auto\",\"style\":\"narrow\"}")
+            val args: Any = JSON.parse("[]")
+            args.push(locKey)
+            args.push(opts)
+            val fmt: Any = reflectObj.construct(intlObj["RelativeTimeFormat"], args)
+            relativeTimeFormatCache[locKey] = fmt
+            return fmt
+        }
+    } catch (e: Error) {}
+    relativeTimeFormatCache[locKey] = null
+    return null
+}
+
+fun formatRelativeUnit(value: Int, unit: String, locale: String, fallback: String): String {
+    try {
+        val rtf: Any = getRelativeTimeFormatter(locale)
+        if (rtf != null) {
+            val formatted: Any = rtf.format(value, unit)
+            if (formatted != null && "${formatted}".length > 0) {
+                return "${formatted}"
+            }
+        }
+    } catch (e: Error) {}
+    return fallback
+}
+
+fun localizedJustNow(locale: String): String {
+    return when (locale) {
+        "es" -> "ahora mismo"
+        "zh" -> "刚刚"
+        "fr" -> "à l'instant"
+        "de" -> "gerade eben"
+        "pt" -> "agora mesmo"
+        "pl" -> "przed chwilą"
+        "ja" -> "たった今"
+        "ko" -> "방금 전"
+        "ru" -> "только что"
+        "it" -> "proprio ora"
+        else -> "just now"
+    }
+}
+
+fun formatTimeAgo(isoTimestamp: String, locale: String = "en", nowMsOverride: Double = -1.0): String {
+    val trimmed: String = isoTimestamp.trim()
+    if (trimmed.length == 0) {
+        return ""
+    }
+    val loc: String = if (locale != null && locale.length > 0) locale else "en"
+    try {
+        val nowMs: Double = if (nowMsOverride > 0.0) nowMsOverride else Date().getTime()
+
+        // Date-only "YYYY-MM-DD" (e.g. official records or competition endDate without exact solve time):
+        // Never pretend it was "just now" — show localized Today / Yesterday / Nd ago.
+        if (trimmed.length == 10 && !trimmed.includes("T")) {
+            val dp: Any = trimmed.split("-")
+            if (dp.length == 3) {
+                val y: Int = parseInt("${dp[0]}", 10)
+                val m: Int = parseInt("${dp[1]}", 10)
+                val d: Int = parseInt("${dp[2]}", 10)
+                if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
+                    val g: Any = globalThis
+                    val dateCtor: Any = g["Date"]
+                    val utcFn: Any = dateCtor["UTC"]
+                    val nowDate: Any = Date(nowMs)
+                    val todayUtcDay: Double = utcFn(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate())
+                    val targetUtcDay: Double = utcFn(y, m - 1, d)
+                    val dayDiff: Int = Math.floor((todayUtcDay - targetUtcDay) / 86400000)
+                    if (dayDiff <= 0) {
+                        return formatRelativeUnit(0, "day", loc, "today")
+                    }
+                    if (dayDiff == 1) {
+                        return formatRelativeUnit(-1, "day", loc, "yesterday")
+                    }
+                    return formatRelativeUnit(0 - dayDiff, "day", loc, "${dayDiff}d ago")
+                }
+            }
+            return trimmed
+        }
+
+        val thenMs: Double = Date(trimmed).getTime()
+        if (isNaN(thenMs)) {
+            return ""
+        }
         val diffSec: Int = Math.floor((nowMs - thenMs) / 1000)
         if (isNaN(diffSec)) {
             return ""
         }
+        // Future timestamp beyond 60s clock skew (never fake "just now")
+        if (diffSec < -60) {
+            return formatRelativeUnit(0, "day", loc, "today")
+        }
+        if (diffSec <= 45) {
+            return localizedJustNow(loc)
+        }
         if (diffSec < 60) {
-            return if (diffSec <= 5) "just now" else "${diffSec}s ago"
+            return formatRelativeUnit(0 - diffSec, "second", loc, "${diffSec}s ago")
         }
         val diffMin: Int = Math.floor(diffSec / 60)
         if (diffMin < 60) {
-            return "${diffMin}m ago"
+            return formatRelativeUnit(0 - diffMin, "minute", loc, "${diffMin}m ago")
         }
         val diffHr: Int = Math.floor(diffMin / 60)
         if (diffHr < 24) {
-            return "${diffHr}h ago"
+            return formatRelativeUnit(0 - diffHr, "hour", loc, "${diffHr}h ago")
         }
         val diffDays: Int = Math.floor(diffHr / 24)
-        return "${diffDays}d ago"
+        return formatRelativeUnit(0 - diffDays, "day", loc, "${diffDays}d ago")
     } catch (e: Error) {
         return ""
     }

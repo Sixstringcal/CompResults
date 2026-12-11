@@ -109,7 +109,7 @@ component fun HighlightFeedRow(
     val bestText: String = formatAttemptValue(item.best, item.eventId, false)
     val avgText: String = if (showAvg) formatAttemptValue(item.average, item.eventId, true) else ""
     val primaryTag: String = if (isOfficialRecordTag(item.averageRecordTag)) item.averageRecordTag else if (isOfficialRecordTag(item.singleRecordTag)) item.singleRecordTag else ""
-    val agoText: String = formatTimeAgo(item.enteredAt)
+    val agoText: String = formatTimeAgo(item.enteredAt, locale)
     val isoText: String = if (item.countryIso2.length > 0) item.countryIso2.toUpperCase() else ""
     val iconColor: String = if (theme == "dark") "#B0BEC5" else "#616161"
 
@@ -196,7 +196,7 @@ component fun HighlightFeedRow(
                 }
                 if (avgText.length > 0 && bestText.length > 0) {
                     Text(
-                        text = "best ${bestText}",
+                        text = "${tr(locale, "best_lower")} ${bestText}",
                         style = TextStyle.bodySmall,
                         color = "#757575",
                         modifier = Modifier.Default.fontSize(12)
@@ -290,7 +290,7 @@ component fun CompetitionTableRow(
                 }
                 if (comp.status == "in_progress" && badge != null && badge.totalRounds > 0) {
                     Text(
-                        text = if (badge.openRounds > 0) "·  ${badge.openRounds} live, ${badge.lockedRounds}/${badge.totalRounds} done" else "·  ${badge.lockedRounds}/${badge.totalRounds} done",
+                        text = if (badge.openRounds > 0) "·  ${badge.openRounds} ${tr(locale, "live").toLowerCase()}, ${badge.lockedRounds}/${badge.totalRounds} ${tr(locale, "done").toLowerCase()}" else "·  ${badge.lockedRounds}/${badge.totalRounds} ${tr(locale, "done").toLowerCase()}",
                         style = TextStyle.bodySmall,
                         color = "#2E7D32",
                         modifier = Modifier.Default.fontSize(12)
@@ -595,7 +595,7 @@ component fun HomePage(
                                     .cursor("pointer")
                             ) {
                                 Text(
-                                    text = "Show more upcoming (${filteredUpcoming.length - maxUp} remaining)",
+                                    text = "${tr(locale, "show_more_upcoming")} (${filteredUpcoming.length - maxUp} ${tr(locale, "remaining")})",
                                     style = TextStyle.labelSmall,
                                     color = "var(--accent, #1565C0)",
                                     modifier = Modifier.Default.fontSize(12).fontWeight(500)
@@ -642,7 +642,7 @@ component fun HomePage(
                                     .cursor("pointer")
                             ) {
                                 Text(
-                                    text = "Show more recent (${filteredPast.length - maxPast} remaining)",
+                                    text = "${tr(locale, "show_more_recent")} (${filteredPast.length - maxPast} ${tr(locale, "remaining")})",
                                     style = TextStyle.labelSmall,
                                     color = "var(--accent, #1565C0)",
                                     modifier = Modifier.Default.fontSize(12).fontWeight(500)

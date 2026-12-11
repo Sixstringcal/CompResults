@@ -130,8 +130,19 @@ fun parseWcaLiveHomeJson(json: Any, today: String): WcaLiveHomeBundle {
 
                 val compIdStr: String = jsonStr(cmp, "id", "")
                 val compNameStr: String = jsonStr(cmp, "name", "WCA Live Competition")
-                val rawEnd: String = jsonStr(cmp, "endDate", "")
-                val compEndDate: String = if (rawEnd.length > 0) "${rawEnd}T23:59:00.000Z" else Date().toISOString()
+                val rawStart: String = jsonStr(cmp, "startDate", "")
+                val rawEnd: String = jsonStr(cmp, "endDate", rawStart)
+                val realEnteredAt: String = jsonStr(resObj, "enteredAt", "")
+                var recordTimestamp: String = realEnteredAt
+                if (recordTimestamp.length == 0) {
+                    if (rawEnd.length > 0 && rawEnd <= today) {
+                        recordTimestamp = rawEnd
+                    } else if (rawStart.length > 0 && rawStart <= today) {
+                        recordTimestamp = today
+                    } else {
+                        recordTimestamp = rawEnd
+                    }
+                }
                 val evIdStr: String = jsonStr(ev, "id", "333")
                 val rdNum: Int = jsonInt(rd, "number", 1)
                 val rdExtId: String = jsonStr(rd, "id", "")
@@ -164,7 +175,7 @@ fun parseWcaLiveHomeJson(json: Any, today: String): WcaLiveHomeBundle {
                             average = avgVal,
                             singleRecordTag = sTag,
                             averageRecordTag = aTag,
-                            enteredAt = compEndDate,
+                            enteredAt = recordTimestamp,
                             kind = "record",
                             source = "wca_live",
                             externalRoundId = rdExtId,
@@ -183,7 +194,7 @@ fun parseWcaLiveHomeJson(json: Any, today: String): WcaLiveHomeBundle {
 fun fetchWcaLiveHomeBundle(): Any {
     val fromDate: String = daysAgoIsoDate(30)
     val today: String = todayIsoDate()
-    val queryStr: String = "{ competitions(from: \"${fromDate}\") { id name startDate endDate venues { country { iso2 } } } recentRecords { id type tag attemptResult result { id best average singleRecordTag averageRecordTag person { id name wcaId country { iso2 } } round { id number name format { id numberOfAttempts } competitionEvent { event { id name } competition { id name startDate endDate } } } } } }"
+    val queryStr: String = "{ competitions(from: \"${fromDate}\") { id name startDate endDate venues { country { iso2 } } } recentRecords { id type tag attemptResult result { id best average singleRecordTag averageRecordTag enteredAt person { id name wcaId country { iso2 } } round { id number name format { id numberOfAttempts } competitionEvent { event { id name } competition { id name startDate endDate } } } } } }"
 
     val bodyObj: Any = JSON.parse("{}")
     bodyObj["query"] = queryStr
@@ -691,7 +702,7 @@ fun parseCubingChinaWcaV1Results(rawRounds: Any, wcaCompId: String, compName: St
                                     average = avgVal,
                                     singleRecordTag = sTag,
                                     averageRecordTag = aTag,
-                                    enteredAt = Date().toISOString(),
+                                    enteredAt = "",
                                     kind = "record",
                                     source = "cubingchina",
                                     externalRoundId = wcifId,

@@ -18,7 +18,7 @@ fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
         listOf(
             {
                 runner.testSync("WCA Live GraphQL parser extracts competitions and WR/CR/NR recentRecords") {
-                    val sampleJson: Any = JSON.parse("{\"data\":{\"competitions\":[{\"id\":\"11792\",\"name\":\"Malaysia Cube Championship 2026\",\"startDate\":\"2026-12-04\",\"endDate\":\"2026-12-06\",\"venues\":[{\"country\":{\"iso2\":\"MY\"}}]},{\"id\":\"11999\",\"name\":\"Today Live Open 2026\",\"startDate\":\"2026-12-07\",\"endDate\":\"2026-12-07\",\"venues\":[{\"country\":{\"iso2\":\"US\"}}]},{\"id\":\"12000\",\"name\":\"Next Week Open 2026\",\"startDate\":\"2026-12-14\",\"endDate\":\"2026-12-15\",\"venues\":[{\"country\":{\"iso2\":\"JP\"}}]}],\"recentRecords\":[{\"id\":\"5271831-single\",\"type\":\"single\",\"tag\":\"WR\",\"attemptResult\":5661,\"result\":{\"best\":5661,\"average\":6563,\"singleRecordTag\":\"WR\",\"averageRecordTag\":\"NR\",\"person\":{\"id\":\"1011351\",\"name\":\"Tymon Kolasiński\",\"wcaId\":\"2016KOLA02\",\"country\":{\"iso2\":\"PL\"}},\"round\":{\"id\":\"155815\",\"number\":2,\"name\":\"Final\",\"format\":{\"id\":\"m\",\"numberOfAttempts\":3},\"competitionEvent\":{\"event\":{\"id\":\"666\",\"name\":\"6x6x6 Cube\"},\"competition\":{\"id\":\"11792\",\"name\":\"Malaysia Cube Championship 2026\",\"startDate\":\"2026-12-04\",\"endDate\":\"2026-12-06\"}}}}}]}}")
+                    val sampleJson: Any = JSON.parse("{\"data\":{\"competitions\":[{\"id\":\"11792\",\"name\":\"Malaysia Cube Championship 2026\",\"startDate\":\"2026-12-04\",\"endDate\":\"2026-12-06\",\"venues\":[{\"country\":{\"iso2\":\"MY\"}}]},{\"id\":\"11999\",\"name\":\"Today Live Open 2026\",\"startDate\":\"2026-12-07\",\"endDate\":\"2026-12-07\",\"venues\":[{\"country\":{\"iso2\":\"US\"}}]},{\"id\":\"12000\",\"name\":\"Next Week Open 2026\",\"startDate\":\"2026-12-14\",\"endDate\":\"2026-12-15\",\"venues\":[{\"country\":{\"iso2\":\"JP\"}}]}],\"recentRecords\":[{\"id\":\"5271831-single\",\"type\":\"single\",\"tag\":\"WR\",\"attemptResult\":5661,\"result\":{\"best\":5661,\"average\":6563,\"singleRecordTag\":\"WR\",\"averageRecordTag\":\"NR\",\"enteredAt\":\"2026-12-06T09:15:00Z\",\"person\":{\"id\":\"1011351\",\"name\":\"Tymon Kolasiński\",\"wcaId\":\"2016KOLA02\",\"country\":{\"iso2\":\"PL\"}},\"round\":{\"id\":\"155815\",\"number\":2,\"name\":\"Final\",\"format\":{\"id\":\"m\",\"numberOfAttempts\":3},\"competitionEvent\":{\"event\":{\"id\":\"666\",\"name\":\"6x6x6 Cube\"},\"competition\":{\"id\":\"11792\",\"name\":\"Malaysia Cube Championship 2026\",\"startDate\":\"2026-12-04\",\"endDate\":\"2026-12-06\"}}}}}]}}")
                     val bundle: Any = parseWcaLiveHomeJson(sampleJson, "2026-12-07")
                     assertEqual(bundle.competitions.length, 3)
                     assertEqual(bundle.competitions[0].source, "wca_live")
@@ -34,6 +34,7 @@ fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
                     assertEqual(bundle.records[0].best, 5661)
                     assertEqual(bundle.records[0].eventId, "666")
                     assertEqual(bundle.records[0].competitorName, "Tymon Kolasiński")
+                    assertEqual(bundle.records[0].enteredAt, "2026-12-06T09:15:00Z", "uses real result.enteredAt from WCA Live")
                 }
             },
             {

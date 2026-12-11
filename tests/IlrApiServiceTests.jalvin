@@ -22,6 +22,15 @@ import src.services.WcaApiService.fetchManagedCompetitionIds
 import src.services.WcaApiService.parseManagedCompetitions
 import src.services.WcaApiService.fetchCompetitionScoretakerIds
 import src.services.WcaApiService.fetchUserRolesForCompetition
+import src.services.DemoDataService.demoSandbox
+import src.utils.H2hBracketTree.BracketTreeLayout
+import src.utils.H2hBracketTree.buildH2hBracketTree
+import src.utils.H2hBracketTree.findMatchInTree
+import src.utils.H2hBracketTree.findFeederMatches
+import src.utils.H2hBracketTree.findNextMatch
+import src.utils.H2hBracketTree.computeSetRaceScore
+import src.utils.H2hBracketTree.bestSingleInMatch
+import src.viewmodels.AppViewModel.AppViewModel
 
 fun runIlrApiServiceTests(runner: TestSuiteRunner): Any {
     return runSequential(
@@ -219,6 +228,63 @@ fun runIlrApiServiceTests(runner: TestSuiteRunner): Any {
                             g["fetch"] = origFetch
                             throw err
                         }
+                }
+            },
+            {
+                runner.testSync("H2H visual bracket tree aligns QF->SF->Final left-to-right, extracts champion, and supports match drill-down traversal") {
+                    val h2hList: Any = demoSandbox.h2hRounds
+                    assertEqual(h2hList.length, 1)
+                    val tree: BracketTreeLayout = buildH2hBracketTree(h2hList[0].matches)
+
+                    // Left-to-right columns: Quarterfinal (4) -> Semifinal (2) -> Final (1)
+                    assertEqual(tree.columns.length, 3)
+                    assertEqual(tree.columns[0].stageName, "Quarterfinal")
+                    assertEqual(tree.columns[0].matches.length, 4)
+                    assertEqual(tree.columns[1].stageName, "Semifinal")
+                    assertEqual(tree.columns[1].matches.length, 2)
+                    assertEqual(tree.columns[2].stageName, "Final")
+                    assertEqual(tree.columns[2].matches.length, 1)
+                    assertEqual(tree.thirdPlaceMatches.length, 1)
+                    assertOk(tree.champion != null, "Champion extracted from Final winner")
+                    assertEqual(tree.champion.name, "Yiheng Wang")
+
+                    // Feeder alignment: QF[0..1] feed SF[0], QF[2..3] feed SF[1], SF[0..1] feed Final
+                    assertEqual(tree.columns[1].matches[0].matchNumber, 5)
+                    assertEqual(tree.columns[1].matches[1].matchNumber, 6)
+                    assertEqual(tree.columns[0].matches[0].matchNumber, 1)
+                    assertEqual(tree.columns[0].matches[1].matchNumber, 2)
+                    assertEqual(tree.columns[0].matches[2].matchNumber, 3)
+                    assertEqual(tree.columns[0].matches[3].matchNumber, 4)
+
+                    // Drill-down lookup & traversal (previous feeder matches + next match)
+                    val finalMatch: Any = findMatchInTree(tree, 8)
+                    assertOk(finalMatch != null, "Find Final match #8")
+                    val finalFeeders: Any = findFeederMatches(tree, 8)
+                    assertEqual(finalFeeders.length, 2)
+                    assertEqual(finalFeeders[0].matchNumber, 5)
+                    assertEqual(finalFeeders[1].matchNumber, 6)
+                    assertEqual(findNextMatch(tree, 8), null)
+
+                    val qf1Next: Any = findNextMatch(tree, 1)
+                    assertOk(qf1Next != null, "QF #1 leads to SF #5")
+                    assertEqual(qf1Next.matchNumber, 5)
+
+                    val thirdFeeders: Any = findFeederMatches(tree, 7)
+                    assertEqual(thirdFeeders.length, 2)
+
+                    // Set race score & match best single calculations
+                    val set1Score: Any = computeSetRaceScore(finalMatch.sets[0], 101, 102)
+                    assertEqual(set1Score["winsA"], 3)
+                    assertEqual(set1Score["winsB"], 1)
+                    assertEqual(bestSingleInMatch(finalMatch, 101), 376)
+                    assertEqual(bestSingleInMatch(finalMatch, 102), 398)
+
+                    // CompetitionViewModel resets selectedH2hMatchNumber when switching rounds
+                    val vm: AppViewModel = AppViewModel()
+                    vm.competition.selectedH2hMatchNumber.value = 8
+                    assertEqual(vm.competition.selectedH2hMatchNumber.value, 8)
+                    vm.competition.selectRound("333-r1")
+                    assertEqual(vm.competition.selectedH2hMatchNumber.value, 0)
                 }
             }
         )
