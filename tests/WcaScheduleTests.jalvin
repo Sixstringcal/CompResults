@@ -508,6 +508,106 @@ fun runWcaScheduleTests(runner: TestSuiteRunner): Any {
                         "No-schedule fallback skips empty early-opened 333-r1 when other rounds have results"
                     )
                 }
+            },
+            {
+                runner.testSync("WcaSchedule: running ahead of schedule jumps to upcoming active round ONLY when scheduled round is completely done") {
+                    val aheadWcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-11\",\"numberOfDays\":2,\"venues\":[{\"timezone\":\"Pacific/Auckland\",\"rooms\":[{\"name\":\"Main\",\"activities\":[{\"activityCode\":\"222-r2\",\"startTime\":\"2026-12-11T22:20:00Z\",\"endTime\":\"2026-12-11T23:10:00Z\"},{\"activityCode\":\"sq1-r1\",\"startTime\":\"2026-12-11T23:10:00Z\",\"endTime\":\"2026-12-12T00:05:00Z\"},{\"activityCode\":\"333-r1\",\"startTime\":\"2026-12-12T01:05:00Z\",\"endTime\":\"2026-12-12T02:55:00Z\"}]}]}]}}"
+                    )
+                    val sched: Any = parseWcifSchedule(aheadWcif)
+                    val at2309: Double = Date.parse("2026-12-11T23:09:30Z")
+
+                    // 1. Scheduled 222-r2 completely done (139/139 locked) & upcoming sq1-r1 already open with 2/104 entered -> jump ahead to sq1-r1!
+                    val aheadDoneRounds: List<RoundInfo> = listOf(
+                        mkCountRound("222-r2", "222", 2, "locked", 139, 139),
+                        mkCountRound("sq1-r1", "sq1", 1, "open", 104, 2),
+                        mkCountRound("333-r1", "333", 1, "open", 279, 0)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(aheadDoneRounds, sched, at2309, "333"),
+                        "sq1-r1",
+                        "Jumps ahead to sq1-r1 when scheduled 222-r2 is completely done and sq1-r1 is already receiving results"
+                    )
+
+                    // 2. Scheduled 222-r2 still open with ALL 139/139 entered (effectively done) -> also jumps ahead to sq1-r1!
+                    val aheadEffDoneRounds: List<RoundInfo> = listOf(
+                        mkCountRound("222-r2", "222", 2, "open", 139, 139),
+                        mkCountRound("sq1-r1", "sq1", 1, "open", 104, 2)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(aheadEffDoneRounds, sched, at2309, "333"),
+                        "sq1-r1",
+                        "Jumps ahead when scheduled round has all competitors entered (effectively done)"
+                    )
+
+                    // 3. Scheduled 222-r2 NOT completely entered (110/139, still open) -> STAYS on 222-r2 even if sq1-r1 has results!
+                    val partialRounds: List<RoundInfo> = listOf(
+                        mkCountRound("222-r2", "222", 2, "open", 139, 110),
+                        mkCountRound("sq1-r1", "sq1", 1, "open", 104, 2)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(partialRounds, sched, at2309, "333"),
+                        "222-r2",
+                        "Stays on currently scheduled 222-r2 when it is not yet completely entered"
+                    )
+
+                    // 4. Scheduled 222-r2 done (139/139), but upcoming sq1-r1 still has 0/104 entered -> STAYS on 222-r2!
+                    val upcomingEmptyRounds: List<RoundInfo> = listOf(
+                        mkCountRound("222-r2", "222", 2, "locked", 139, 139),
+                        mkCountRound("sq1-r1", "sq1", 1, "open", 104, 0)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(upcomingEmptyRounds, sched, at2309, "333"),
+                        "222-r2",
+                        "Does not jump ahead to an empty upcoming round with 0 results"
+                    )
+
+                    // 5. Shuffled room order & simultaneous events:
+                    //    (a) 3x3 Finals (16 comps, Room B at index 1) beats 2x2 R1 (150 comps, Room A at index 0) via mainEventId
+                    val shuffledWcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-11\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"UTC\",\"rooms\":[{\"name\":\"Room A\",\"activities\":[{\"activityCode\":\"222-r1\",\"startTime\":\"2026-12-11T15:00:00Z\",\"endTime\":\"2026-12-11T16:00:00Z\"}]},{\"name\":\"Room B\",\"activities\":[{\"activityCode\":\"333-r4\",\"startTime\":\"2026-12-11T15:00:00Z\",\"endTime\":\"2026-12-11T16:00:00Z\"}]}]}]}}"
+                    )
+                    val shuffledSched: Any = parseWcifSchedule(shuffledWcif)
+                    val finalsVs2x2: List<RoundInfo> = listOf(
+                        mkCountRound("222-r1", "222", 1, "open", 150, 40),
+                        mkCountRound("333-r4", "333", 4, "open", 16, 4)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(finalsVs2x2, shuffledSched, Date.parse("2026-12-11T15:20:00Z"), "333"),
+                        "333-r4",
+                        "3x3 Finals beats simultaneous 2x2 R1 even when 2x2 is in rooms[0] with more competitors"
+                    )
+
+                    //    (b) Main Stage at rooms[1] beats Quiet Room at rooms[0] when room order is shuffled
+                    val quietFirstWcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-11\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"UTC\",\"rooms\":[{\"name\":\"Quiet Side Room\",\"activities\":[{\"activityCode\":\"444bf-r1\",\"startTime\":\"2026-12-11T15:00:00Z\",\"endTime\":\"2026-12-11T16:00:00Z\"}]},{\"name\":\"Main Stage\",\"activities\":[{\"activityCode\":\"444-r1\",\"startTime\":\"2026-12-11T15:00:00Z\",\"endTime\":\"2026-12-11T16:00:00Z\"}]}]}]}}"
+                    )
+                    val quietFirstSched: Any = parseWcifSchedule(quietFirstWcif)
+                    val quietVsMain: List<RoundInfo> = listOf(
+                        mkCountRound("444bf-r1", "444bf", 1, "open", 15, 5),
+                        mkCountRound("444-r1", "444", 1, "open", 80, 12)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(quietVsMain, quietFirstSched, Date.parse("2026-12-11T15:20:00Z"), "333"),
+                        "444-r1",
+                        "Main Stage at rooms[1] beats Quiet Side Room at rooms[0]"
+                    )
+
+                    //    (c) Neutral room names with shuffled order: larger competitor field (150) beats side event (15)
+                    val neutralShuffledWcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-11\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"UTC\",\"rooms\":[{\"name\":\"Room 1\",\"activities\":[{\"activityCode\":\"555bf-r1\",\"startTime\":\"2026-12-11T15:00:00Z\",\"endTime\":\"2026-12-11T16:00:00Z\"}]},{\"name\":\"Room 2\",\"activities\":[{\"activityCode\":\"222-r1\",\"startTime\":\"2026-12-11T15:00:00Z\",\"endTime\":\"2026-12-11T16:00:00Z\"}]}]}]}}"
+                    )
+                    val neutralSched: Any = parseWcifSchedule(neutralShuffledWcif)
+                    val smallVsBig: List<RoundInfo> = listOf(
+                        mkCountRound("555bf-r1", "555bf", 1, "open", 15, 5),
+                        mkCountRound("222-r1", "222", 1, "open", 150, 20)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(smallVsBig, neutralSched, Date.parse("2026-12-11T15:20:00Z"), "333"),
+                        "222-r1",
+                        "With neutral room names and shuffled order, larger 150-competitor round beats 15-competitor side round"
+                    )
+                }
             }
         )
     )

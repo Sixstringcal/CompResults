@@ -343,7 +343,7 @@ fun fetchWcaLiveCompetitionSchedule(
     if (wcaLiveScheduleCache.hasOwnProperty(wcaLiveCompId) && wcaLiveScheduleCache[wcaLiveCompId] != null) {
         return wcaLiveScheduleCache[wcaLiveCompId]
     }
-    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id wcaId startDate endDate venues { timezone rooms { activities { activityCode startTime endTime } } } } }"
+    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id wcaId startDate endDate venues { timezone rooms { name activities { activityCode startTime endTime } } } } }"
     val bodyObj: Any = JSON.parse("{}")
     bodyObj["query"] = queryStr
 

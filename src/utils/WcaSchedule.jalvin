@@ -313,6 +313,7 @@ fun collectActivitiesRecursive(
     rawActivities: Any,
     venueTz: String,
     roomIndex: Int,
+    roomName: String,
     outList: List<ScheduledActivity>
 ): List<ScheduledActivity> {
     var acc: List<ScheduledActivity> = outList
@@ -337,7 +338,8 @@ fun collectActivitiesRecursive(
                         startMs = startMs,
                         endMs = endMs,
                         timezone = venueTz,
-                        roomIndex = roomIndex
+                        roomIndex = roomIndex,
+                        roomName = roomName
                     )
                 )
             )
@@ -345,7 +347,7 @@ fun collectActivitiesRecursive(
 
         val children: Any = schedArr(act, "childActivities")
         if (children != null && children.length > 0 && !validSelf) {
-            acc = collectActivitiesRecursive(children, venueTz, roomIndex, acc)
+            acc = collectActivitiesRecursive(children, venueTz, roomIndex, roomName, acc)
         }
         i = i + 1
     }
@@ -397,9 +399,10 @@ fun parseWcifSchedule(
                 var ri: Int = 0
                 while (ri < rooms.length) {
                     val rm: Any = rooms[ri]
+                    val rmName: String = schedStr(rm, "name", "")
                     val rawActs: Any = schedArr(rm, "activities")
                     if (rawActs != null) {
-                        acts = collectActivitiesRecursive(rawActs, tz, ri, acts)
+                        acts = collectActivitiesRecursive(rawActs, tz, ri, rmName, acts)
                     }
                     ri = ri + 1
                 }
@@ -509,6 +512,20 @@ fun isRoundActivelyReceivingResults(round: RoundInfo): Boolean {
     return round.state == "open" && !isRoundEffectivelyDone(round) && round.completedCompetitors > 0
 }
 
+fun roomNamePriority(roomName: String): Int {
+    val low: String = if (roomName != null) roomName.trim().toLowerCase() else ""
+    if (low.length == 0) {
+        return 1
+    }
+    if (low.includes("side") || low.includes("quiet") || low.includes("fmc") || low.includes("bld") || low.includes("blind") || low.includes("secondary") || low.includes("overflow") || low.includes("aux") || low.includes("small")) {
+        return 2
+    }
+    if (low.includes("main") || low.includes("stage") || low.includes("auditorium") || low.includes("hall") || low.includes("ballroom") || low.includes("gym")) {
+        return 0
+    }
+    return 1
+}
+
 fun isBetterActiveActivity(
     cand: ScheduledActivity,
     candRound: RoundInfo,
@@ -517,29 +534,45 @@ fun isBetterActiveActivity(
     nowMs: Double,
     mainEventId: String
 ): Boolean {
-    // Prefer a concurrent round that already has results being entered over an empty 0-result round
+    // 1. Prefer a concurrent round actively receiving results (open, not done, >=1 entered)
     val candActivelyEntering: Int = if (isRoundActivelyReceivingResults(candRound)) 0 else 1
     val bestActivelyEntering: Int = if (isRoundActivelyReceivingResults(bestRound)) 0 else 1
     if (candActivelyEntering != bestActivelyEntering) { return candActivelyEntering < bestActivelyEntering }
 
+    // 2. Prefer a round with any entered results over a 0-result round
     val candHasResults: Int = if (candRound.completedCompetitors > 0) 0 else 1
     val bestHasResults: Int = if (bestRound.completedCompetitors > 0) 0 else 1
     if (candHasResults != bestHasResults) { return candHasResults < bestHasResults }
 
+    // 3. Round state: open > locked > ready > pending
     val pCand: Int = roundStatePriority(candRound.state)
     val pBest: Int = roundStatePriority(bestRound.state)
     if (pCand != pBest) { return pCand < pBest }
 
-    if (cand.roomIndex != best.roomIndex) { return cand.roomIndex < best.roomIndex }
-
+    // 4. Competition's main event (e.g. 3x3 Finals always beats 2x2 Round 1 regardless of room order or size)
     val candMain: Int = if (candRound.eventId == mainEventId) 0 else 1
     val bestMain: Int = if (bestRound.eventId == mainEventId) 0 else 1
     if (candMain != bestMain) { return candMain < bestMain }
 
+    // 5. Room name heuristic (Main Stage/Hall beats Side/Quiet/FMC room even if WCIF room order is shuffled)
+    val candRoomTier: Int = roomNamePriority(cand.roomName)
+    val bestRoomTier: Int = roomNamePriority(best.roomName)
+    if (candRoomTier != bestRoomTier) { return candRoomTier < bestRoomTier }
+
+    // 6. Larger competitor field wins when room names are neutral (e.g. 150-person floor round beats 15-person side event)
+    if (candRound.totalCompetitors != bestRound.totalCompetitors) {
+        return candRound.totalCompetitors > bestRound.totalCompetitors
+    }
+
+    // 7. WCIF room order fallback
+    if (cand.roomIndex != best.roomIndex) { return cand.roomIndex < best.roomIndex }
+
+    // 8. Most recently started round
     val candElapsed: Double = nowMs - cand.startMs
     val bestElapsed: Double = nowMs - best.startMs
     if (candElapsed != bestElapsed) { return candElapsed < bestElapsed }
 
+    // 9. Official WCA event order
     return eventRank(candRound.eventId) < eventRank(bestRound.eventId)
 }
 
@@ -592,6 +625,47 @@ fun findEarlierRoundWithResults(
     return if (bestAct != null) bestAct.roundId else ""
 }
 
+fun isBetterUpcomingActive(
+    cand: ScheduledActivity,
+    candRound: RoundInfo,
+    best: ScheduledActivity,
+    bestRound: RoundInfo,
+    mainEventId: String
+): Boolean {
+    // Earliest upcoming scheduled round first (the one immediately next on the schedule)
+    if (cand.startMs != best.startMs) { return cand.startMs < best.startMs }
+    if (cand.roomIndex != best.roomIndex) { return cand.roomIndex < best.roomIndex }
+
+    val candMain: Int = if (candRound.eventId == mainEventId) 0 else 1
+    val bestMain: Int = if (bestRound.eventId == mainEventId) 0 else 1
+    if (candMain != bestMain) { return candMain < bestMain }
+
+    return eventRank(candRound.eventId) < eventRank(bestRound.eventId)
+}
+
+fun findUpcomingActiveRound(
+    rounds: List<RoundInfo>,
+    acts: List<ScheduledActivity>,
+    nowMs: Double,
+    mainEventId: String
+): String {
+    var bestAct: Any = null
+    var bestRound: Any = null
+    for (act in acts) {
+        // Same-day upcoming round (within next 6 hours) already open & actively receiving results ahead of schedule
+        if (act.startMs > nowMs && (act.startMs - nowMs) <= 21600000.0) {
+            val rInfo: Any = findRoundInfoById(rounds, act.roundId)
+            if (rInfo != null && isRoundActivelyReceivingResults(rInfo)) {
+                if (bestAct == null || isBetterUpcomingActive(act, rInfo, bestAct, bestRound, mainEventId)) {
+                    bestAct = act
+                    bestRound = rInfo
+                }
+            }
+        }
+    }
+    return if (bestAct != null) bestAct.roundId else ""
+}
+
 fun pickScheduledRoundId(
     rounds: List<RoundInfo>,
     schedule: Any,
@@ -621,12 +695,20 @@ fun pickScheduledRoundId(
         }
     }
     if (bestActive != null) {
-        // If the currently scheduled round has no results entered yet (e.g. scoretaking is behind schedule),
+        // Behind schedule: if the currently scheduled round has no results entered yet,
         // redirect to the most recent earlier round that has results (preferring one still being entered).
         if (bestActiveRound != null && bestActiveRound.completedCompetitors <= 0) {
             val earlierId: String = findEarlierRoundWithResults(rounds, acts, bestActive.startMs, nowMs, mainEventId)
             if (earlierId.length > 0) {
                 return earlierId
+            }
+        }
+        // Ahead of schedule: ONLY if the currently scheduled round is completely done,
+        // jump ahead to the next scheduled round if it is already open and actively receiving results.
+        if (bestActiveRound != null && isRoundEffectivelyDone(bestActiveRound)) {
+            val aheadId: String = findUpcomingActiveRound(rounds, acts, nowMs, mainEventId)
+            if (aheadId.length > 0) {
+                return aheadId
             }
         }
         return bestActive.roundId
@@ -686,6 +768,14 @@ fun pickScheduledRoundId(
             }
         }
         return recentEnded.roundId
+    }
+
+    // If the next upcoming round is already open and actively receiving results (running ahead during a break)
+    // and the most recently ended round is already done (or absent), jump straight to it
+    if (soonUpcoming != null && soonUpcomingRound != null && isRoundActivelyReceivingResults(soonUpcomingRound)) {
+        if (recentEndedRound == null || isRoundEffectivelyDone(recentEndedRound)) {
+            return soonUpcoming.roundId
+        }
     }
 
     // If next round starts within 30 minutes and is already open (and either has results or no earlier round has results), jump to it

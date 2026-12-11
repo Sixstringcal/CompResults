@@ -271,7 +271,8 @@ data class ScheduledActivity(
     val startMs: Double,
     val endMs: Double,
     val timezone: String,
-    val roomIndex: Int = 0
+    val roomIndex: Int = 0,
+    val roomName: String = ""
 )
 
 data class CompetitionSchedule(
