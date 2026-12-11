@@ -78,6 +78,7 @@ fun parseWcaLiveHomeJson(json: Any, today: String): WcaLiveHomeBundle {
         while (i < rawComps.length) {
             val rc: Any = rawComps[i]
             val idStr: String = jsonStr(rc, "id", "")
+            val wcaIdStr: String = jsonStr(rc, "wcaId", "")
             val nameStr: String = jsonStr(rc, "name", "")
             val sDate: String = jsonStr(rc, "startDate", "")
             val eDate: String = jsonStr(rc, "endDate", sDate)
@@ -88,6 +89,7 @@ fun parseWcaLiveHomeJson(json: Any, today: String): WcaLiveHomeBundle {
                 iso2 = jsonStr(ctry, "iso2", "")
             }
             val st: String = classifyCompStatus(sDate, eDate, today)
+            val compPageUrl: String = if (wcaIdStr.length > 0) "https://www.worldcubeassociation.org/competitions/${wcaIdStr}" else ""
             comps = comps.concat(
                 listOf(
                     CompetitionSummary(
@@ -103,7 +105,7 @@ fun parseWcaLiveHomeJson(json: Any, today: String): WcaLiveHomeBundle {
                         status = st,
                         source = "wca_live",
                         externalId = idStr,
-                        externalUrl = "https://live.worldcubeassociation.org/competitions/${idStr}",
+                        externalUrl = compPageUrl,
                         isDemo = false
                     )
                 )
@@ -196,7 +198,7 @@ fun parseWcaLiveHomeJson(json: Any, today: String): WcaLiveHomeBundle {
 fun fetchWcaLiveHomeBundle(): Any {
     val fromDate: String = daysAgoIsoDate(30)
     val today: String = todayIsoDate()
-    val queryStr: String = "{ competitions(from: \"${fromDate}\") { id name startDate endDate venues { country { iso2 } } } recentRecords { id type tag attemptResult result { id best average singleRecordTag averageRecordTag enteredAt person { id name wcaId country { iso2 } } round { id number name format { id numberOfAttempts } competitionEvent { event { id name } competition { id name startDate endDate } } } } } }"
+    val queryStr: String = "{ competitions(from: \"${fromDate}\") { id wcaId name startDate endDate venues { country { iso2 } } } recentRecords { id type tag attemptResult result { id best average singleRecordTag averageRecordTag enteredAt person { id name wcaId country { iso2 } } round { id number name format { id numberOfAttempts } competitionEvent { event { id name } competition { id name startDate endDate } } } } } }"
 
     val bodyObj: Any = JSON.parse("{}")
     bodyObj["query"] = queryStr
@@ -214,11 +216,12 @@ data class WcaLiveCompDetails(
     val name: String,
     val startDate: String,
     val endDate: String,
-    val countryIso2: String
+    val countryIso2: String,
+    val wcaId: String = ""
 )
 
 fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
-    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id name startDate endDate venues { country { iso2 } } competitionEvents { id event { id name } rounds { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } open active finished numResults numEnteredResults } } } }"
+    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id wcaId name startDate endDate venues { country { iso2 } } competitionEvents { id event { id name } rounds { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } open active finished numResults numEnteredResults } } } }"
     val bodyObj: Any = JSON.parse("{}")
     bodyObj["query"] = queryStr
 
@@ -230,6 +233,7 @@ fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
         .then { json ->
             val dataObj: Any = jsonObj(json, "data")
             val comp: Any = jsonObj(dataObj, "competition")
+            val compWcaId: String = jsonStr(comp, "wcaId", "")
             val compName: String = jsonStr(comp, "name", "")
             val sDate: String = jsonStr(comp, "startDate", "")
             val eDate: String = jsonStr(comp, "endDate", sDate)
@@ -321,7 +325,8 @@ fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
                 name = compName,
                 startDate = sDate,
                 endDate = eDate,
-                countryIso2 = iso2
+                countryIso2 = iso2,
+                wcaId = compWcaId
             )
         }
 }
@@ -669,7 +674,7 @@ fun fetchCubingChinaCompetitions(): Any {
                                     status = st,
                                     source = "cubingchina",
                                     externalId = idStr,
-                                    externalUrl = "https://cubing.com/live/${alias}",
+                                    externalUrl = "https://cubing.com/competition/${alias}",
                                     isDemo = false
                                 )
                             )

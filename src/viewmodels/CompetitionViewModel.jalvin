@@ -411,11 +411,11 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         if (compId.startsWith("wcalive:")) {
             inferredSource = "wca_live"
             extId = compId.substring(8)
-            extUrl = "https://live.worldcubeassociation.org/competitions/${extId}"
+            extUrl = ""
         } else if (compId.startsWith("cc:")) {
             inferredSource = "cubingchina"
             extId = compId.substring(3)
-            extUrl = "https://cubing.com/live/${extId}"
+            extUrl = ""
         }
 
         val summary: CompetitionSummary = CompetitionSummary(
@@ -519,7 +519,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         endDate: String,
         city: String,
         countryIso2: String,
-        mainEventId: String = ""
+        mainEventId: String = "",
+        externalUrl: String = ""
     ) {
         val cur: Any = this.selectedCompetition.value
         if (cur == null || cur.id != compId) {
@@ -532,6 +533,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         val nextCity: String = if (city.length > 0) city else cur.city
         val nextIso: String = if (countryIso2.length > 0) countryIso2 else cur.countryIso2
         val nextMain: String = if (mainEventId.length > 0) mainEventId else cur.mainEventId
+        val nextExtUrl: String = if (externalUrl.length > 0) externalUrl else cur.externalUrl
         this.selectedCompetition.value = CompetitionSummary(
             id = cur.id,
             name = nextName,
@@ -545,7 +547,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             status = cur.status,
             source = cur.source,
             externalId = cur.externalId,
-            externalUrl = cur.externalUrl,
+            externalUrl = nextExtUrl,
             isDemo = cur.isDemo
         )
         this.syncDocumentTitle()
@@ -602,7 +604,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     val details: Any = pair[0]
                     val schedule: Any = pair[1]
                     this.currentCompetitionSchedule.value = schedule
-                    if (details.name.length > 0 || details.startDate.length > 0 || details.countryIso2.length > 0) {
+                    val officialCompUrl: String = if (details.wcaId != null && details.wcaId.length > 0) "https://www.worldcubeassociation.org/competitions/${details.wcaId}" else ""
+                    if (details.name.length > 0 || details.startDate.length > 0 || details.countryIso2.length > 0 || officialCompUrl.length > 0) {
                         this.hydrateSelectedCompetitionMetadata(
                             comp.id,
                             details.name,
@@ -610,7 +613,9 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                             details.startDate,
                             details.endDate,
                             "",
-                            details.countryIso2
+                            details.countryIso2,
+                            "",
+                            officialCompUrl
                         )
                     }
                     val latestComp: Any = this.selectedCompetition.value
@@ -650,7 +655,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                             loaded.endDate,
                             loaded.city,
                             loaded.countryIso2,
-                            loaded.mainEventId
+                            loaded.mainEventId,
+                            loaded.externalUrl
                         )
                     }
                     return null

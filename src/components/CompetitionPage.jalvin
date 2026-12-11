@@ -833,7 +833,7 @@ component fun CompetitionPage() {
                                 .cursor("pointer")
                         ) {
                             Text(
-                                text = tr(locale, "official_page"),
+                                text = "${tr(locale, "official_page")} ↗",
                                 style = TextStyle.labelSmall,
                                 color = "#1565C0",
                                 modifier = Modifier.Default.fontWeight(500).fontSize(13)

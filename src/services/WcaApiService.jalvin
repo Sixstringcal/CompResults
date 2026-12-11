@@ -94,6 +94,22 @@ fun createClient(env: String, accessToken: String): Any {
     return client
 }
 
+fun resolveOfficialCompetitionUrl(compId: String, website: String): String {
+    if (website.length > 0 && website.includes("cubing.com/competition/")) {
+        val parts: Any = website.split("cubing.com/competition/")
+        if (parts.length >= 2) {
+            val tail: String = "${parts[1]}"
+            val qSplit: Any = tail.split("?")
+            val sSplit: Any = "${qSplit[0]}".split("/")
+            val alias: String = "${sSplit[0]}".trim()
+            if (alias.length > 0) {
+                return "https://cubing.com/competition/${alias}"
+            }
+        }
+    }
+    return if (compId.length > 0) "https://www.worldcubeassociation.org/competitions/${compId}" else ""
+}
+
 fun parseCompetitionItem(raw: Any, status: String): CompetitionSummary {
     val rawEvents: Any = jsonArr(raw, "event_ids")
     var evIds: List<String> = listOf()
@@ -107,6 +123,7 @@ fun parseCompetitionItem(raw: Any, status: String): CompetitionSummary {
     val compId: String = jsonStr(raw, "id", "")
     val rawName: String = jsonStr(raw, "name", "")
     val rawShort: String = jsonStr(raw, "short_display_name", rawName)
+    val rawWebsite: String = jsonStr(raw, "website", "")
     return CompetitionSummary(
         id = compId,
         name = rawName,
@@ -120,7 +137,7 @@ fun parseCompetitionItem(raw: Any, status: String): CompetitionSummary {
         status = status,
         source = "ilr",
         externalId = compId,
-        externalUrl = "https://www.worldcubeassociation.org/competitions/${compId}",
+        externalUrl = resolveOfficialCompetitionUrl(compId, rawWebsite),
         isDemo = false
     )
 }
