@@ -1,0 +1,17 @@
+name = "compresults-wca-oauth"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Comma-separated browser origins allowed to call /oauth/exchange and /oauth/refresh
+ALLOWED_ORIGINS = "https://results.calvinnielson.com,http://localhost:3000,http://localhost:3002,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173"
+
+# Set your public WCA OAuth Application UID (Client ID) here or via `wrangler secret put WCA_CLIENT_ID`
+# WCA_CLIENT_ID = "your-wca-oauth-client-id"
+
+# Secrets (NEVER commit these — upload with `npx wrangler secret put`):
+#   npx wrangler secret put WCA_CLIENT_ID
+#   npx wrangler secret put WCA_CLIENT_SECRET
+# Optional staging secrets:
+#   npx wrangler secret put WCA_STAGING_CLIENT_ID
+#   npx wrangler secret put WCA_STAGING_CLIENT_SECRET

@@ -360,6 +360,85 @@ fun runDemoAndViewModelTests(runner: TestSuiteRunner): Any {
                             throw err
                         }
                 }
+            },
+            {
+                runner.testAsync("AuthViewModel uses Authorization Code + silent Refresh Token rotation when Cloudflare proxy is configured") {
+                    val vm: AppViewModel = AppViewModel()
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+
+                    vm.oauthClientId.value = "client-abc"
+                    vm.oauthRedirectUri.value = "https://results.calvinnielson.com/"
+                    // Without proxy -> Implicit Grant fallback
+                    assertEqual(vm.getWcaOAuthUrl().includes("response_type=token"), true, "falls back to implicit grant without proxy")
+                    // With Cloudflare Worker proxy -> Authorization Code Grant
+                    vm.oauthProxyUrl.value = "https://compresults-wca-oauth.example.workers.dev/"
+                    assertEqual(vm.getWcaOAuthUrl().includes("response_type=code"), true, "switches to authorization code grant with proxy")
+
+                    var refreshCalls: Int = 0
+                    var meCalls: Int = 0
+                    g["fetch"] = { url, opts ->
+                        val urlStr: String = "${url}"
+                        if (urlStr.includes("/oauth/refresh")) {
+                            refreshCalls = refreshCalls + 1
+                            return PromiseCtor.resolve(
+                                makeJsonResponse(
+                                    JSON.parse("{\"access_token\":\"fresh-access-2\",\"refresh_token\":\"rotated-refresh-2\",\"expires_in\":7200}"),
+                                    200
+                                )
+                            )
+                        }
+                        if (urlStr.includes("/api/v0/me")) {
+                            meCalls = meCalls + 1
+                            if (meCalls == 1) {
+                                return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"error\":\"expired\"}"), 401))
+                            }
+                            return PromiseCtor.resolve(
+                                makeJsonResponse(
+                                    JSON.parse("{\"me\":{\"id\":99,\"name\":\"Calvin Nielson\",\"wca_id\":\"2015NIEL01\",\"country_iso2\":\"US\",\"avatar\":{\"thumb_url\":\"\"}}}"),
+                                    200
+                                )
+                            )
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                    }
+
+                    // 1. Expired access token on 401 silently refreshes, rotates refresh_token, and succeeds
+                    vm.accessToken.value = "stale-access-1"
+                    vm.refreshToken.value = "initial-refresh-1"
+                    vm.tokenExpiresAt.value = Date().getTime() + 600000
+                    return vm.refreshCurrentUser()
+                        .then { user ->
+                            assertEqual(user != null, true, "user loaded after silent refresh on 401")
+                            assertEqual(user.name, "Calvin Nielson")
+                            assertEqual(refreshCalls, 1, "called /oauth/refresh once")
+                            assertEqual(vm.accessToken.value, "fresh-access-2", "updated access token")
+                            assertEqual(vm.refreshToken.value, "rotated-refresh-2", "saved rotated refresh token")
+                            assertEqual(vm.sessionExpired.value, false)
+
+                            // 2. Concurrent refreshAccessToken calls deduplicate to 1 network request
+                            val p1: Any = vm.auth.refreshAccessToken()
+                            val p2: Any = vm.auth.refreshAccessToken()
+                            return PromiseCtor.all(listOf(p1, p2))
+                        }
+                        .then { pair ->
+                            assertEqual(pair[0], true)
+                            assertEqual(pair[1], true)
+                            assertEqual(refreshCalls, 2, "concurrent refresh deduplicated to a single request")
+
+                            // 3. Sign out clears both access and refresh tokens
+                            vm.signOut()
+                            assertEqual(vm.accessToken.value, "")
+                            assertEqual(vm.refreshToken.value, "")
+                            g["fetch"] = origFetch
+                            return null
+                        }
+                        .catch { err ->
+                            g["fetch"] = origFetch
+                            throw err
+                        }
+                }
             }
         )
     )

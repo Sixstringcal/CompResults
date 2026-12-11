@@ -25,7 +25,9 @@ class AppViewModel : ViewModel() {
     val apiEnv: Any = this.auth.apiEnv
     val oauthClientId: Any = this.auth.oauthClientId
     val oauthRedirectUri: Any = this.auth.oauthRedirectUri
+    val oauthProxyUrl: Any = this.auth.oauthProxyUrl
     val accessToken: Any = this.auth.accessToken
+    val refreshToken: Any = this.auth.refreshToken
     val tokenExpiresAt: Any = this.auth.tokenExpiresAt
     val isVerifyingAuth: Any = this.auth.isVerifyingAuth
     val sessionExpired: Any = this.auth.sessionExpired
@@ -145,7 +147,7 @@ class AppViewModel : ViewModel() {
         this.setupGlobalInteractionListeners()
         this.startAutoRefreshLoop()
 
-        if (this.auth.accessToken.value.length > 0) {
+        if (!this.auth.isExchangingCode && (this.auth.accessToken.value.length > 0 || this.auth.hasRefreshCapability())) {
             this.auth.refreshCurrentUser()
         }
         this.home.loadHomeData()
@@ -182,6 +184,9 @@ class AppViewModel : ViewModel() {
                         e.preventDefault()
                     } else if (this.auth.legalModalOpen.value) {
                         this.auth.legalModalOpen.value = false
+                        e.preventDefault()
+                    } else if (this.comp.inspectedResult.value != null) {
+                        this.comp.inspectedResult.value = null
                         e.preventDefault()
                     } else if (this.comp.mobileRoundDrawerOpen.value) {
                         this.comp.mobileRoundDrawerOpen.value = false
@@ -224,7 +229,9 @@ class AppViewModel : ViewModel() {
         try {
             val w: Any = window
             this.refreshTimerId = w.setInterval({
-                if (this.auth.isTokenExpiredNow()) {
+                if (this.auth.isTokenExpiringSoon() && this.auth.hasRefreshCapability()) {
+                    this.auth.refreshAccessToken()
+                } else if (this.auth.isTokenExpiredNow()) {
                     this.auth.handleExpiredToken()
                 }
                 if (this.comp.autoRefresh.value && this.comp.currentView.value == "competition") {
@@ -246,7 +253,7 @@ class AppViewModel : ViewModel() {
         this.auth.apiEnv.value = newEnv
         this.auth.saveSettings()
         this.home.loadHomeData()
-        if (this.auth.accessToken.value.length > 0) {
+        if (!this.auth.isExchangingCode && (this.auth.accessToken.value.length > 0 || this.auth.hasRefreshCapability())) {
             this.auth.refreshCurrentUser()
         }
     }

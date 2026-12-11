@@ -83,6 +83,47 @@ fun buildOAuthImplicitUrl(env: String, clientId: String, redirectUri: String): S
     return "${origin}/oauth/authorize?client_id=${encodedClient}&redirect_uri=${encodedRedirect}&response_type=token&scope=${scope}"
 }
 
+fun buildOAuthCodeUrl(env: String, clientId: String, redirectUri: String): String {
+    val origin: String = apiOriginForEnv(env)
+    val encodedRedirect: String = encodeURIComponent(redirectUri)
+    val encodedClient: String = encodeURIComponent(clientId)
+    val scope: String = encodeURIComponent("public manage_competitions")
+    return "${origin}/oauth/authorize?client_id=${encodedClient}&redirect_uri=${encodedRedirect}&response_type=code&scope=${scope}"
+}
+
+fun trimTrailingSlashes(url: String): String {
+    var out: String = url.trim()
+    while (out.length > 0 && out.endsWith("/")) {
+        out = out.substring(0, out.length - 1)
+    }
+    return out
+}
+
+fun exchangeOAuthCodeViaProxy(proxyUrl: String, code: String, redirectUri: String, env: String): Any {
+    val cleanBase: String = trimTrailingSlashes(proxyUrl)
+    val bodyObj: Any = JSON.parse("{}")
+    bodyObj["code"] = code
+    bodyObj["redirect_uri"] = redirectUri
+    bodyObj["env"] = if (env == "staging") "staging" else "production"
+    val client: Any = Bibi(cleanBase) {
+        timeout(15_000)
+    }
+    return client.post("/oauth/exchange", bodyObj)
+        .then { res -> res.body() }
+}
+
+fun refreshOAuthTokenViaProxy(proxyUrl: String, refreshToken: String, env: String): Any {
+    val cleanBase: String = trimTrailingSlashes(proxyUrl)
+    val bodyObj: Any = JSON.parse("{}")
+    bodyObj["refresh_token"] = refreshToken
+    bodyObj["env"] = if (env == "staging") "staging" else "production"
+    val client: Any = Bibi(cleanBase) {
+        timeout(15_000)
+    }
+    return client.post("/oauth/refresh", bodyObj)
+        .then { res -> res.body() }
+}
+
 fun createClient(env: String, accessToken: String): Any {
     val origin: String = apiOriginForEnv(env)
     val client: Any = Bibi(origin) {

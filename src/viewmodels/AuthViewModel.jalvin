@@ -4,7 +4,11 @@ import @jalvin/runtime.listOf
 import src.models.WcaModels.CompetitionSummary
 import src.models.WcaModels.StaffedCompetition
 import src.services.WcaApiService.jsonStr
+import src.services.WcaApiService.jsonInt
 import src.services.WcaApiService.buildOAuthImplicitUrl
+import src.services.WcaApiService.buildOAuthCodeUrl
+import src.services.WcaApiService.exchangeOAuthCodeViaProxy
+import src.services.WcaApiService.refreshOAuthTokenViaProxy
 import src.services.WcaApiService.fetchMe
 import src.services.WcaApiService.fetchManagedCompetitions
 import src.services.WcaApiService.fetchUserUpcomingAndOngoingCompetitions
@@ -23,7 +27,9 @@ class AuthViewModel : ViewModel() {
     val apiEnv = MutableStateFlow("production")
     val oauthClientId = MutableStateFlow("")
     val oauthRedirectUri = MutableStateFlow("")
+    val oauthProxyUrl = MutableStateFlow("")
     val accessToken = MutableStateFlow("")
+    val refreshToken = MutableStateFlow("")
     val tokenExpiresAt = MutableStateFlow(0.0)
     val isVerifyingAuth = MutableStateFlow(false)
     val sessionExpired = MutableStateFlow(false)
@@ -39,6 +45,12 @@ class AuthViewModel : ViewModel() {
     val isLoadingStaffedComps = MutableStateFlow(false)
 
     var onAuthStateChanged: () -> Unit = {}
+    private var refreshInFlightPromise: Any = null
+    var isExchangingCode: Boolean = false
+
+    fun hasRefreshCapability(): Boolean {
+        return this.oauthProxyUrl.value.trim().length > 0 && this.refreshToken.value.trim().length > 0
+    }
 
     fun loadSavedSettings() {
         try {
@@ -52,11 +64,19 @@ class AuthViewModel : ViewModel() {
             if (cfgRedirect.length > 0) {
                 this.oauthRedirectUri.value = cfgRedirect
             }
+            val cfgProxy: String = jsonStr(buildCfg, "oauthProxyUrl", "").trim()
+            if (cfgProxy.length > 0) {
+                this.oauthProxyUrl.value = cfgProxy
+            }
         } catch (e: Error) {}
         try {
             val ls: Any = localStorage
             val savedToken: Any = ls.getItem("wca_live_token")
+            val savedRefresh: Any = ls.getItem("wca_live_refresh_token")
             val savedExp: Any = ls.getItem("wca_live_token_expires_at")
+            if (savedRefresh != null && "${savedRefresh}".length > 0) {
+                this.refreshToken.value = "${savedRefresh}"
+            }
             var parsedExp: Double = 0.0
             if (savedExp != null && "${savedExp}".length > 0) {
                 val numExp: Double = parseFloat("${savedExp}")
@@ -67,13 +87,19 @@ class AuthViewModel : ViewModel() {
             if (savedToken != null && "${savedToken}".length > 0) {
                 val nowMs: Double = Date().getTime()
                 if (parsedExp > 0 && nowMs >= parsedExp - 60000) {
-                    // Saved WCA OAuth token already expired — clear cleanly instead of showing zombie "Connected"
-                    ls.removeItem("wca_live_token")
-                    ls.removeItem("wca_live_token_expires_at")
-                    this.accessToken.value = ""
-                    this.tokenExpiresAt.value = 0.0
-                    this.sessionExpired.value = true
-                    this.authStatusMessage.value = "Your WCA session expired (WCA tokens last 2 hours). Click Sign in with WCA to reconnect."
+                    if (this.hasRefreshCapability()) {
+                        // Keep refresh token so initApp/refreshCurrentUser silently refreshes the session
+                        this.accessToken.value = "${savedToken}"
+                        this.tokenExpiresAt.value = parsedExp
+                    } else {
+                        // Saved WCA OAuth token already expired — clear cleanly instead of showing zombie "Connected"
+                        ls.removeItem("wca_live_token")
+                        ls.removeItem("wca_live_token_expires_at")
+                        this.accessToken.value = ""
+                        this.tokenExpiresAt.value = 0.0
+                        this.sessionExpired.value = true
+                        this.authStatusMessage.value = "Your WCA session expired (WCA tokens last 2 hours). Click Sign in with WCA to reconnect."
+                    }
                 } else {
                     this.accessToken.value = "${savedToken}"
                     this.tokenExpiresAt.value = parsedExp
@@ -120,6 +146,11 @@ class AuthViewModel : ViewModel() {
             } else {
                 ls.removeItem("wca_live_token")
                 ls.removeItem("wca_live_token_expires_at")
+            }
+            if (this.refreshToken.value.length > 0) {
+                ls.setItem("wca_live_refresh_token", this.refreshToken.value)
+            } else {
+                ls.removeItem("wca_live_refresh_token")
             }
         } catch (e: Error) {}
     }
@@ -184,6 +215,17 @@ class AuthViewModel : ViewModel() {
         return Date().getTime() >= exp - 30000
     }
 
+    fun isTokenExpiringSoon(): Boolean {
+        if (this.accessToken.value.length == 0) {
+            return this.hasRefreshCapability()
+        }
+        val exp: Double = this.tokenExpiresAt.value
+        if (exp <= 0) {
+            return false
+        }
+        return Date().getTime() >= exp - 300000
+    }
+
     fun sessionMinutesRemaining(): Int {
         val exp: Double = this.tokenExpiresAt.value
         if (exp <= 0 || this.accessToken.value.length == 0) {
@@ -198,6 +240,7 @@ class AuthViewModel : ViewModel() {
 
     fun handleExpiredToken(reason: String = "") {
         this.accessToken.value = ""
+        this.refreshToken.value = ""
         this.tokenExpiresAt.value = 0.0
         this.currentUser.value = null
         this.managedCompetitionIds.value = listOf()
@@ -205,14 +248,144 @@ class AuthViewModel : ViewModel() {
         this.isLoadingStaffedComps.value = false
         this.isVerifyingAuth.value = false
         this.sessionExpired.value = true
-        this.authStatusMessage.value = if (reason.length > 0) reason else "Your WCA session expired (WCA tokens last 2 hours). Click Sign in with WCA to reconnect."
+        this.authStatusMessage.value = if (reason.length > 0) reason else "Your WCA session expired. Click Sign in with WCA to reconnect."
         this.saveSettings()
         this.onAuthStateChanged()
+    }
+
+    fun applyOAuthTokenPayload(payload: Any): Boolean {
+        val newAccess: String = jsonStr(payload, "access_token", "").trim()
+        if (newAccess.length == 0) {
+            return false
+        }
+        val newRefresh: String = jsonStr(payload, "refresh_token", "").trim()
+        val expiresInSec: Int = jsonInt(payload, "expires_in", 7200)
+        val safeExpSec: Int = if (expiresInSec > 0) expiresInSec else 7200
+        this.accessToken.value = newAccess
+        if (newRefresh.length > 0) {
+            this.refreshToken.value = newRefresh
+        }
+        this.tokenExpiresAt.value = Date().getTime() + (safeExpSec * 1000)
+        this.sessionExpired.value = false
+        this.saveSettings()
+        return true
+    }
+
+    fun refreshAccessToken(): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        if (!this.hasRefreshCapability()) {
+            return PromiseCtor.resolve(false)
+        }
+        if (this.refreshInFlightPromise != null) {
+            return this.refreshInFlightPromise
+        }
+        val proxyUrl: String = this.oauthProxyUrl.value.trim()
+        val rTok: String = this.refreshToken.value.trim()
+        val envStr: String = this.apiEnv.value
+        val req: Any = refreshOAuthTokenViaProxy(proxyUrl, rTok, envStr)
+            .then { payload ->
+                this.refreshInFlightPromise = null
+                val ok: Boolean = this.applyOAuthTokenPayload(payload)
+                if (!ok) {
+                    this.handleExpiredToken()
+                }
+                return ok
+            }
+            .catch { err ->
+                this.refreshInFlightPromise = null
+                this.handleExpiredToken()
+                return false
+            }
+        this.refreshInFlightPromise = req
+        return req
+    }
+
+    fun resolveOAuthRedirectUri(): String {
+        val configuredRedirect: String = this.oauthRedirectUri.value.trim()
+        if (configuredRedirect.length > 0) {
+            return configuredRedirect.replace("://127.0.0.1", "://localhost")
+        }
+        try {
+            val loc: Any = window.location
+            val rawRedirect: String = "${loc.origin}${loc.pathname}"
+            return rawRedirect.replace("://127.0.0.1", "://localhost")
+        } catch (e: Error) {
+            return ""
+        }
+    }
+
+    fun consumeSavedReturnHash(): String {
+        var returnHash: String = "#/"
+        try {
+            val ss: Any = sessionStorage
+            val savedRet: Any = ss.getItem("wca_oauth_return_hash")
+            if (savedRet != null && "${savedRet}".startsWith("#/")) {
+                returnHash = "${savedRet}"
+            }
+            ss.removeItem("wca_oauth_return_hash")
+        } catch (e: Error) {}
+        return returnHash
+    }
+
+    fun parseQueryParam(searchStr: String, key: String): String {
+        if (searchStr.length == 0) {
+            return ""
+        }
+        val trimmed: String = if (searchStr.startsWith("?")) searchStr.substring(1) else searchStr
+        if (trimmed.length == 0) {
+            return ""
+        }
+        val pairs: Any = trimmed.split("&")
+        var i: Int = 0
+        while (i < pairs.length) {
+            val kv: Any = "${pairs[i]}".split("=")
+            if (kv.length >= 2 && "${kv[0]}" == key) {
+                return decodeURIComponent("${kv[1]}".replace("+", " "))
+            }
+            i = i + 1
+        }
+        return ""
     }
 
     fun handleOAuthCallbackFromHash() {
         try {
             val loc: Any = window.location
+            val searchStr: String = if (loc.search != null) "${loc.search}" else ""
+            val authCode: String = this.parseQueryParam(searchStr, "code")
+            if (authCode.length > 0) {
+                val returnHash: String = this.consumeSavedReturnHash()
+                window.history.replaceState(null, "", "${loc.pathname}${returnHash}")
+                val proxyUrl: String = this.oauthProxyUrl.value.trim()
+                if (proxyUrl.length == 0) {
+                    this.authStatusMessage.value = "Received WCA OAuth code, but VITE_WCA_OAUTH_PROXY_URL is not configured."
+                    return
+                }
+                val redirectUri: String = this.resolveOAuthRedirectUri()
+                this.isExchangingCode = true
+                this.isVerifyingAuth.value = true
+                this.authStatusMessage.value = "Completing WCA sign-in..."
+                exchangeOAuthCodeViaProxy(proxyUrl, authCode, redirectUri, this.apiEnv.value)
+                    .then { payload ->
+                        this.isExchangingCode = false
+                        val ok: Boolean = this.applyOAuthTokenPayload(payload)
+                        if (ok) {
+                            this.authStatusMessage.value = "Signed in with WCA OAuth!"
+                            return this.refreshCurrentUser()
+                        }
+                        this.isVerifyingAuth.value = false
+                        this.authStatusMessage.value = "WCA sign-in did not return an access token."
+                        return null
+                    }
+                    .catch { err ->
+                        this.isExchangingCode = false
+                        this.isVerifyingAuth.value = false
+                        this.authStatusMessage.value = "Failed to complete WCA sign-in (${err})."
+                        return null
+                    }
+                return
+            }
+
             val hash: String = "${loc.hash}"
             if (hash.includes("access_token=")) {
                 val queryPart: String = if (hash.startsWith("#")) hash.substring(1) else hash
@@ -242,15 +415,7 @@ class AuthViewModel : ViewModel() {
                     this.saveSettings()
                     this.authStatusMessage.value = "Signed in with WCA OAuth!"
                 }
-                var returnHash: String = "#/"
-                try {
-                    val ss: Any = sessionStorage
-                    val savedRet: Any = ss.getItem("wca_oauth_return_hash")
-                    if (savedRet != null && "${savedRet}".startsWith("#/")) {
-                        returnHash = "${savedRet}"
-                    }
-                    ss.removeItem("wca_oauth_return_hash")
-                } catch (e: Error) {}
+                val returnHash: String = this.consumeSavedReturnHash()
                 window.history.replaceState(null, "", "${loc.pathname}${loc.search}${returnHash}")
             }
         } catch (e: Error) {}
@@ -349,10 +514,10 @@ class AuthViewModel : ViewModel() {
             }
     }
 
-    fun refreshCurrentUser(): Any {
+    fun refreshCurrentUser(allowRefreshRetry: Boolean = true): Any {
         val g: Any = globalThis
         val PromiseCtor: Any = g["Promise"]
-        if (this.accessToken.value.length == 0) {
+        if (this.accessToken.value.length == 0 && !this.hasRefreshCapability()) {
             this.currentUser.value = null
             this.managedCompetitionIds.value = listOf()
             this.staffedCompetitions.value = listOf()
@@ -361,7 +526,16 @@ class AuthViewModel : ViewModel() {
             this.onAuthStateChanged()
             return PromiseCtor.resolve(null)
         }
-        if (this.isTokenExpiredNow()) {
+        if (this.accessToken.value.length == 0 || this.isTokenExpiredNow()) {
+            if (allowRefreshRetry && this.hasRefreshCapability()) {
+                this.isVerifyingAuth.value = true
+                return this.refreshAccessToken().then { refreshed ->
+                    if (refreshed == true) {
+                        return this.refreshCurrentUser(false)
+                    }
+                    return null
+                }
+            }
             this.handleExpiredToken()
             return PromiseCtor.resolve(null)
         }
@@ -389,13 +563,21 @@ class AuthViewModel : ViewModel() {
                     }
             }
             .catch { err ->
-                this.isVerifyingAuth.value = false
                 val errStr: String = "${err}"
                 if (errStr.includes("401") || errStr.toLowerCase().includes("unauthorized") || errStr.toLowerCase().includes("invalid_token")) {
+                    if (allowRefreshRetry && this.hasRefreshCapability()) {
+                        return this.refreshAccessToken().then { refreshed ->
+                            if (refreshed == true) {
+                                return this.refreshCurrentUser(false)
+                            }
+                            return null
+                        }
+                    }
                     // Expired or revoked WCA OAuth token — clear dead token immediately so UI prompts Sign in!
                     this.handleExpiredToken()
                     return null
                 }
+                this.isVerifyingAuth.value = false
                 this.currentUser.value = null
                 this.managedCompetitionIds.value = listOf()
                 this.staffedCompetitions.value = listOf()
@@ -411,15 +593,14 @@ class AuthViewModel : ViewModel() {
         if (cid.length == 0) {
             return ""
         }
-        try {
-            val loc: Any = window.location
-            val configuredRedirect: String = this.oauthRedirectUri.value.trim()
-            val rawRedirect: String = if (configuredRedirect.length > 0) configuredRedirect else "${loc.origin}${loc.pathname}"
-            val redirectUri: String = rawRedirect.replace("://127.0.0.1", "://localhost")
-            return buildOAuthImplicitUrl(this.apiEnv.value, cid, redirectUri)
-        } catch (e: Error) {
+        val redirectUri: String = this.resolveOAuthRedirectUri()
+        if (redirectUri.length == 0) {
             return ""
         }
+        if (this.oauthProxyUrl.value.trim().length > 0) {
+            return buildOAuthCodeUrl(this.apiEnv.value, cid, redirectUri)
+        }
+        return buildOAuthImplicitUrl(this.apiEnv.value, cid, redirectUri)
     }
 
     fun startWcaOAuthLogin() {
@@ -439,6 +620,7 @@ class AuthViewModel : ViewModel() {
 
     fun signOut() {
         this.accessToken.value = ""
+        this.refreshToken.value = ""
         this.tokenExpiresAt.value = 0.0
         this.sessionExpired.value = false
         this.isVerifyingAuth.value = false

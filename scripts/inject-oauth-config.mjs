@@ -53,8 +53,9 @@ function loadEnvFile(filename) {
 const fileEnv = { ...loadEnvFile(".env"), ...loadEnvFile(".env.local") };
 const clientId = (process.env.VITE_WCA_OAUTH_CLIENT_ID || fileEnv.VITE_WCA_OAUTH_CLIENT_ID || "").trim();
 const redirectUri = (process.env.VITE_WCA_OAUTH_REDIRECT_URI || fileEnv.VITE_WCA_OAUTH_REDIRECT_URI || "").trim();
+const proxyUrl = (process.env.VITE_WCA_OAUTH_PROXY_URL || fileEnv.VITE_WCA_OAUTH_PROXY_URL || "").trim();
 
-if (!clientId && !redirectUri) {
+if (!clientId && !redirectUri && !proxyUrl) {
   process.exit(0);
 }
 
@@ -64,6 +65,9 @@ if (clientId) {
 }
 if (redirectUri) {
   cfg.oauthRedirectUri = redirectUri;
+}
+if (proxyUrl) {
+  cfg.oauthProxyUrl = proxyUrl;
 }
 
 const safeJson = JSON.stringify(cfg).replace(/</g, "\\u003c");
