@@ -474,6 +474,39 @@ fun runWcaScheduleTests(runner: TestSuiteRunner): Any {
                         "333-r1",
                         "No-schedule fallback picks open round actively receiving results over empty open round"
                     )
+
+                    // 8. Multi-day overnight gap (exact Oceanics 2026 scenario: Day 2 pyram-r3 ended 12h ago with 20/20,
+                    //    Day 3 333bf-r1 starts in 3h with 0/89, and 333-r1 was opened early with 0/279):
+                    //    Should pick pyram-r3 (last round with results), NOT empty early-opened 333-r1!
+                    val multiDayWcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-10\",\"numberOfDays\":4,\"venues\":[{\"timezone\":\"Pacific/Auckland\",\"rooms\":[{\"name\":\"Main\",\"activities\":[{\"activityCode\":\"333oh-r3\",\"startTime\":\"2026-12-11T04:10:00Z\",\"endTime\":\"2026-12-11T04:30:00Z\"},{\"activityCode\":\"pyram-r3\",\"startTime\":\"2026-12-11T04:30:00Z\",\"endTime\":\"2026-12-11T04:50:00Z\"},{\"activityCode\":\"333bf-r1\",\"startTime\":\"2026-12-11T20:00:00Z\",\"endTime\":\"2026-12-11T20:30:00Z\"},{\"activityCode\":\"333-r1\",\"startTime\":\"2026-12-12T01:05:00Z\",\"endTime\":\"2026-12-12T02:55:00Z\"}]}]}]}}"
+                    )
+                    val multiDaySched: Any = parseWcifSchedule(multiDayWcif)
+                    val oceanicsComp: CompetitionSummary = mkSchedComp("wcalive:11886", "2026-12-10", "2026-12-13", "in_progress")
+                    val oceanicsRounds: List<RoundInfo> = listOf(
+                        mkCountRound("333-r1", "333", 1, "open", 279, 0),
+                        mkCountRound("333bf-r1", "333bf", 1, "open", 89, 0),
+                        mkCountRound("333oh-r3", "333oh", 3, "locked", 20, 20),
+                        mkCountRound("pyram-r3", "pyram", 3, "locked", 20, 20)
+                    )
+                    val overnightMs: Double = Date.parse("2026-12-11T16:52:00Z")
+                    assertEqual(
+                        resolveInitialRoundId(oceanicsComp, oceanicsRounds, "", multiDaySched, overnightMs),
+                        "pyram-r3",
+                        "Overnight between Day 2 and Day 3 picks Day 2's last completed round (pyram-r3), not empty early-opened 333-r1"
+                    )
+                    val day3StartEmptyMs: Double = Date.parse("2026-12-11T20:05:00Z")
+                    assertEqual(
+                        resolveInitialRoundId(oceanicsComp, oceanicsRounds, "", multiDaySched, day3StartEmptyMs),
+                        "pyram-r3",
+                        "At Day 3 start while 333bf-r1 still has 0 results, falls back to pyram-r3 instead of empty 333bf-r1"
+                    )
+                    // Without schedule at all, still skips empty early-opened 333-r1 for a round that has results
+                    assertEqual(
+                        resolveInitialRoundId(oceanicsComp, oceanicsRounds, "", null, overnightMs),
+                        "333oh-r3",
+                        "No-schedule fallback skips empty early-opened 333-r1 when other rounds have results"
+                    )
                 }
             }
         )

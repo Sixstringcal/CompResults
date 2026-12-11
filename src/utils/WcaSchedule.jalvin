@@ -578,8 +578,8 @@ fun findEarlierRoundWithResults(
     var bestAct: Any = null
     var bestRound: Any = null
     for (act in acts) {
-        // Must have started earlier than the current/upcoming empty round, and within the recent 8h competition window
-        if (act.startMs < beforeStartMs && act.startMs <= nowMs && (nowMs - act.endMs) <= 28800000.0) {
+        // Any earlier scheduled round (including previous day of a multi-day comp overnight) that already has results
+        if (act.startMs < beforeStartMs && act.startMs <= nowMs) {
             val rInfo: Any = findRoundInfoById(rounds, act.roundId)
             if (rInfo != null && rInfo.completedCompetitors > 0) {
                 if (bestAct == null || isBetterEarlierFallback(act, rInfo, bestAct, bestRound, mainEventId)) {
@@ -728,6 +728,26 @@ fun pickScheduledRoundId(
     if (recentEnded != null) {
         return recentEnded.roundId
     }
+
+    // 3. Multi-day overnight gap (e.g. >4h since previous day's last round and >2h before next morning's first round):
+    //    Show the most recent earlier scheduled round with results (preferring any still-open round with results),
+    //    or if the competition hasn't started yet (0 results everywhere), pick the earliest upcoming scheduled round.
+    val overnightEarlier: String = findEarlierRoundWithResults(rounds, acts, nowMs + 1.0, nowMs, mainEventId)
+    if (overnightEarlier.length > 0) {
+        return overnightEarlier
+    }
+
+    var earliestUpcoming: Any = null
+    for (act in acts) {
+        if (act.startMs > nowMs && findRoundInfoById(rounds, act.roundId) != null) {
+            if (earliestUpcoming == null || act.startMs < earliestUpcoming.startMs) {
+                earliestUpcoming = act
+            }
+        }
+    }
+    if (earliestUpcoming != null) {
+        return earliestUpcoming.roundId
+    }
     return ""
 }
 
@@ -753,9 +773,13 @@ fun resolveInitialRoundId(
         }
     }
 
-    // No schedule match: prefer an open round actively receiving results, then any open round, then locked
+    // No schedule match: prefer an open round actively receiving results, then any round with results,
+    // before falling back to empty early-opened rounds
     for (r in sortedRounds) {
         if (isRoundActivelyReceivingResults(r)) { return r.id }
+    }
+    for (r in sortedRounds) {
+        if (r.completedCompetitors > 0) { return r.id }
     }
     for (r in sortedRounds) {
         if (r.state == "open") { return r.id }
