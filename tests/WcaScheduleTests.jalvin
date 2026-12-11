@@ -47,6 +47,16 @@ fun mkSchedRound(id: String, evId: String, rNum: Int, state: String): RoundInfo 
     )
 }
 
+fun mkCountRound(id: String, ev: String, rNum: Int, st: String, total: Int, done: Int): RoundInfo {
+    return RoundInfo(
+        id = id, eventId = ev, roundNumber = rNum, format = "a", state = st,
+        totalCompetitors = total, completedCompetitors = done, timeLimitCentiseconds = 60000,
+        cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0,
+        linkedRounds = listOf(), participationSourceType = "registrations",
+        advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0
+    )
+}
+
 fun mkSchedComp(id: String, startDate: String, endDate: String, status: String): CompetitionSummary {
     return CompetitionSummary(
         id = id,
@@ -372,6 +382,98 @@ fun runWcaScheduleTests(runner: TestSuiteRunner): Any {
                     assertEqual(publicRoundDisplayState(completedFinal777, sched, nowMs), "locked", "28/28 completed ILR final displays Done")
                     assertEqual(isRoundPubliclyLive(runningLateFinal777, sched, nowMs), true, "15/28 incomplete round running late stays Live")
                     assertEqual(publicRoundDisplayState(runningLateFinal777, sched, nowMs), "open", "15/28 incomplete round stays Live until all competitors have results")
+                }
+            },
+            {
+                runner.testSync("WcaSchedule: empty scheduled round redirects to earlier round with results (preferring round still being entered)") {
+                    val wcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-10\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"UTC\",\"rooms\":[{\"name\":\"Main\",\"activities\":[{\"activityCode\":\"222-r1\",\"startTime\":\"2026-12-10T09:00:00Z\",\"endTime\":\"2026-12-10T10:00:00Z\"},{\"activityCode\":\"333-r1\",\"startTime\":\"2026-12-10T10:00:00Z\",\"endTime\":\"2026-12-10T11:00:00Z\"},{\"activityCode\":\"444-r1\",\"startTime\":\"2026-12-10T11:00:00Z\",\"endTime\":\"2026-12-10T12:00:00Z\"}]},{\"name\":\"Side\",\"activities\":[{\"activityCode\":\"333bf-r1\",\"startTime\":\"2026-12-10T11:00:00Z\",\"endTime\":\"2026-12-10T12:00:00Z\"}]}]}]}}"
+                    )
+                    val sched: Any = parseWcifSchedule(wcif)
+                    val nowMs: Double = Date.parse("2026-12-10T11:15:00Z")
+
+                    // 1. Scheduled 444-r1 has 0 results, while earlier 333-r1 is still open & actively being entered (42/60) -> redirect to 333-r1!
+                    val slowBehindRounds: List<RoundInfo> = listOf(
+                        mkCountRound("222-r1", "222", 1, "locked", 50, 50),
+                        mkCountRound("333-r1", "333", 1, "open", 60, 42),
+                        mkCountRound("444-r1", "444", 1, "open", 40, 0)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(slowBehindRounds, sched, nowMs, "333"),
+                        "333-r1",
+                        "Empty scheduled 444-r1 redirects to earlier open round 333-r1 still receiving results"
+                    )
+
+                    // 2. Scheduled 444-r1 has 0 results, 222-r1 is STILL open with partial results (30/50), while 333-r1 already finished (60/60) -> prefer 222-r1 (actively being entered!)
+                    val earlierStillEntering: List<RoundInfo> = listOf(
+                        mkCountRound("222-r1", "222", 1, "open", 50, 30),
+                        mkCountRound("333-r1", "333", 1, "locked", 60, 60),
+                        mkCountRound("444-r1", "444", 1, "open", 40, 0)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(earlierStillEntering, sched, nowMs, "333"),
+                        "222-r1",
+                        "Prefers earlier round still actively receiving results over already-finished earlier round"
+                    )
+
+                    // 3. Scheduled 444-r1 has 0 results, all earlier rounds finished -> show most recent earlier round with results (333-r1) instead of empty table
+                    val earlierAllFinished: List<RoundInfo> = listOf(
+                        mkCountRound("222-r1", "222", 1, "locked", 50, 50),
+                        mkCountRound("333-r1", "333", 1, "locked", 60, 60),
+                        mkCountRound("444-r1", "444", 1, "open", 40, 0)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(earlierAllFinished, sched, nowMs, "333"),
+                        "333-r1",
+                        "When scheduled round has 0 results and earlier rounds are done, shows most recent round with results"
+                    )
+
+                    // 4. Once scheduled 444-r1 gets its first result (1/40) -> stay on 444-r1!
+                    val currentHasResults: List<RoundInfo> = listOf(
+                        mkCountRound("222-r1", "222", 1, "locked", 50, 50),
+                        mkCountRound("333-r1", "333", 1, "open", 60, 58),
+                        mkCountRound("444-r1", "444", 1, "open", 40, 1)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(currentHasResults, sched, nowMs, "333"),
+                        "444-r1",
+                        "Once scheduled round has >=1 result, stays on scheduled round"
+                    )
+
+                    // 5. Multi-room concurrent: Main 444-r1 has 0 results while Side 333bf-r1 has 12/20 entered -> pick 333bf-r1!
+                    val concurrentSideActive: List<RoundInfo> = listOf(
+                        mkCountRound("333-r1", "333", 1, "locked", 60, 60),
+                        mkCountRound("444-r1", "444", 1, "open", 40, 0),
+                        mkCountRound("333bf-r1", "333bf", 1, "open", 20, 12)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(concurrentSideActive, sched, nowMs, "333"),
+                        "333bf-r1",
+                        "Concurrent side-room round with results beats empty main-stage round"
+                    )
+
+                    // 6. Start of competition (09:10, 222-r1 has 0 results and no earlier round exists) -> stays on 222-r1
+                    val startOfDayRounds: List<RoundInfo> = listOf(
+                        mkCountRound("222-r1", "222", 1, "open", 50, 0),
+                        mkCountRound("333-r1", "333", 1, "pending", 60, 0)
+                    )
+                    assertEqual(
+                        pickScheduledRoundId(startOfDayRounds, sched, Date.parse("2026-12-10T09:10:00Z"), "333"),
+                        "222-r1",
+                        "First round of day with 0 results stays on 222-r1 when no earlier round has results"
+                    )
+
+                    // 7. No-schedule fallback prefers open round actively receiving results over early-opened empty round
+                    val comp: CompetitionSummary = mkSchedComp("NoSchedSlow2026", "2026-12-10", "2026-12-10", "in_progress")
+                    val noSchedRounds: List<RoundInfo> = listOf(
+                        mkCountRound("333-r2", "333", 2, "open", 16, 0),
+                        mkCountRound("333-r1", "333", 1, "open", 60, 44)
+                    )
+                    assertEqual(
+                        resolveInitialRoundId(comp, noSchedRounds, "", null, nowMs),
+                        "333-r1",
+                        "No-schedule fallback picks open round actively receiving results over empty open round"
+                    )
                 }
             }
         )

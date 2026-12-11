@@ -505,6 +505,10 @@ fun findRoundInfoById(rounds: List<RoundInfo>, roundId: String): Any {
     return null
 }
 
+fun isRoundActivelyReceivingResults(round: RoundInfo): Boolean {
+    return round.state == "open" && !isRoundEffectivelyDone(round) && round.completedCompetitors > 0
+}
+
 fun isBetterActiveActivity(
     cand: ScheduledActivity,
     candRound: RoundInfo,
@@ -513,6 +517,15 @@ fun isBetterActiveActivity(
     nowMs: Double,
     mainEventId: String
 ): Boolean {
+    // Prefer a concurrent round that already has results being entered over an empty 0-result round
+    val candActivelyEntering: Int = if (isRoundActivelyReceivingResults(candRound)) 0 else 1
+    val bestActivelyEntering: Int = if (isRoundActivelyReceivingResults(bestRound)) 0 else 1
+    if (candActivelyEntering != bestActivelyEntering) { return candActivelyEntering < bestActivelyEntering }
+
+    val candHasResults: Int = if (candRound.completedCompetitors > 0) 0 else 1
+    val bestHasResults: Int = if (bestRound.completedCompetitors > 0) 0 else 1
+    if (candHasResults != bestHasResults) { return candHasResults < bestHasResults }
+
     val pCand: Int = roundStatePriority(candRound.state)
     val pBest: Int = roundStatePriority(bestRound.state)
     if (pCand != pBest) { return pCand < pBest }
@@ -528,6 +541,55 @@ fun isBetterActiveActivity(
     if (candElapsed != bestElapsed) { return candElapsed < bestElapsed }
 
     return eventRank(candRound.eventId) < eventRank(bestRound.eventId)
+}
+
+fun isBetterEarlierFallback(
+    cand: ScheduledActivity,
+    candRound: RoundInfo,
+    best: ScheduledActivity,
+    bestRound: RoundInfo,
+    mainEventId: String
+): Boolean {
+    // Tier 1: still open & actively receiving results; Tier 2: any earlier round with entered results
+    val candTier: Int = if (isRoundActivelyReceivingResults(candRound)) 0 else 1
+    val bestTier: Int = if (isRoundActivelyReceivingResults(bestRound)) 0 else 1
+    if (candTier != bestTier) { return candTier < bestTier }
+
+    // Most recently scheduled earlier round first
+    if (cand.endMs != best.endMs) { return cand.endMs > best.endMs }
+    if (cand.startMs != best.startMs) { return cand.startMs > best.startMs }
+
+    if (cand.roomIndex != best.roomIndex) { return cand.roomIndex < best.roomIndex }
+
+    val candMain: Int = if (candRound.eventId == mainEventId) 0 else 1
+    val bestMain: Int = if (bestRound.eventId == mainEventId) 0 else 1
+    if (candMain != bestMain) { return candMain < bestMain }
+
+    return eventRank(candRound.eventId) < eventRank(bestRound.eventId)
+}
+
+fun findEarlierRoundWithResults(
+    rounds: List<RoundInfo>,
+    acts: List<ScheduledActivity>,
+    beforeStartMs: Double,
+    nowMs: Double,
+    mainEventId: String
+): String {
+    var bestAct: Any = null
+    var bestRound: Any = null
+    for (act in acts) {
+        // Must have started earlier than the current/upcoming empty round, and within the recent 8h competition window
+        if (act.startMs < beforeStartMs && act.startMs <= nowMs && (nowMs - act.endMs) <= 28800000.0) {
+            val rInfo: Any = findRoundInfoById(rounds, act.roundId)
+            if (rInfo != null && rInfo.completedCompetitors > 0) {
+                if (bestAct == null || isBetterEarlierFallback(act, rInfo, bestAct, bestRound, mainEventId)) {
+                    bestAct = act
+                    bestRound = rInfo
+                }
+            }
+        }
+    }
+    return if (bestAct != null) bestAct.roundId else ""
 }
 
 fun pickScheduledRoundId(
@@ -559,6 +621,14 @@ fun pickScheduledRoundId(
         }
     }
     if (bestActive != null) {
+        // If the currently scheduled round has no results entered yet (e.g. scoretaking is behind schedule),
+        // redirect to the most recent earlier round that has results (preferring one still being entered).
+        if (bestActiveRound != null && bestActiveRound.completedCompetitors <= 0) {
+            val earlierId: String = findEarlierRoundWithResults(rounds, acts, bestActive.startMs, nowMs, mainEventId)
+            if (earlierId.length > 0) {
+                return earlierId
+            }
+        }
         return bestActive.roundId
     }
 
@@ -605,30 +675,54 @@ fun pickScheduledRoundId(
         }
     }
 
-    // If most recently ended round is still open (running behind / scoretaking), prefer it unless the next round is already open and imminent
+    // If most recently ended round is still open (running behind / scoretaking), prefer it unless the next round already has results or is imminent after a long gap
     if (recentEnded != null && recentEndedRound != null && recentEndedRound.state == "open") {
         if (soonUpcoming != null && soonUpcomingRound != null && soonUpcomingRound.state == "open") {
-            if ((soonUpcoming.startMs - nowMs) <= 900000.0 && (nowMs - recentEnded.endMs) > 1800000.0) {
+            if (soonUpcomingRound.completedCompetitors > 0) {
+                return soonUpcoming.roundId
+            }
+            if ((soonUpcoming.startMs - nowMs) <= 900000.0 && (nowMs - recentEnded.endMs) > 1800000.0 && recentEndedRound.completedCompetitors <= 0) {
                 return soonUpcoming.roundId
             }
         }
         return recentEnded.roundId
     }
 
-    // If next round starts within 30 minutes and is already open, jump directly to it
+    // If next round starts within 30 minutes and is already open (and either has results or no earlier round has results), jump to it
     if (soonUpcoming != null && soonUpcomingRound != null && soonUpcomingRound.state == "open" && (soonUpcoming.startMs - nowMs) <= 1800000.0) {
+        if (soonUpcomingRound.completedCompetitors > 0) {
+            return soonUpcoming.roundId
+        }
+        val earlierBeforeSoon: String = findEarlierRoundWithResults(rounds, acts, soonUpcoming.startMs, nowMs, mainEventId)
+        if (earlierBeforeSoon.length > 0) {
+            return earlierBeforeSoon
+        }
         return soonUpcoming.roundId
     }
 
-    // During breaks (e.g. lunch), prefer the recently completed round with results unless next round is starting within 10 minutes
+    // During breaks (e.g. lunch), prefer the recently completed round with results unless next round is starting within 10 minutes (and has results or recentEnded has none)
     if (recentEnded != null && recentEndedRound != null && (recentEndedRound.state == "open" || recentEndedRound.state == "locked")) {
         if (soonUpcoming != null && (soonUpcoming.startMs - nowMs) <= 600000.0) {
-            return soonUpcoming.roundId
+            if (soonUpcomingRound != null && soonUpcomingRound.completedCompetitors > 0) {
+                return soonUpcoming.roundId
+            }
+            if (recentEndedRound.completedCompetitors <= 0) {
+                val earlierBeforeNext: String = findEarlierRoundWithResults(rounds, acts, soonUpcoming.startMs, nowMs, mainEventId)
+                if (earlierBeforeNext.length > 0) {
+                    return earlierBeforeNext
+                }
+                return soonUpcoming.roundId
+            }
+            return recentEnded.roundId
         }
         return recentEnded.roundId
     }
 
     if (soonUpcoming != null) {
+        val earlierFallback: String = findEarlierRoundWithResults(rounds, acts, soonUpcoming.startMs, nowMs, mainEventId)
+        if (earlierFallback.length > 0) {
+            return earlierFallback
+        }
         return soonUpcoming.roundId
     }
     if (recentEnded != null) {
@@ -659,6 +753,10 @@ fun resolveInitialRoundId(
         }
     }
 
+    // No schedule match: prefer an open round actively receiving results, then any open round, then locked
+    for (r in sortedRounds) {
+        if (isRoundActivelyReceivingResults(r)) { return r.id }
+    }
     for (r in sortedRounds) {
         if (r.state == "open") { return r.id }
     }
