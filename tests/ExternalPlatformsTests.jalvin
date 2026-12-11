@@ -6,9 +6,12 @@ import tests.TestHarness.makeJsonResponse
 import tests.TestHarness.sleepMs
 import tests.TestHarness.runSequential
 import src.services.ExternalPlatformsService.parseWcaLiveHomeJson
+import src.services.ExternalPlatformsService.parseWcaLivePersonOverview
 import src.services.ExternalPlatformsService.extractCubingChinaAlias
 import src.services.ExternalPlatformsService.parseCubingChinaWcaV1Results
 import src.services.ExternalPlatformsService.parseCubingChinaWsBundle
+import src.utils.WcaFormat.findTrimmedIndicesForAo5
+import src.utils.WcaEvents.groupCompetitorResultsByEvent
 import src.services.WcaApiService.parseRoundInfo
 import src.services.DemoDataService.demoSandbox
 import src.viewmodels.AppViewModel.AppViewModel
@@ -139,6 +142,46 @@ fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
                         g["fetch"] = origFetch
                         throw err
                     }
+                }
+            },
+            {
+                runner.testSync("WCA Live person overview loads all rounds sorted by WCA event order, and Ao5 trimmed indices & popup state work cleanly") {
+                    val samplePersonData: Any = JSON.parse(
+                        "{\"person\":{\"id\":\"1017998\",\"registrantId\":1,\"name\":\"Alex Asbery\",\"wcaId\":\"2019ASBE01\",\"country\":{\"iso2\":\"NZ\"},\"results\":[{\"ranking\":44,\"best\":23276,\"average\":-1,\"advancing\":false,\"advancingQuestionable\":false,\"attempts\":[{\"result\":23276},{\"result\":25078},{\"result\":-2}],\"round\":{\"id\":\"157016\",\"number\":1,\"format\":{\"id\":\"m\"},\"competitionEvent\":{\"event\":{\"id\":\"777\"}}}},{\"ranking\":12,\"best\":890,\"average\":945,\"advancing\":true,\"advancingQuestionable\":false,\"attempts\":[{\"result\":950},{\"result\":890},{\"result\":920},{\"result\":965},{\"result\":1120}],\"round\":{\"id\":\"157002\",\"number\":2,\"format\":{\"id\":\"a\"},\"competitionEvent\":{\"event\":{\"id\":\"333\"}}}},{\"ranking\":8,\"best\":840,\"average\":910,\"advancing\":true,\"advancingQuestionable\":false,\"attempts\":[{\"result\":840},{\"result\":900},{\"result\":915},{\"result\":915},{\"result\":-1}],\"round\":{\"id\":\"157001\",\"number\":1,\"format\":{\"id\":\"a\"},\"competitionEvent\":{\"event\":{\"id\":\"333\"}}}}]}}"
+                    )
+                    val overview: Any = parseWcaLivePersonOverview(samplePersonData)
+                    assertEqual(overview != null, true, "parsed person overview")
+                    assertEqual(overview.name, "Alex Asbery")
+                    assertEqual(overview.countryIso2, "NZ")
+                    assertEqual(overview.results.length, 3, "includes all 3 rounds competed in across events")
+                    assertEqual(overview.results[0].roundWcifId, "333-r1", "sorted first by 333 R1")
+                    assertEqual(overview.results[1].roundWcifId, "333-r2", "then 333 R2")
+                    assertEqual(overview.results[2].roundWcifId, "777-r1", "then 777 R1")
+
+                    // Visual event grouping separates rounds by event in official WCA order
+                    val evGroups: Any = groupCompetitorResultsByEvent(overview.results)
+                    assertEqual(evGroups.length, 2, "grouped into 2 distinct event cards (333 and 777)")
+                    assertEqual(evGroups[0].eventId, "333")
+                    assertEqual(evGroups[0].results.length, 2)
+                    assertEqual(evGroups[1].eventId, "777")
+                    assertEqual(evGroups[1].results.length, 1)
+
+                    // Ao5 trimmed best/worst detection (including DNF = -1 as worst)
+                    val trimNormal: Any = findTrimmedIndicesForAo5(listOf(950, 890, 920, 965, 1120), "a")
+                    assertEqual(trimNormal["bestIdx"], 1, "8.90 is fastest dropped solve")
+                    assertEqual(trimNormal["worstIdx"], 4, "11.20 is slowest dropped solve")
+                    val trimDnf: Any = findTrimmedIndicesForAo5(listOf(840, 900, 915, 915, -1), "a")
+                    assertEqual(trimDnf["bestIdx"], 0, "8.40 is fastest")
+                    assertEqual(trimDnf["worstIdx"], 4, "DNF (-1) is worst dropped solve")
+                    val trimMo3: Any = findTrimmedIndicesForAo5(listOf(23276, 25078, -2), "m")
+                    assertEqual(trimMo3["bestIdx"], -1, "Mo3 does not drop solves")
+
+                    // Inspected result popup state clears when switching rounds or opening full competitor page
+                    val vm: AppViewModel = AppViewModel()
+                    vm.competition.inspectedResult.value = JSON.parse("{\"rankNum\":1}")
+                    assertEqual(vm.competition.inspectedResult.value != null, true)
+                    vm.competition.selectRound("333-r2")
+                    assertEqual(vm.competition.inspectedResult.value, null, "popup clears on round switch")
                 }
             }
         )

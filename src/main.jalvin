@@ -394,6 +394,116 @@ fun injectGlobalStyles() {
                         --h2h-champ-stem-w: 12px;
                     }
                 }
+                .results-solve-col {
+                    display: block !important;
+                }
+                .results-tap-hint {
+                    display: none !important;
+                }
+                .results-row-clickable {
+                    cursor: pointer !important;
+                    transition: background-color 0.12s ease !important;
+                }
+                .results-row-clickable:hover {
+                    background-color: var(--surface-alt, #F5F5F5) !important;
+                }
+                .result-detail-backdrop {
+                    position: fixed !important;
+                    top: 0 !important;
+                    right: 0 !important;
+                    bottom: 0 !important;
+                    left: 0 !important;
+                    width: 100vw !important;
+                    height: 100vh !important;
+                    background: rgba(0, 0, 0, 0.64) !important;
+                    z-index: 1200 !important;
+                    display: flex !important;
+                    align-items: center !important;
+                    justify-content: center !important;
+                    padding: 16px !important;
+                    box-sizing: border-box !important;
+                }
+                .result-detail-modal {
+                    width: 100% !important;
+                    max-width: 440px !important;
+                    max-height: 90vh !important;
+                    overflow-y: auto !important;
+                    background: var(--surface, #FFFFFF) !important;
+                    border: 1px solid var(--border, #E0E0E0) !important;
+                    border-radius: 10px !important;
+                    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45) !important;
+                    display: block !important;
+                }
+                /* Unfolded foldable / mid-width (680px - 779px): tighten solve columns so all 5 solves + Avg + Best fit with 0 scrollbar */
+                @media (min-width: 680px) and (max-width: 779px) {
+                    .results-table-inner {
+                        min-width: 0 !important;
+                        width: 100% !important;
+                    }
+                    .results-name-col {
+                        flex: 1 1 0% !important;
+                        min-width: 120px !important;
+                        overflow: hidden !important;
+                    }
+                    .results-name-text {
+                        overflow: hidden !important;
+                        white-space: nowrap !important;
+                        text-overflow: ellipsis !important;
+                        display: block !important;
+                    }
+                    .results-solve-col {
+                        width: 46px !important;
+                        min-width: 46px !important;
+                        flex-shrink: 0 !important;
+                    }
+                    .results-avg-col {
+                        width: 74px !important;
+                        min-width: 74px !important;
+                        flex-shrink: 0 !important;
+                    }
+                    .results-best-col {
+                        width: 58px !important;
+                        min-width: 58px !important;
+                        flex-shrink: 0 !important;
+                    }
+                }
+                /* Portrait / narrow screens (<= 679px): show only #, Name, Average, Best with zero horizontal scroll */
+                @media (max-width: 679px) {
+                    .results-solve-col {
+                        display: none !important;
+                    }
+                    .results-table-inner {
+                        min-width: 0 !important;
+                        width: 100% !important;
+                    }
+                    .results-name-col {
+                        flex: 1 1 0% !important;
+                        min-width: 0 !important;
+                        overflow: hidden !important;
+                    }
+                    .results-name-text {
+                        overflow: hidden !important;
+                        white-space: nowrap !important;
+                        text-overflow: ellipsis !important;
+                        display: block !important;
+                    }
+                    .results-avg-col {
+                        width: 74px !important;
+                        min-width: 74px !important;
+                        flex-shrink: 0 !important;
+                    }
+                    .results-best-col {
+                        width: 62px !important;
+                        min-width: 62px !important;
+                        flex-shrink: 0 !important;
+                    }
+                    .results-tap-hint {
+                        display: block !important;
+                    }
+                    .results-swipe-hint {
+                        display: none !important;
+                    }
+                }
                 /* Portrait phones (<= 639px): switch to vertical full-bracket tree + stacked mobile hero */
                 @media (max-width: 639px) {
                     .h2h-desktop-tree-only {

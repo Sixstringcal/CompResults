@@ -9,7 +9,9 @@ import src.models.WcaModels.LiveResultItem
 import src.models.WcaModels.LiveCompetitor
 import src.models.WcaModels.RoundInfo
 import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.PersonLiveOverview
 import src.models.WcaModels.NewResultHighlight
+import src.utils.WcaEvents.eventRank
 import src.utils.WcaEvents.parseRoundEventId
 import src.utils.WcaEvents.parseRoundNumber
 import src.utils.WcaFormat.computeBest
@@ -493,6 +495,107 @@ fun fetchWcaLiveRoundResults(wcaLiveRoundId: String, wcifRoundId: String, eventI
                 competitors = comps,
                 results = results
             )
+        }
+}
+
+fun parseWcaLivePersonOverview(gqlData: Any): Any {
+    val p: Any = jsonObj(gqlData, "person")
+    if (p == null) {
+        return null
+    }
+    val safeId: Int = jsonInt(p, "id", 0)
+    val regId: Int = jsonInt(p, "registrantId", 0)
+    val pName: String = jsonStr(p, "name", "Competitor")
+    val pWcaId: String = jsonStr(p, "wcaId", "")
+    val pCountry: Any = jsonObj(p, "country")
+    val pIso: String = jsonStr(pCountry, "iso2", "")
+
+    var results: List<LiveResultItem> = listOf()
+    val rawResults: Any = jsonArr(p, "results")
+    if (rawResults != null) {
+        var i: Int = 0
+        while (i < rawResults.length) {
+            val rr: Any = rawResults[i]
+            val rd: Any = jsonObj(rr, "round")
+            val ce: Any = jsonObj(rd, "competitionEvent")
+            val ev: Any = jsonObj(ce, "event")
+            val evId: String = jsonStr(ev, "id", "333")
+            val rdNum: Int = jsonInt(rd, "number", 1)
+            val wcifId: String = "${evId}-r${rdNum}"
+
+            var atts: List<LiveAttemptItem> = listOf()
+            val rawAtts: Any = jsonArr(rr, "attempts")
+            if (rawAtts != null) {
+                var ai: Int = 0
+                while (ai < rawAtts.length) {
+                    val v: Int = jsonInt(rawAtts[ai], "result", 0)
+                    if (v != 0) {
+                        atts = atts.concat(listOf(LiveAttemptItem(attemptNumber = ai + 1, value = v)))
+                    }
+                    ai = ai + 1
+                }
+            }
+
+            val rankVal: Int = jsonInt(rr, "ranking", 0)
+            results = results.concat(
+                listOf(
+                    LiveResultItem(
+                        globalPos = rankVal,
+                        localPos = rankVal,
+                        registrationId = safeId,
+                        best = jsonInt(rr, "best", 0),
+                        average = jsonInt(rr, "average", 0),
+                        singleRecordTag = jsonStr(rr, "singleRecordTag", ""),
+                        averageRecordTag = jsonStr(rr, "averageRecordTag", ""),
+                        advancing = isTruthy(rr) && rr["advancing"] == true,
+                        advancingQuestionable = isTruthy(rr) && rr["advancingQuestionable"] == true,
+                        lastAttemptEnteredAt = jsonStr(rr, "enteredAt", ""),
+                        eventId = evId,
+                        roundWcifId = wcifId,
+                        attempts = atts,
+                        forecastBest = 0,
+                        forecastWorst = 0,
+                        forecastProjected = 0,
+                        hasForecast = false
+                    )
+                )
+            )
+            i = i + 1
+        }
+    }
+
+    val sortedResults: List<LiveResultItem> = results.slice().sort { a, b ->
+        val ea: Int = eventRank(a.eventId)
+        val eb: Int = eventRank(b.eventId)
+        if (ea != eb) {
+            return ea - eb
+        }
+        return parseRoundNumber(a.roundWcifId) - parseRoundNumber(b.roundWcifId)
+    }
+
+    return PersonLiveOverview(
+        registrationId = safeId,
+        registrantId = regId,
+        name = pName,
+        wcaId = pWcaId,
+        countryIso2 = pIso,
+        results = sortedResults
+    )
+}
+
+fun fetchWcaLivePersonOverview(wcaLivePersonId: Int): Any {
+    val queryStr: String = "{ person(id: \"${wcaLivePersonId}\") { id registrantId name wcaId country { iso2 } results { ranking best average advancing advancingQuestionable singleRecordTag averageRecordTag attempts { result } round { id number format { id } competitionEvent { event { id } } } } } }"
+    val bodyObj: Any = JSON.parse("{}")
+    bodyObj["query"] = queryStr
+
+    val client: Any = Bibi(WCA_LIVE_GRAPHQL_URL) {
+        timeout(10_000)
+    }
+    return client.post("/api", bodyObj)
+        .then { res -> res.body() }
+        .then { json ->
+            val dataObj: Any = jsonObj(json, "data")
+            return parseWcaLivePersonOverview(dataObj)
         }
 }
 

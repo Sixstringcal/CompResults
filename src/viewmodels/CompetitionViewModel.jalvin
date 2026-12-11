@@ -27,6 +27,7 @@ import src.services.WcaApiService.findMyRegistrationIdInRoundPayloads
 import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionDetails
 import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionSchedule
 import src.services.ExternalPlatformsService.fetchWcaLiveRoundResults
+import src.services.ExternalPlatformsService.fetchWcaLivePersonOverview
 import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
 import src.services.ExternalPlatformsService.fetchCubingChinaViaWebSocket
 import src.services.DemoDataService.DEMO_COMP_ID
@@ -43,6 +44,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     val h2hViewMode = MutableStateFlow("bracket") // "bracket" | "standings"
     val selectedH2hMatchNumber = MutableStateFlow(0) // 0 = full bracket overview, >0 = drilled into match
     val mobileH2hStage = MutableStateFlow("") // "" = auto-select latest stage, stageName, or "__tree__"
+    val inspectedResult: Any = MutableStateFlow(null) // { competitor, res, rankNum, advancing, advancingQuestionable, roundBadge }
     val showForecast = MutableStateFlow(false)
     val autoRefresh = MutableStateFlow(true)
     val lastUpdatedAt = MutableStateFlow("")
@@ -276,6 +278,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.selectedPersonRegId.value = 0
         this.selectedH2hMatchNumber.value = 0
         this.mobileH2hStage.value = ""
+        this.inspectedResult.value = null
         this.pendingDesiredTab = ""
         this.currentCompetitionSchedule.value = null
         this.mobileRoundDrawerOpen.value = false
@@ -377,6 +380,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.selectedPersonRegId.value = 0
         this.selectedH2hMatchNumber.value = 0
         this.mobileH2hStage.value = ""
+        this.inspectedResult.value = null
         this.myCompetitionRegId.value = 0
         this.competitorSearch.value = ""
         this.mobileRoundDrawerOpen.value = false
@@ -756,6 +760,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.selectedRoundId.value = roundId
         this.selectedH2hMatchNumber.value = 0
         this.mobileH2hStage.value = ""
+        this.inspectedResult.value = null
         this.mobileRoundDrawerOpen.value = false
         this.onRoundChanged(roundId)
         val comp: Any = this.selectedCompetition.value
@@ -1006,6 +1011,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             return
         }
         this.selectedPersonRegId.value = registrationId
+        this.inspectedResult.value = null
         this.competitionTab.value = "person"
         this.isLoadingPerson.value = true
         if (updateHash) {
@@ -1015,6 +1021,59 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             this.selectedPerson.value = demoSandbox.getPersonOverview(registrationId)
             this.isLoadingPerson.value = false
             this.syncDocumentTitle()
+            return
+        }
+        if (comp.source == "wca_live") {
+            fetchWcaLivePersonOverview(registrationId)
+                .then { person ->
+                    if (person != null) {
+                        this.selectedPerson.value = person
+                    } else {
+                        val pFallback: Any = this.currentRoundPayload.value
+                        if (pFallback != null) {
+                            val po: Any = this.findCompInPayload(pFallback, registrationId)
+                            val pr: List<LiveResultItem> = pFallback.results.filter { r -> r.registrationId == registrationId }
+                            if (po != null) {
+                                this.selectedPerson.value = PersonLiveOverview(
+                                    registrationId = po.id,
+                                    registrantId = po.registrantId,
+                                    name = po.name,
+                                    wcaId = po.wcaId,
+                                    countryIso2 = po.countryIso2,
+                                    results = pr
+                                )
+                            } else {
+                                this.selectedPerson.value = null
+                            }
+                        } else {
+                            this.selectedPerson.value = null
+                        }
+                    }
+                    this.isLoadingPerson.value = false
+                    this.syncDocumentTitle()
+                }
+                .catch { err ->
+                    val pFallback: Any = this.currentRoundPayload.value
+                    if (pFallback != null) {
+                        val po: Any = this.findCompInPayload(pFallback, registrationId)
+                        val pr: List<LiveResultItem> = pFallback.results.filter { r -> r.registrationId == registrationId }
+                        if (po != null) {
+                            this.selectedPerson.value = PersonLiveOverview(
+                                registrationId = po.id,
+                                registrantId = po.registrantId,
+                                name = po.name,
+                                wcaId = po.wcaId,
+                                countryIso2 = po.countryIso2,
+                                results = pr
+                            )
+                        } else {
+                            this.selectedPerson.value = null
+                        }
+                    } else {
+                        this.selectedPerson.value = null
+                    }
+                    this.isLoadingPerson.value = false
+                }
             return
         }
         if (comp.source == "ilr") {
@@ -1071,6 +1130,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.selectedPersonRegId.value = 0
         this.selectedH2hMatchNumber.value = 0
         this.mobileH2hStage.value = ""
+        this.inspectedResult.value = null
         if (this.competitionTab.value == "person") {
             this.competitionTab.value = "results"
             this.syncCompetitionHash()

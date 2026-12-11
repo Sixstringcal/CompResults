@@ -722,6 +722,7 @@ component fun CompetitionPage() {
     val h2hViewMode: String = collectAsState(compVm.h2hViewMode)
     val selectedH2hMatchNumber: Int = collectAsState(compVm.selectedH2hMatchNumber)
     val mobileH2hStage: String = collectAsState(compVm.mobileH2hStage)
+    val inspectedResult: Any = collectAsState(compVm.inspectedResult)
     val showForecast: Boolean = collectAsState(compVm.showForecast)
     val autoRefresh: Boolean = collectAsState(compVm.autoRefresh)
     val lastUpdatedAt: String = collectAsState(compVm.lastUpdatedAt)
@@ -996,6 +997,7 @@ component fun CompetitionPage() {
                             h2hViewMode = h2hViewMode,
                             selectedH2hMatchNumber = selectedH2hMatchNumber,
                             mobileH2hStage = mobileH2hStage,
+                            inspectedResult = inspectedResult,
                             showForecast = showForecast,
                             autoRefresh = autoRefresh,
                             lastUpdatedAt = lastUpdatedAt,
@@ -1010,6 +1012,8 @@ component fun CompetitionPage() {
                             },
                             onSelectH2hMatch = { mn -> compVm.selectedH2hMatchNumber.value = mn },
                             onSelectMobileH2hStage = { st -> compVm.mobileH2hStage.value = st },
+                            onInspectResult = { item -> compVm.inspectedResult.value = item },
+                            onCloseInspectResult = { compVm.inspectedResult.value = null },
                             onToggleForecast = { compVm.showForecast.value = !compVm.showForecast.value },
                             onToggleAutoRefresh = { compVm.autoRefresh.value = !compVm.autoRefresh.value },
                             onManualRefresh = { compVm.loadRoundData(comp, selectedRoundId, false) },

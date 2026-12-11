@@ -1763,3 +1763,37 @@ fun hydrateDualRoundPayload(payload: RoundPayload, linkedPayloads: List<RoundPay
         results = mergedRes
     )
 }
+
+fun findTrimmedIndicesForAo5(vals: List<Int>, formatId: String): Any {
+    val out: Any = JSON.parse("{\"bestIdx\":-1,\"worstIdx\":-1}")
+    if (formatId != "a" || vals.length < 5) {
+        return out
+    }
+    var enteredCount: Int = 0
+    for (v in vals) {
+        if (v != 0) {
+            enteredCount = enteredCount + 1
+        }
+    }
+    if (enteredCount < 5) {
+        return out
+    }
+    var bestIdx: Int = 0
+    var worstIdx: Int = 0
+    var i: Int = 1
+    while (i < 5) {
+        if (compareSingles(vals[i], vals[bestIdx]) < 0) {
+            bestIdx = i
+        }
+        if (compareSingles(vals[i], vals[worstIdx]) > 0) {
+            worstIdx = i
+        }
+        i = i + 1
+    }
+    if (bestIdx == worstIdx) {
+        worstIdx = if (bestIdx == 4) 3 else 4
+    }
+    out["bestIdx"] = bestIdx
+    out["worstIdx"] = worstIdx
+    return out
+}

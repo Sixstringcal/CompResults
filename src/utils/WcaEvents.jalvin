@@ -1,5 +1,6 @@
 import @jalvin/runtime.listOf
 import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.LiveResultItem
 import src.models.WcaModels.EventRoundGroup
 
 fun eventName(eventId: String): String {
@@ -558,4 +559,41 @@ fun compactRoundChipLabel(round: RoundInfo, totalForEvent: Int): String {
         return "${base} · H2H"
     }
     return base
+}
+
+data class CompetitorEventResultGroup(
+    val eventId: String,
+    val results: List<LiveResultItem>
+)
+
+fun groupCompetitorResultsByEvent(results: List<LiveResultItem>): List<CompetitorEventResultGroup> {
+    var evOrder: List<String> = listOf()
+    val byEvent: Any = JSON.parse("{}")
+    for (res in results) {
+        val evId: String = if (res.eventId.length > 0) res.eventId else parseRoundEventId(res.roundWcifId)
+        if (!byEvent.hasOwnProperty(evId)) {
+            evOrder = evOrder.concat(listOf(evId))
+            byEvent[evId] = listOf<LiveResultItem>()
+        }
+        val existing: List<LiveResultItem> = byEvent[evId]
+        byEvent[evId] = existing.concat(listOf(res))
+    }
+
+    val sortedEvOrder: List<String> = evOrder.slice().sort { a, b -> eventRank(a) - eventRank(b) }
+    var out: List<CompetitorEventResultGroup> = listOf()
+    for (evId in sortedEvOrder) {
+        val evRes: List<LiveResultItem> = byEvent[evId]
+        val sortedRes: List<LiveResultItem> = evRes.slice().sort { a, b ->
+            parseRoundNumber(a.roundWcifId) - parseRoundNumber(b.roundWcifId)
+        }
+        out = out.concat(
+            listOf(
+                CompetitorEventResultGroup(
+                    eventId = evId,
+                    results = sortedRes
+                )
+            )
+        )
+    }
+    return out
 }

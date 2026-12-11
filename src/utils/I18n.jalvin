@@ -184,7 +184,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "TBD",
     "walkover": "Walkover",
     "advances_to": "Advances to",
-    "tree_view": "Tree"
+    "tree_view": "Tree",
+    "tap_result_hint": "Tap any result to view all solves",
+    "all_comp_results": "View all competition results",
+    "solve_label": "Solve"
   },
   "es": {
     "competitions": "Competiciones",
@@ -309,7 +312,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "Por definir",
     "walkover": "Incomparecencia",
     "advances_to": "Avanza a",
-    "tree_view": "Árbol"
+    "tree_view": "Árbol",
+    "tap_result_hint": "Toca un resultado para ver todos los intentos",
+    "all_comp_results": "Ver todos los resultados de la competición",
+    "solve_label": "Intento"
   },
   "zh": {
     "competitions": "比赛列表",
@@ -434,7 +440,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "待定",
     "walkover": "轮空晋级",
     "advances_to": "晋级至",
-    "tree_view": "树图"
+    "tree_view": "树图",
+    "tap_result_hint": "点击任意成绩查看全部单次",
+    "all_comp_results": "查看该选手全部比赛成绩",
+    "solve_label": "第"
   },
   "fr": {
     "competitions": "Compétitions",
@@ -559,7 +568,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "À déterminer",
     "walkover": "Forfait",
     "advances_to": "Qualifié pour",
-    "tree_view": "Arbre"
+    "tree_view": "Arbre",
+    "tap_result_hint": "Appuyez sur un résultat pour voir tous les essais",
+    "all_comp_results": "Voir tous les résultats de la compétition",
+    "solve_label": "Essai"
   },
   "de": {
     "competitions": "Wettbewerbe",
@@ -684,7 +696,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "Offen",
     "walkover": "Kampflos",
     "advances_to": "Weiter zu",
-    "tree_view": "Baum"
+    "tree_view": "Baum",
+    "tap_result_hint": "Ergebnis antippen für alle Versuche",
+    "all_comp_results": "Alle Wettkampfergebnisse ansehen",
+    "solve_label": "Versuch"
   },
   "pt": {
     "competitions": "Competições",
@@ -809,7 +824,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "A definir",
     "walkover": "W.O.",
     "advances_to": "Avança para",
-    "tree_view": "Chave"
+    "tree_view": "Chave",
+    "tap_result_hint": "Toque em um resultado para ver todas as tentativas",
+    "all_comp_results": "Ver todos os resultados da competição",
+    "solve_label": "Tentativa"
   },
   "pl": {
     "competitions": "Zawody",
@@ -934,7 +952,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "Do ustalenia",
     "walkover": "Walkower",
     "advances_to": "Awans do",
-    "tree_view": "Drzewko"
+    "tree_view": "Drzewko",
+    "tap_result_hint": "Dotknij wynik, aby zobaczyć wszystkie ułożenia",
+    "all_comp_results": "Zobacz wszystkie wyniki na zawodach",
+    "solve_label": "Próba"
   },
   "ja": {
     "competitions": "大会一覧",
@@ -1059,7 +1080,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "未定",
     "walkover": "不戦勝",
     "advances_to": "進出先",
-    "tree_view": "ツリー"
+    "tree_view": "ツリー",
+    "tap_result_hint": "結果をタップして全試技を表示",
+    "all_comp_results": "この大会の全結果を見る",
+    "solve_label": "試技"
   },
   "ko": {
     "competitions": "대회",
@@ -1184,7 +1208,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "미정",
     "walkover": "부전승",
     "advances_to": "진출",
-    "tree_view": "트리"
+    "tree_view": "트리",
+    "tap_result_hint": "결과를 탭하여 모든 시도 보기",
+    "all_comp_results": "대회 전체 기록 보기",
+    "solve_label": "시도"
   },
   "ru": {
     "competitions": "Соревнования",
@@ -1309,7 +1336,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "Определяется",
     "walkover": "Тех. победа",
     "advances_to": "Выход в",
-    "tree_view": "Сетка"
+    "tree_view": "Сетка",
+    "tap_result_hint": "Нажмите на результат, чтобы увидеть все попытки",
+    "all_comp_results": "Все результаты на соревновании",
+    "solve_label": "Попытка"
   },
   "it": {
     "competitions": "Competizioni",
@@ -1434,7 +1464,10 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tbd": "Da definire",
     "walkover": "A tavolino",
     "advances_to": "Avanza a",
-    "tree_view": "Albero"
+    "tree_view": "Albero",
+    "tap_result_hint": "Tocca un risultato per vedere tutti i tentativi",
+    "all_comp_results": "Vedi tutti i risultati della competizione",
+    "solve_label": "Prova"
   }
 }""")
 

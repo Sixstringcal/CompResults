@@ -1,4 +1,5 @@
 import @jalvin/runtime.listOf
+import @jalvin/runtime.jalvinCreateElement
 import @jalvin/ui.Box
 import @jalvin/ui.Row
 import @jalvin/ui.Column
@@ -23,6 +24,8 @@ import src.utils.WcaFormat.formatShowsAverage
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.formatTimeLimitLabel
 import src.utils.WcaFormat.formatCutoffLabel
+import src.utils.WcaFormat.compareSingles
+import src.utils.WcaFormat.findTrimmedIndicesForAo5
 import src.utils.WcaFormat.compareLiveResults
 import src.utils.WcaFormat.compareLiveResultsWithProjection
 import src.utils.WcaFormat.mergeDualRoundResults
@@ -98,6 +101,315 @@ component fun RecordPill(tag: String) {
     }
 }
 
+component fun AttemptDetailChip(
+    attemptNum: Int,
+    value: Int,
+    eventId: String,
+    isBestDropped: Boolean,
+    isWorstDropped: Boolean,
+    isFastest: Boolean,
+    locale: String
+) {
+    val rawFormatted: String = if (value != 0) formatAttemptValue(value, eventId, false) else "—"
+    val displayText: String = if (value != 0 && (isBestDropped || isWorstDropped)) "(${rawFormatted})" else rawFormatted
+    val valColor: String = if (value == -1) "#EF5350" else if (value == -2 || value == 0) "var(--text-faint, #9E9E9E)" else if (isFastest) "var(--success, #2E7D32)" else if (isWorstDropped) "var(--text-muted, #757575)" else "var(--text, #212121)"
+
+    return Box(
+        modifier = Modifier
+            .flex(1)
+            .minWidth(if (eventId == "333mbf") "110px" else "52px")
+            .background("var(--surface-alt, #F5F5F5)")
+            .border("1px solid var(--border, #E0E0E0)")
+            .borderRadius(6)
+            .padding("8px 4px")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = "center", spacing = 3) {
+            Text(
+                text = "${tr(locale, "solve_label")} ${attemptNum}",
+                style = TextStyle.labelSmall,
+                color = "var(--text-faint, #9E9E9E)",
+                modifier = Modifier.Default.fontSize(10).fontWeight(600)
+            )
+            Text(
+                text = displayText,
+                style = TextStyle.bodyMedium,
+                color = valColor,
+                modifier = Modifier.Default.fontSize(13).fontWeight(if (isFastest || value == -1) 700 else 500)
+            )
+        }
+    }
+}
+
+component fun ResultDetailModal(
+    inspected: Any,
+    eventId: String,
+    formatId: String,
+    solveCount: Int,
+    showAvg: Boolean,
+    ranksByAvg: Boolean,
+    canScore: Boolean,
+    locale: String,
+    onClose: () -> Unit,
+    onSelectPerson: (Int) -> Unit,
+    onScoreCompetitor: (Int) -> Unit
+) {
+    if (inspected == null) {
+        return Box(modifier = Modifier.Default) {}
+    }
+    val competitor: LiveCompetitor = inspected["competitor"]
+    val res: LiveResultItem = inspected["res"]
+    val rankNum: Int = inspected["rankNum"]
+    val advancing: Boolean = inspected["advancing"] == true
+    val advancingQuestionable: Boolean = inspected["advancingQuestionable"] == true
+    val roundBadge: String = "${inspected["roundBadge"]}"
+    val vals: List<Int> = extractAttemptValues(res, solveCount)
+    val trimmed: Any = findTrimmedIndicesForAo5(vals, formatId)
+    val bestDropIdx: Int = trimmed["bestIdx"]
+    val worstDropIdx: Int = trimmed["worstIdx"]
+
+    var fastestIdx: Int = -1
+    var fi: Int = 0
+    while (fi < vals.length) {
+        if (vals[fi] > 0 && (fastestIdx < 0 || compareSingles(vals[fi], vals[fastestIdx]) < 0)) {
+            fastestIdx = fi
+        }
+        fi = fi + 1
+    }
+
+    val rankBg: String = if (advancing && advancingQuestionable) "#FBC02D" else if (advancing) "#4CAF50" else "var(--surface-alt, #EEEEEE)"
+    val rankColor: String = if (advancing && advancingQuestionable) "#1A1A1A" else if (advancing) "#FFFFFF" else "var(--text-secondary, #616161)"
+    val avgTitle: String = if (formatId == "m" || formatId == "3") tr(locale, "mean") else tr(locale, "average")
+    val avgText: String = if (res.average != 0) formatAttemptValue(res.average, eventId, true) else "—"
+    val bestText: String = if (res.best != 0) formatAttemptValue(res.best, eventId, false) else "—"
+    val subtitleText: String = "${eventName(eventId)} — ${formatName(formatId)}${if (roundBadge.length > 0) " · ${roundBadge}" else ""}"
+    val metaLine: String = if (competitor.wcaId.length > 0) "${competitor.wcaId} · #${competitor.registrantId}" else "${tr(locale, "newcomer")} · #${competitor.registrantId}"
+    val hasRank: Boolean = rankNum > 0
+    val hasIso: Boolean = competitor.countryIso2.length > 0
+
+    val attemptIndices: Any = JSON.parse("[]")
+    var idxI: Int = 0
+    while (idxI < solveCount) {
+        attemptIndices.push(idxI)
+        idxI = idxI + 1
+    }
+
+    val closeBtnProps: Any = JSON.parse("{}")
+    closeBtnProps["type"] = "button"
+    closeBtnProps["aria-label"] = tr(locale, "close")
+    closeBtnProps["onClick"] = { _ -> onClose() }
+    val closeBtnStyle: Any = JSON.parse("{}")
+    closeBtnStyle["background"] = "transparent"
+    closeBtnStyle["border"] = "none"
+    closeBtnStyle["color"] = "var(--text-muted, #757575)"
+    closeBtnStyle["fontSize"] = "18px"
+    closeBtnStyle["lineHeight"] = "1"
+    closeBtnStyle["padding"] = "4px 8px"
+    closeBtnStyle["cursor"] = "pointer"
+    closeBtnStyle["borderRadius"] = "4px"
+    closeBtnProps["style"] = closeBtnStyle
+    val closeBtnEl: Any = jalvinCreateElement("button", closeBtnProps, "✕")
+
+    val modalInner: Any = Column(modifier = Modifier.fillMaxWidth().padding("16px"), spacing = 14) {
+        // Header: Rank + Name + Flag + Close X
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "top",
+            spacing = 10
+        ) {
+            Row(modifier = Modifier.flex(1).minWidth(0), spacing = 10, verticalAlignment = "center") {
+                if (hasRank) {
+                    Box(
+                        modifier = Modifier.width(34).height(28).borderRadius(6).background(rankBg),
+                        contentAlignment = "center"
+                    ) {
+                        Text(
+                            text = "#${rankNum}",
+                            style = TextStyle.labelSmall,
+                            color = rankColor,
+                            modifier = Modifier.Default.fontWeight(700).fontSize(13)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.flex(1).minWidth(0), spacing = 2) {
+                    Row(spacing = 6, verticalAlignment = "center", wrap = true) {
+                        Button(
+                            onClick = { onSelectPerson(competitor.id) },
+                            variant = "text",
+                            modifier = Modifier.padding(0).background("transparent").cursor("pointer")
+                        ) {
+                            Text(
+                                text = competitor.name,
+                                style = TextStyle.titleSmall,
+                                color = "var(--text, #212121)",
+                                modifier = Modifier.Default.fontSize(17).fontWeight(700)
+                            )
+                        }
+                        if (hasIso) {
+                            CountryFlag(iso2 = competitor.countryIso2, locale = locale, size = 16)
+                        }
+                    }
+                    Text(
+                        text = metaLine,
+                        style = TextStyle.bodySmall,
+                        color = "var(--text-muted, #757575)",
+                        modifier = Modifier.Default.fontSize(12)
+                    )
+                }
+            }
+            closeBtnEl
+        }
+
+        Text(
+            text = subtitleText,
+            style = TextStyle.bodySmall,
+            color = "var(--text-secondary, #616161)",
+            modifier = Modifier.Default.fontSize(12).fontWeight(500)
+        )
+
+        // Summary Avg & Best Cards
+        Row(modifier = Modifier.fillMaxWidth(), spacing = 10) {
+            if (showAvg) {
+                Box(
+                    modifier = Modifier
+                        .flex(1)
+                        .background("var(--surface-alt, #F5F5F5)")
+                        .border("1px solid var(--border, #E0E0E0)")
+                        .borderRadius(8)
+                        .padding("10px 12px")
+                ) {
+                    Column(spacing = 4) {
+                        Text(
+                            text = avgTitle,
+                            style = TextStyle.labelSmall,
+                            color = "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(11).fontWeight(600)
+                        )
+                        Row(spacing = 6, verticalAlignment = "center") {
+                            RecordPill(tag = res.averageRecordTag)
+                            Text(
+                                text = avgText,
+                                style = TextStyle.titleMedium,
+                                color = if (res.average == -1) "#EF5350" else "var(--text, #212121)",
+                                modifier = Modifier.Default.fontSize(20).fontWeight(if (ranksByAvg) 700 else 600)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .flex(1)
+                    .background("var(--surface-alt, #F5F5F5)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(8)
+                    .padding("10px 12px")
+            ) {
+                Column(spacing = 4) {
+                    Text(
+                        text = tr(locale, "best"),
+                        style = TextStyle.labelSmall,
+                        color = "var(--text-muted, #757575)",
+                        modifier = Modifier.Default.fontSize(11).fontWeight(600)
+                    )
+                    Row(spacing = 6, verticalAlignment = "center") {
+                        RecordPill(tag = res.singleRecordTag)
+                        Text(
+                            text = bestText,
+                            style = TextStyle.titleMedium,
+                            color = if (res.best == -1) "#EF5350" else "var(--text, #212121)",
+                            modifier = Modifier.Default.fontSize(20).fontWeight(if (!ranksByAvg) 700 else 600)
+                        )
+                    }
+                }
+            }
+        }
+
+        // All Individual Solves
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 6) {
+            Text(
+                text = tr(locale, "solves"),
+                style = TextStyle.labelSmall,
+                color = "var(--text-muted, #757575)",
+                modifier = Modifier.Default.fontSize(11).fontWeight(600)
+            )
+            Row(modifier = Modifier.fillMaxWidth(), spacing = 6, wrap = true) {
+                for (ai in attemptIndices) {
+                    AttemptDetailChip(
+                        attemptNum = ai + 1,
+                        value = if (ai < vals.length) vals[ai] else 0,
+                        eventId = eventId,
+                        isBestDropped = ai == bestDropIdx,
+                        isWorstDropped = ai == worstDropIdx,
+                        isFastest = ai == fastestIdx,
+                        locale = locale
+                    )
+                }
+            }
+        }
+
+        // Action buttons: Full competition results + optional Admin Edit
+        Row(modifier = Modifier.fillMaxWidth(), spacing = 8, verticalAlignment = "center") {
+            Button(
+                onClick = { onSelectPerson(competitor.id) },
+                variant = "text",
+                modifier = Modifier
+                    .flex(1)
+                    .padding("10px 14px")
+                    .borderRadius(6)
+                    .background("#1565C0")
+                    .cursor("pointer")
+            ) {
+                Text(
+                    text = "${tr(locale, "all_comp_results")} →",
+                    style = TextStyle.labelMedium,
+                    color = "#FFFFFF",
+                    modifier = Modifier.Default.fontSize(13).fontWeight(600)
+                )
+            }
+            if (canScore) {
+                Button(
+                    onClick = {
+                        onClose()
+                        onScoreCompetitor(competitor.id)
+                    },
+                    variant = "text",
+                    modifier = Modifier
+                        .padding("10px 14px")
+                        .borderRadius(6)
+                        .background("var(--surface-alt, #F5F5F5)")
+                        .border("1px solid var(--border, #E0E0E0)")
+                        .cursor("pointer")
+                ) {
+                    Text(
+                        text = tr(locale, "edit"),
+                        style = TextStyle.labelMedium,
+                        color = "var(--accent, #1565C0)",
+                        modifier = Modifier.Default.fontSize(13).fontWeight(600)
+                    )
+                }
+            }
+        }
+    }
+
+    val modalProps: Any = JSON.parse("{}")
+    modalProps["className"] = "result-detail-modal"
+    modalProps["role"] = "dialog"
+    modalProps["aria-modal"] = true
+    modalProps["onClick"] = { e ->
+        if (e != null && e.stopPropagation != null) {
+            e.stopPropagation()
+        }
+    }
+    val modalCardEl: Any = jalvinCreateElement("div", modalProps, modalInner)
+
+    val backdropProps: Any = JSON.parse("{}")
+    backdropProps["className"] = "result-detail-backdrop"
+    backdropProps["onClick"] = { _ -> onClose() }
+    return jalvinCreateElement("div", backdropProps, modalCardEl)
+}
+
 component fun ResultRowLine(
     rankNum: Int,
     advancing: Boolean,
@@ -116,7 +428,7 @@ component fun ResultRowLine(
     roundBadge: String,
     isSubRow: Boolean,
     locale: String = "en",
-    onSelectPerson: (Int) -> Unit,
+    onInspectResult: (Any) -> Unit,
     onScoreCompetitor: (Int) -> Unit
 ) {
     val rankBg: String = if (isSubRow) "transparent" else if (advancing && advancingQuestionable) "#FBC02D" else if (advancing) "#4CAF50" else "transparent"
@@ -131,10 +443,18 @@ component fun ResultRowLine(
     val paceLabel: String = if (hasLivePace && pace.bestPos > 0) (if (pace.bestPos == pace.worstPos) "Pace #${pace.bestPos}" else "Pace #${pace.bestPos}–#${pace.worstPos}") else ""
     val isoText: String = if (competitor.countryIso2.length > 0) competitor.countryIso2.toUpperCase() else ""
 
-    return Row(
+    val inspectPayload: Any = JSON.parse("{}")
+    inspectPayload["competitor"] = competitor
+    inspectPayload["res"] = res
+    inspectPayload["rankNum"] = rankNum
+    inspectPayload["advancing"] = advancing
+    inspectPayload["advancingQuestionable"] = advancingQuestionable
+    inspectPayload["roundBadge"] = roundBadge
+
+    val rowContent: Any = Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(if (isSubRow) "5px 14px 6px 14px" else "9px 14px")
+            .padding(if (isSubRow) "5px 12px 6px 12px" else "9px 12px")
             .background(if (isSubRow) "#FAFAFA" else "#FFFFFF")
             .boxShadow("0 1px 0 #EEEEEE"),
         verticalAlignment = "center",
@@ -143,39 +463,35 @@ component fun ResultRowLine(
         // Rank cell: Green = guaranteed advancing / podium; Yellow = likely advancing
         Box(
             modifier = Modifier
-                .width(34)
+                .width(32)
                 .height(24)
                 .borderRadius(4)
                 .background(rankBg),
             contentAlignment = "center"
         ) {
-            Text(
-                text = if (isSubRow) "" else if (hasLivePace && pace.projectedPos > 0) "~${pace.projectedPos}" else if (rankNum > 0) "${rankNum}" else "—",
-                style = TextStyle.bodySmall,
-                color = if (hasLivePace && !advancing) "#1565C0" else rankColor,
-                modifier = Modifier.Default.fontWeight(if (advancing || hasLivePace) 700 else 500).fontSize(13)
-            )
+            if (!isSubRow) {
+                Text(
+                    text = if (hasLivePace && pace.projectedPos > 0) "~${pace.projectedPos}" else if (rankNum > 0) "${rankNum}" else "—",
+                    style = TextStyle.bodySmall,
+                    color = if (hasLivePace && !advancing) "#1565C0" else rankColor,
+                    modifier = Modifier.Default.fontWeight(if (advancing || hasLivePace) 700 else 500).fontSize(13)
+                )
+            }
         }
 
         // Competitor Name + Country
         Row(
-            modifier = Modifier.flex(2).minWidth("160px"),
+            modifier = Modifier.flex(2).minWidth("160px").className("results-name-col"),
             spacing = 6,
             verticalAlignment = "center"
         ) {
             if (!isSubRow) {
-                Button(
-                    onClick = { onSelectPerson(competitor.id) },
-                    variant = "text",
-                    modifier = Modifier.padding(0).background("transparent").cursor("pointer")
-                ) {
-                    Text(
-                        text = competitor.name,
-                        style = TextStyle.bodyMedium,
-                        color = "#212121",
-                        modifier = Modifier.Default.fontWeight(400).fontSize(14)
-                    )
-                }
+                Text(
+                    text = competitor.name,
+                    style = TextStyle.bodyMedium,
+                    color = "#212121",
+                    modifier = Modifier.Default.fontWeight(400).fontSize(14).className("results-name-text")
+                )
                 if (isoText.length > 0) {
                     CountryFlag(iso2 = isoText, locale = locale, size = 16)
                 }
@@ -199,7 +515,7 @@ component fun ResultRowLine(
             )
         }
 
-        // Individual Attempt Cells (tabular-nums Roboto, NO monospace!)
+        // Individual Attempt Cells (hidden on portrait <= 679px; shown on wide screens >= 680px)
         var attIdx: Int = 1
         while (attIdx <= solveCount) {
             val v: Int = attemptValueAt(res, attIdx)
@@ -212,6 +528,7 @@ component fun ResultRowLine(
                     .width(if (eventId == "333mbf") 96 else 64)
                     .textAlign("right")
                     .fontSize(14)
+                    .className("results-solve-col")
             )
             attIdx = attIdx + 1
         }
@@ -219,7 +536,7 @@ component fun ResultRowLine(
         // Average / Mean (or Forecast BPA/WPA + Projected Pace)
         if (showAvg) {
             Row(
-                modifier = Modifier.width(if (showForecast) 148 else 88),
+                modifier = Modifier.width(if (showForecast) 148 else 88).className("results-avg-col"),
                 horizontalArrangement = "end",
                 verticalAlignment = "center",
                 spacing = 4
@@ -257,7 +574,7 @@ component fun ResultRowLine(
 
         // Best Single
         Row(
-            modifier = Modifier.width(if (eventId == "333mbf") 104 else 82),
+            modifier = Modifier.width(if (eventId == "333mbf") 104 else 82).className("results-best-col"),
             horizontalArrangement = "end",
             verticalAlignment = "center",
             spacing = 4
@@ -270,26 +587,189 @@ component fun ResultRowLine(
                 modifier = Modifier.Default.fontWeight(if (!ranksByAvg && !isSubRow) 700 else 400).fontSize(14)
             )
         }
+    }
 
-        if (canScore && !isSubRow) {
-            Box(modifier = Modifier.width(42), contentAlignment = "center") {
-                Button(
-                    onClick = { onScoreCompetitor(competitor.id) },
-                    variant = "text",
-                    modifier = Modifier.padding("2px 6px").cursor("pointer")
-                ) {
-                    Text(
-                        text = tr(locale, "edit"),
-                        style = TextStyle.labelSmall,
-                        color = "#1565C0",
-                        modifier = Modifier.Default.fontWeight(500).fontSize(12)
+    val wrapProps: Any = JSON.parse("{}")
+    wrapProps["className"] = "results-row-clickable"
+    wrapProps["role"] = "button"
+    wrapProps["tabIndex"] = 0
+    wrapProps["onClick"] = { _ -> onInspectResult(inspectPayload) }
+    wrapProps["onKeyDown"] = { e ->
+        if (e != null && (e.key == "Enter" || e.key == " ")) {
+            if (e.preventDefault != null) { e.preventDefault() }
+            onInspectResult(inspectPayload)
+        }
+    }
+    val wrapStyle: Any = JSON.parse("{}")
+    wrapStyle["width"] = "100%"
+    wrapProps["style"] = wrapStyle
+    return jalvinCreateElement("div", wrapProps, rowContent)
+}
+
+component fun SingleRoundResultList(
+    payload: RoundPayload,
+    advMap: Any,
+    isDual: Boolean,
+    showAvg: Boolean,
+    ranksByAvg: Boolean,
+    solveCount: Int,
+    showForecast: Boolean,
+    canScore: Boolean,
+    query: String,
+    locale: String,
+    onInspectResult: (Any) -> Unit,
+    onScoreCompetitor: (Int) -> Unit
+) {
+    var sortedResults: List<LiveResultItem> = listOf()
+    if (showForecast) {
+        sortedResults = payload.results.slice().sort { a, b -> compareLiveResultsWithProjection(a, b, payload.format, payload.eventId, solveCount) }
+    } else {
+        sortedResults = payload.results.slice().sort { a, b -> compareSingleRoundResults(a, b, payload.format) }
+    }
+    var filtered: List<LiveResultItem> = listOf()
+    for (res in sortedResults) {
+        val compObj: Any = findCompetitorById(payload.competitors, res.registrationId)
+        if (compObj != null) {
+            val cLocCountry: String = if (compObj.countryIso2.length > 0) localizedCountryName(compObj.countryIso2, locale).toLowerCase() else ""
+            val matchesSearch: Boolean = query.length == 0 ||
+                compObj.name.toLowerCase().includes(query) ||
+                compObj.wcaId.toLowerCase().includes(query) ||
+                compObj.countryIso2.toLowerCase().includes(query) ||
+                cLocCountry.includes(query)
+            if (matchesSearch) {
+                filtered = filtered.concat(listOf(res))
+            }
+        }
+    }
+
+    return Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+        for (res in filtered) {
+            ResultRowLine(
+                rankNum = if (isDual) res.localPos else (if (res.globalPos > 0) res.globalPos else res.localPos),
+                advancing = if (advMap["${res.registrationId}"] != null) advMap["${res.registrationId}"].advancing else res.advancing,
+                advancingQuestionable = if (advMap["${res.registrationId}"] != null) advMap["${res.registrationId}"].likely else res.advancingQuestionable,
+                competitor = findCompetitorById(payload.competitors, res.registrationId),
+                res = res,
+                allResultsForPace = payload.results,
+                eventId = payload.eventId,
+                formatId = payload.format,
+                showAvg = showAvg,
+                ranksByAvg = ranksByAvg,
+                solveCount = solveCount,
+                showForecast = showForecast,
+                canScore = canScore,
+                showRoundCol = false,
+                roundBadge = "",
+                isSubRow = false,
+                locale = locale,
+                onInspectResult = onInspectResult,
+                onScoreCompetitor = onScoreCompetitor
+            )
+        }
+    }
+}
+
+component fun DualCombinedResultList(
+    payload: RoundPayload,
+    roundInfo: Any,
+    isFinalRound: Boolean,
+    linkedPayloads: List<RoundPayload>,
+    showAvg: Boolean,
+    ranksByAvg: Boolean,
+    solveCount: Int,
+    showForecast: Boolean,
+    canScore: Boolean,
+    query: String,
+    locale: String,
+    onInspectResult: (Any) -> Unit,
+    onScoreCompetitor: (Int) -> Unit
+) {
+    var combinedRes: List<LiveResultItem> = listOf()
+    var combinedComps: List<LiveCompetitor> = listOf()
+    val seenComps: Any = JSON.parse("{}")
+    for (lp in linkedPayloads) {
+        combinedRes = combinedRes.concat(lp.results)
+        for (c in lp.competitors) {
+            if (!seenComps["${c.id}"]) {
+                seenComps["${c.id}"] = true
+                combinedComps = combinedComps.concat(listOf(c))
+            }
+        }
+    }
+    val mergedRows: List<MergedDualRow> = mergeDualRoundResults(combinedRes, combinedComps, payload.format)
+    var mergedBestList: List<LiveResultItem> = listOf()
+    for (mr in mergedRows) {
+        mergedBestList = mergedBestList.concat(listOf(mr.bestResult))
+    }
+    val dualAdvMap: Any = computeAdvancementStatuses(mergedBestList, combinedComps.length, roundInfo, isFinalRound, payload.format)
+    var filteredRows: List<MergedDualRow> = listOf()
+    for (mRow in mergedRows) {
+        val mLocCountry: String = if (mRow.competitor.countryIso2.length > 0) localizedCountryName(mRow.competitor.countryIso2, locale).toLowerCase() else ""
+        val matchesSearch: Boolean = query.length == 0 ||
+            mRow.competitor.name.toLowerCase().includes(query) ||
+            mRow.competitor.wcaId.toLowerCase().includes(query) ||
+            mRow.competitor.countryIso2.toLowerCase().includes(query) ||
+            mLocCountry.includes(query)
+        if (matchesSearch) {
+            filteredRows = filteredRows.concat(listOf(mRow))
+        }
+    }
+
+    val listEl: Any = Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+        for (mRow in filteredRows) {
+            ResultRowLine(
+                rankNum = mRow.globalPos,
+                advancing = if (dualAdvMap["${mRow.competitor.id}"] != null) dualAdvMap["${mRow.competitor.id}"].advancing else mRow.advancing,
+                advancingQuestionable = if (dualAdvMap["${mRow.competitor.id}"] != null) dualAdvMap["${mRow.competitor.id}"].likely else mRow.advancingQuestionable,
+                competitor = mRow.competitor,
+                res = mRow.bestResult,
+                allResultsForPace = mergedBestList,
+                eventId = payload.eventId,
+                formatId = payload.format,
+                showAvg = showAvg,
+                ranksByAvg = ranksByAvg,
+                solveCount = solveCount,
+                showForecast = showForecast,
+                canScore = canScore,
+                showRoundCol = true,
+                roundBadge = shortRoundCol(mRow.bestResult.roundWcifId),
+                isSubRow = false,
+                locale = locale,
+                onInspectResult = onInspectResult,
+                onScoreCompetitor = onScoreCompetitor
+            )
+            for (sec in mRow.secondaryResults) {
+                if (sec.attempts.length > 0) {
+                    ResultRowLine(
+                        rankNum = 0,
+                        advancing = false,
+                        advancingQuestionable = false,
+                        competitor = mRow.competitor,
+                        res = sec,
+                        allResultsForPace = mergedBestList,
+                        eventId = payload.eventId,
+                        formatId = payload.format,
+                        showAvg = showAvg,
+                        ranksByAvg = ranksByAvg,
+                        solveCount = solveCount,
+                        showForecast = showForecast,
+                        canScore = canScore,
+                        showRoundCol = true,
+                        roundBadge = shortRoundCol(sec.roundWcifId),
+                        isSubRow = true,
+                        locale = locale,
+                        onInspectResult = onInspectResult,
+                        onScoreCompetitor = onScoreCompetitor
                     )
                 }
             }
-        } else if (canScore && isSubRow) {
-            Box(modifier = Modifier.width(42)) {}
         }
     }
+    val secProps: Any = JSON.parse("{}")
+    val secStyle: Any = JSON.parse("{}")
+    secStyle["width"] = "100%"
+    secProps["style"] = secStyle
+    return jalvinCreateElement("section", secProps, listEl)
 }
 
 component fun RoundResultsView(
@@ -304,6 +784,7 @@ component fun RoundResultsView(
     h2hViewMode: String,
     selectedH2hMatchNumber: Int = 0,
     mobileH2hStage: String = "",
+    inspectedResult: Any = null,
     showForecast: Boolean,
     autoRefresh: Boolean,
     lastUpdatedAt: String,
@@ -315,6 +796,8 @@ component fun RoundResultsView(
     onH2hModeChange: (String) -> Unit,
     onSelectH2hMatch: (Int) -> Unit = { _ -> },
     onSelectMobileH2hStage: (String) -> Unit = { _ -> },
+    onInspectResult: (Any) -> Unit = { _ -> },
+    onCloseInspectResult: () -> Unit = {},
     onToggleForecast: () -> Unit,
     onToggleAutoRefresh: () -> Unit,
     onManualRefresh: () -> Unit,
@@ -550,7 +1033,16 @@ component fun RoundResultsView(
                 }
             }
 
-            Box(modifier = Modifier.fillMaxWidth().className("mobile-scroll-hint")) {
+            Box(modifier = Modifier.fillMaxWidth().className("results-tap-hint")) {
+                Text(
+                    text = tr(locale, "tap_result_hint"),
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-faint, #757575)",
+                    modifier = Modifier.Default.fontSize(11)
+                )
+            }
+
+            Box(modifier = Modifier.fillMaxWidth().className("mobile-scroll-hint results-swipe-hint")) {
                 Text(
                     text = "${tr(locale, "swipe_attempts")} →",
                     style = TextStyle.bodySmall,
@@ -567,18 +1059,18 @@ component fun RoundResultsView(
                     .borderRadius(4)
                     .overflowX("auto")
             ) {
-                Column(modifier = Modifier.fillMaxWidth().minWidth("700px"), spacing = 0) {
+                Column(modifier = Modifier.fillMaxWidth().minWidth("700px").className("results-table-inner"), spacing = 0) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding("10px 14px")
+                            .padding("10px 12px")
                             .background("#F5F5F5")
                             .boxShadow("0 1px 0 #E0E0E0"),
                         verticalAlignment = "center",
                         spacing = 8
                     ) {
-                        Text(text = "#", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(34).textAlign("center").fontWeight(500).fontSize(12))
-                        Text(text = tr(locale, "name"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).minWidth("160px").fontWeight(500).fontSize(12))
+                        Text(text = "#", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(32).textAlign("center").fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "name"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).minWidth("160px").fontWeight(500).fontSize(12).className("results-name-col"))
                         if (showCombined) {
                             Text(text = tr(locale, "round"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(36).textAlign("center").fontWeight(500).fontSize(12))
                         }
@@ -593,6 +1085,7 @@ component fun RoundResultsView(
                                     .textAlign("right")
                                     .fontWeight(500)
                                     .fontSize(12)
+                                    .className("results-solve-col")
                             )
                             hIdx = hIdx + 1
                         }
@@ -606,6 +1099,7 @@ component fun RoundResultsView(
                                     .textAlign("right")
                                     .fontWeight(500)
                                     .fontSize(12)
+                                    .className("results-avg-col")
                             )
                         }
                         Text(
@@ -617,138 +1111,61 @@ component fun RoundResultsView(
                                 .textAlign("right")
                                 .fontWeight(500)
                                 .fontSize(12)
+                                .className("results-best-col")
                         )
-                        if (canScore) {
-                            Text(text = "", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(42))
-                        }
                     }
 
                     if (showCombined) {
-                        var combinedRes: List<LiveResultItem> = listOf()
-                        var combinedComps: List<LiveCompetitor> = listOf()
-                        val seenComps: Any = JSON.parse("{}")
-                        for (lp in linkedPayloads) {
-                            combinedRes = combinedRes.concat(lp.results)
-                            for (c in lp.competitors) {
-                                if (!seenComps["${c.id}"]) {
-                                    seenComps["${c.id}"] = true
-                                    combinedComps = combinedComps.concat(listOf(c))
-                                }
-                            }
-                        }
-                        val mergedRows: List<MergedDualRow> = mergeDualRoundResults(combinedRes, combinedComps, payload.format)
-                        var mergedBestList: List<LiveResultItem> = listOf()
-                        for (mr in mergedRows) {
-                            mergedBestList = mergedBestList.concat(listOf(mr.bestResult))
-                        }
-                        val dualAdvMap: Any = computeAdvancementStatuses(mergedBestList, combinedComps.length, roundInfo, isFinalRound, payload.format)
-                        for (mRow in mergedRows) {
-                            val mLocCountry: String = if (mRow.competitor.countryIso2.length > 0) localizedCountryName(mRow.competitor.countryIso2, locale).toLowerCase() else ""
-                            val matchesSearch: Boolean = q.length == 0 ||
-                                mRow.competitor.name.toLowerCase().includes(q) ||
-                                mRow.competitor.wcaId.toLowerCase().includes(q) ||
-                                mRow.competitor.countryIso2.toLowerCase().includes(q) ||
-                                mLocCountry.includes(q)
-                            if (matchesSearch) {
-                                val stObj: Any = dualAdvMap["${mRow.competitor.id}"]
-                                val rowAdv: Boolean = if (stObj != null) stObj.advancing else mRow.advancing
-                                val rowQuest: Boolean = if (stObj != null) stObj.likely else mRow.advancingQuestionable
-                                ResultRowLine(
-                                    rankNum = mRow.globalPos,
-                                    advancing = rowAdv,
-                                    advancingQuestionable = rowQuest,
-                                    competitor = mRow.competitor,
-                                    res = mRow.bestResult,
-                                    allResultsForPace = mergedBestList,
-                                    eventId = payload.eventId,
-                                    formatId = payload.format,
-                                    showAvg = showAvg,
-                                    ranksByAvg = ranksByAvg,
-                                    solveCount = solveCount,
-                                    showForecast = showForecast,
-                                    canScore = canScore,
-                                    showRoundCol = true,
-                                    roundBadge = shortRoundCol(mRow.bestResult.roundWcifId),
-                                    isSubRow = false,
-                                    locale = locale,
-                                    onSelectPerson = onSelectPerson,
-                                    onScoreCompetitor = onScoreCompetitor
-                                )
-                                for (sec in mRow.secondaryResults) {
-                                    if (sec.attempts.length > 0) {
-                                        ResultRowLine(
-                                            rankNum = 0,
-                                            advancing = false,
-                                            advancingQuestionable = false,
-                                            competitor = mRow.competitor,
-                                            res = sec,
-                                            allResultsForPace = mergedBestList,
-                                            eventId = payload.eventId,
-                                            formatId = payload.format,
-                                            showAvg = showAvg,
-                                            ranksByAvg = ranksByAvg,
-                                            solveCount = solveCount,
-                                            showForecast = showForecast,
-                                            canScore = canScore,
-                                            showRoundCol = true,
-                                            roundBadge = shortRoundCol(sec.roundWcifId),
-                                            isSubRow = true,
-                                            locale = locale,
-                                            onSelectPerson = onSelectPerson,
-                                            onScoreCompetitor = onScoreCompetitor
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        var sortedResults: List<LiveResultItem> = listOf()
-                        if (showForecast) {
-                            sortedResults = payload.results.slice().sort { a, b -> compareLiveResultsWithProjection(a, b, payload.format, payload.eventId, solveCount) }
-                        } else {
-                            sortedResults = payload.results.slice().sort { a, b -> compareSingleRoundResults(a, b, payload.format) }
-                        }
-                        for (res in sortedResults) {
-                            val compObj: Any = findCompetitorById(payload.competitors, res.registrationId)
-                            if (compObj != null) {
-                                val cLocCountry: String = if (compObj.countryIso2.length > 0) localizedCountryName(compObj.countryIso2, locale).toLowerCase() else ""
-                                val matchesSearch: Boolean = q.length == 0 ||
-                                    compObj.name.toLowerCase().includes(q) ||
-                                    compObj.wcaId.toLowerCase().includes(q) ||
-                                    compObj.countryIso2.toLowerCase().includes(q) ||
-                                    cLocCountry.includes(q)
-                                if (matchesSearch) {
-                                    val displayRank: Int = if (isDual) res.localPos else (if (res.globalPos > 0) res.globalPos else res.localPos)
-                                    val stObj: Any = advMap["${res.registrationId}"]
-                                    val rowAdv: Boolean = if (stObj != null) stObj.advancing else res.advancing
-                                    val rowQuest: Boolean = if (stObj != null) stObj.likely else res.advancingQuestionable
-                                    ResultRowLine(
-                                        rankNum = displayRank,
-                                        advancing = rowAdv,
-                                        advancingQuestionable = rowQuest,
-                                        competitor = compObj,
-                                        res = res,
-                                        allResultsForPace = payload.results,
-                                        eventId = payload.eventId,
-                                        formatId = payload.format,
-                                        showAvg = showAvg,
-                                        ranksByAvg = ranksByAvg,
-                                        solveCount = solveCount,
-                                        showForecast = showForecast,
-                                        canScore = canScore,
-                                        showRoundCol = false,
-                                        roundBadge = "",
-                                        isSubRow = false,
-                                        locale = locale,
-                                        onSelectPerson = onSelectPerson,
-                                        onScoreCompetitor = onScoreCompetitor
-                                    )
-                                }
-                            }
-                        }
+                        DualCombinedResultList(
+                            payload = payload,
+                            roundInfo = roundInfo,
+                            isFinalRound = isFinalRound,
+                            linkedPayloads = linkedPayloads,
+                            showAvg = showAvg,
+                            ranksByAvg = ranksByAvg,
+                            solveCount = solveCount,
+                            showForecast = showForecast,
+                            canScore = canScore,
+                            query = q,
+                            locale = locale,
+                            onInspectResult = onInspectResult,
+                            onScoreCompetitor = onScoreCompetitor
+                        )
+                    }
+                    if (!showCombined) {
+                        SingleRoundResultList(
+                            payload = payload,
+                            advMap = advMap,
+                            isDual = isDual,
+                            showAvg = showAvg,
+                            ranksByAvg = ranksByAvg,
+                            solveCount = solveCount,
+                            showForecast = showForecast,
+                            canScore = canScore,
+                            query = q,
+                            locale = locale,
+                            onInspectResult = onInspectResult,
+                            onScoreCompetitor = onScoreCompetitor
+                        )
                     }
                 }
             }
+        }
+
+        if (inspectedResult != null) {
+            ResultDetailModal(
+                inspected = inspectedResult,
+                eventId = payload.eventId,
+                formatId = payload.format,
+                solveCount = solveCount,
+                showAvg = showAvg,
+                ranksByAvg = ranksByAvg,
+                canScore = canScore,
+                locale = locale,
+                onClose = onCloseInspectResult,
+                onSelectPerson = onSelectPerson,
+                onScoreCompetitor = onScoreCompetitor
+            )
         }
     }
 }
