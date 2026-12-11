@@ -300,7 +300,7 @@ fun injectGlobalStyles() {
                     background: var(--surface, #FFFFFF) !important;
                     border-top: 1px solid var(--border, #E0E0E0) !important;
                     border-radius: 16px 16px 0 0 !important;
-                    max-height: 86% !important;
+                    max-height: 84dvh !important;
                     width: 100% !important;
                     display: flex !important;
                     flex-direction: column !important;
@@ -308,13 +308,24 @@ fun injectGlobalStyles() {
                     box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45) !important;
                     overflow: hidden !important;
                 }
+                .comp-round-sheet > div {
+                    display: flex !important;
+                    flex-direction: column !important;
+                    flex: 1 1 auto !important;
+                    min-height: 0 !important;
+                    max-height: 100% !important;
+                    overflow: hidden !important;
+                }
                 .comp-round-sheet-scroll {
+                    display: block !important;
                     overflow-y: auto !important;
                     flex: 1 1 auto !important;
                     min-height: 0 !important;
+                    max-height: calc(84dvh - 68px) !important;
                     width: 100% !important;
                     -webkit-overflow-scrolling: touch;
                     overscroll-behavior: contain;
+                    touch-action: pan-y;
                     padding: 10px 14px 20px 14px !important;
                 }
                 :root {
@@ -454,8 +465,11 @@ fun injectGlobalStyles() {
                         padding: 8px 12px 18px 12px !important;
                     }
                     .comp-round-sheet {
-                        max-height: 94% !important;
+                        max-height: 92dvh !important;
                         border-radius: 12px 12px 0 0 !important;
+                    }
+                    .comp-round-sheet-scroll {
+                        max-height: calc(92dvh - 60px) !important;
                     }
                     .result-detail-backdrop {
                         padding: 6px 10px !important;

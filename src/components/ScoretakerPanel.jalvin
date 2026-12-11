@@ -1788,7 +1788,7 @@ component fun ScoretakerPanel() {
                                             )
                                             if (formatShowsAverage(payload.format, payload.eventId)) {
                                                 Text(
-                                                    text = if (res.average != 0) formatAttemptValue(res.average, payload.eventId, true) else "",
+                                                    text = if (res.average != 0) formatAttemptValue(res.average, payload.eventId, true) else " ",
                                                     style = TextStyle.bodySmall,
                                                     color = if (res.average == -1) "#D32F2F" else "var(--text, #212121)",
                                                     modifier = Modifier.Default.width(68).textAlign("right").fontSize(13).fontWeight(700)

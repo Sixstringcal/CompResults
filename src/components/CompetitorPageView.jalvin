@@ -219,7 +219,7 @@ component fun CompetitorRoundRow(
                         }
                     }
                     Text(
-                        text = formatAttemptValue(res.best, res.eventId, false),
+                        text = if (res.best != 0) formatAttemptValue(res.best, res.eventId, false) else "—",
                         style = TextStyle.bodyMedium,
                         color = if (res.best == -1) "#EF5350" else "var(--text, #212121)",
                         modifier = Modifier.Default.fontWeight(700).fontSize(15)

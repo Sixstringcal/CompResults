@@ -39,6 +39,12 @@ fun runGitHubPagesBuildTests(runner: TestSuiteRunner): Any {
                         i = i + 1
                     }
                     assertOk(jsCount > 0, "dist/assets must contain compiled JS chunks")
+
+                    // Regression guard: never pass empty string "" to Text() in results rows (Jalvin VDOM treats "" as falsy oldVNode)
+                    val resultsSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "RoundResultsView.jalvin"), "utf8")}"
+                    assertOk(!resultsSrc.includes("Text(text = \"\""), "RoundResultsView must not render Text(text = \"\")")
+                    val mainSrc: String = "${fs.readFileSync(path.join(root, "src", "main.jalvin"), "utf8")}"
+                    assertOk(mainSrc.includes(".comp-round-sheet > div"), "mobile round sheet inner wrapper must constrain flex height for scrolling")
                 }
             }
         )

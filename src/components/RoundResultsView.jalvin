@@ -513,7 +513,7 @@ component fun ResultRowLine(
         // Optional clean Round column in Dual Combined view
         if (showRoundCol) {
             Text(
-                text = roundBadge,
+                text = if (roundBadge.length > 0) roundBadge else " ",
                 style = TextStyle.bodySmall,
                 color = if (isSubRow) "#9E9E9E" else "#1565C0",
                 modifier = Modifier.Default.width(36).textAlign("center").fontSize(12).fontWeight(if (isSubRow) 400 else 500)
@@ -524,7 +524,8 @@ component fun ResultRowLine(
         var attIdx: Int = 1
         while (attIdx <= solveCount) {
             val v: Int = attemptValueAt(res, attIdx)
-            val txt: String = if (v != 0) formatAttemptValue(v, eventId, false) else ""
+            val rawAttTxt: String = if (v != 0) formatAttemptValue(v, eventId, false) else ""
+            val txt: String = if (rawAttTxt.length > 0) rawAttTxt else " "
             Text(
                 text = txt,
                 style = TextStyle.bodySmall,
@@ -572,7 +573,7 @@ component fun ResultRowLine(
                         }
                     }
                 } else {
-                    Text(text = "", style = TextStyle.bodySmall)
+                    Text(text = " ", style = TextStyle.bodySmall)
                 }
             }
         }
@@ -586,7 +587,7 @@ component fun ResultRowLine(
         ) {
             RecordPill(tag = res.singleRecordTag)
             Text(
-                text = formatAttemptValue(res.best, eventId, false),
+                text = if (res.best != 0) formatAttemptValue(res.best, eventId, false) else " ",
                 style = TextStyle.bodyMedium,
                 color = if (res.best == -1) "#D32F2F" else if (isSubRow) "#757575" else "#212121",
                 modifier = Modifier.Default.fontWeight(if (!ranksByAvg && !isSubRow) 700 else 400).fontSize(14)
