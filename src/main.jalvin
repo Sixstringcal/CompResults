@@ -563,15 +563,39 @@ fun injectGlobalStyles() {
                         text-overflow: ellipsis !important;
                         display: block !important;
                     }
+                    .results-row-line {
+                        padding-left: 8px !important;
+                        padding-right: 8px !important;
+                        gap: 6px !important;
+                    }
                     .results-avg-col {
-                        width: 74px !important;
-                        min-width: 74px !important;
+                        width: 82px !important;
+                        min-width: 82px !important;
                         flex-shrink: 0 !important;
+                        white-space: nowrap !important;
+                        gap: 3px !important;
                     }
                     .results-best-col {
-                        width: 62px !important;
-                        min-width: 62px !important;
+                        width: 82px !important;
+                        min-width: 82px !important;
                         flex-shrink: 0 !important;
+                        white-space: nowrap !important;
+                        gap: 3px !important;
+                    }
+                    .results-best-col-wide {
+                        width: 108px !important;
+                        min-width: 108px !important;
+                    }
+                    .results-avg-col > span,
+                    .results-best-col > span {
+                        font-size: 13px !important;
+                    }
+                    .record-pill-badge {
+                        padding: 1px 4px !important;
+                    }
+                    .record-pill-text {
+                        font-size: 9px !important;
+                        line-height: 1.15 !important;
                     }
                     .results-tap-hint {
                         display: block !important;

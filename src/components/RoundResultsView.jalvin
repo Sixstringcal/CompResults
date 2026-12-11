@@ -91,12 +91,13 @@ component fun RecordPill(tag: String) {
             .background(recordTagBg(tag))
             .borderRadius(3)
             .padding("1px 5px")
+            .className("record-pill-badge")
     ) {
         Text(
             text = tag,
             style = TextStyle.labelSmall,
             color = "#FFFFFF",
-            modifier = Modifier.Default.fontSize(10).fontWeight(700)
+            modifier = Modifier.Default.fontSize(10).fontWeight(700).className("record-pill-text")
         )
     }
 }
@@ -461,7 +462,8 @@ component fun ResultRowLine(
             .fillMaxWidth()
             .padding(if (isSubRow) "5px 12px 6px 12px" else "9px 12px")
             .background(if (isSubRow) "#FAFAFA" else "#FFFFFF")
-            .boxShadow("0 1px 0 #EEEEEE"),
+            .boxShadow("0 1px 0 #EEEEEE")
+            .className("results-row-line"),
         verticalAlignment = "center",
         spacing = 8
     ) {
@@ -580,7 +582,9 @@ component fun ResultRowLine(
 
         // Best Single
         Row(
-            modifier = Modifier.width(if (eventId == "333mbf") 104 else 82).className("results-best-col"),
+            modifier = Modifier
+                .width(if (eventId == "333mbf") 104 else 82)
+                .className(if (eventId == "333mbf") "results-best-col results-best-col-wide" else "results-best-col"),
             horizontalArrangement = "end",
             verticalAlignment = "center",
             spacing = 4
@@ -1071,7 +1075,8 @@ component fun RoundResultsView(
                             .fillMaxWidth()
                             .padding("10px 12px")
                             .background("#F5F5F5")
-                            .boxShadow("0 1px 0 #E0E0E0"),
+                            .boxShadow("0 1px 0 #E0E0E0")
+                            .className("results-row-line"),
                         verticalAlignment = "center",
                         spacing = 8
                     ) {
