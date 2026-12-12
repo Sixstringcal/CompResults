@@ -188,6 +188,9 @@ class AppViewModel : ViewModel() {
                     } else if (this.comp.inspectedResult.value != null) {
                         this.comp.inspectedResult.value = null
                         e.preventDefault()
+                    } else if (this.comp.selectedH2hMatchNumber.value > 0) {
+                        this.comp.selectedH2hMatchNumber.value = 0
+                        e.preventDefault()
                     } else if (this.comp.mobileRoundDrawerOpen.value) {
                         this.comp.mobileRoundDrawerOpen.value = false
                         e.preventDefault()

@@ -10,8 +10,10 @@ import src.models.WcaModels.LiveCompetitor
 import src.models.WcaModels.LiveResultItem
 import src.utils.WcaEvents.eventName
 import src.utils.WcaEvents.recordTagBg
+import src.utils.WcaEvents.isOfficialRecordTag
 import src.utils.WcaFormat.formatName
 import src.utils.WcaFormat.formatShowsAverage
+import src.utils.WcaFormat.formatRanksByAverage
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.I18n.tr
 import src.components.CountryFlag.CountryFlag
@@ -51,39 +53,44 @@ component fun PodiumsView(
 ) {
     if (podiums.length == 0) {
         return Box(
-            modifier = Modifier.fillMaxWidth().padding(24).background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4)
+            modifier = Modifier.fillMaxWidth().padding(24).background("var(--surface, #FFFFFF)").border("1px solid var(--border, #E0E0E0)").borderRadius(4)
         ) {
-            Text(text = tr(locale, "no_podiums"), style = TextStyle.bodySmall, color = "#757575")
+            Text(text = tr(locale, "no_podiums"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
         }
     }
 
     return Row(modifier = Modifier.fillMaxWidth(), spacing = 16, wrap = true) {
         for (pod in podiums) {
             val showAvg: Boolean = formatShowsAverage(pod.format, pod.eventId)
-            val sortedRes: List<LiveResultItem> = pod.results.slice().sort { a, b -> a.globalPos - b.globalPos }
+            val ranksByAvg: Boolean = formatRanksByAverage(pod.format)
+            val sortedRes: List<LiveResultItem> = pod.results.slice().sort { a, b ->
+                val pa: Int = if (a.globalPos > 0) a.globalPos else 999999
+                val pb: Int = if (b.globalPos > 0) b.globalPos else 999999
+                return pa - pb
+            }
 
             Box(
                 modifier = Modifier
                     .width("360px")
                     .flex(1)
-                    .minWidth("300px")
-                    .background("#FFFFFF")
-                    .border("1px solid #E0E0E0")
-                    .borderRadius(4)
+                    .minWidth("260px")
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
                     .overflow("hidden")
             ) {
                 Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding("10px 14px").background("#F5F5F5").boxShadow("0 1px 0 #E0E0E0"),
+                        modifier = Modifier.fillMaxWidth().padding("10px 14px").background("var(--surface-alt, #F5F5F5)").boxShadow("0 1px 0 var(--border, #E0E0E0)"),
                         horizontalArrangement = "spaceBetween",
                         verticalAlignment = "center"
                     ) {
                         Column(spacing = 1) {
-                            Text(text = eventName(pod.eventId), style = TextStyle.titleSmall, color = "#212121", modifier = Modifier.Default.fontWeight(500).fontSize(15))
+                            Text(text = eventName(pod.eventId), style = TextStyle.titleSmall, color = "var(--text, #212121)", modifier = Modifier.Default.fontWeight(500).fontSize(15))
                             Text(
                                 text = "${formatName(pod.format)}${if (pod.linkedRounds.length > 1) " · Dual" else ""}",
                                 style = TextStyle.bodySmall,
-                                color = "#757575",
+                                color = "var(--text-muted, #757575)",
                                 modifier = Modifier.Default.fontSize(12)
                             )
                         }
@@ -93,25 +100,28 @@ component fun PodiumsView(
                             variant = "text",
                             modifier = Modifier.padding("4px 8px").borderRadius(4).cursor("pointer")
                         ) {
-                            Text(text = tr(locale, "view_round"), style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(12))
+                            Text(text = tr(locale, "view_round"), style = TextStyle.labelSmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontWeight(500).fontSize(12))
                         }
                     }
 
                     for (res in sortedRes) {
                         val person: Any = findPodiumComp(pod.competitors, res.registrationId)
                         if (person != null) {
+                            val primaryIsAvg: Boolean = ranksByAvg && showAvg && res.average != 0
+                            val secondaryMeanLabel: String = if (pod.format == "m" || pod.format == "3") tr(locale, "mean").toLowerCase() else tr(locale, "average").toLowerCase()
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding("9px 14px").boxShadow("0 1px 0 #EEEEEE"),
+                                modifier = Modifier.fillMaxWidth().padding("9px 14px").boxShadow("0 1px 0 var(--divider, #EEEEEE)"),
                                 horizontalArrangement = "spaceBetween",
-                                verticalAlignment = "center"
+                                verticalAlignment = "center",
+                                spacing = 10
                             ) {
-                                Row(spacing = 10, verticalAlignment = "center") {
+                                Row(modifier = Modifier.flex(1).minWidth(0), spacing = 10, verticalAlignment = "center") {
                                     Box(
                                         modifier = Modifier.width(24).height(24).borderRadius(4).background(podiumRankBg(res.globalPos)),
                                         contentAlignment = "center"
                                     ) {
                                         Text(
-                                            text = "${res.globalPos}",
+                                            text = if (res.globalPos > 0) "${res.globalPos}" else "—",
                                             style = TextStyle.labelSmall,
                                             color = podiumRankColor(res.globalPos),
                                             modifier = Modifier.Default.fontWeight(700).fontSize(12)
@@ -122,7 +132,7 @@ component fun PodiumsView(
                                         variant = "text",
                                         modifier = Modifier.padding(0).background("transparent").cursor("pointer")
                                     ) {
-                                        Text(text = person.name, style = TextStyle.bodySmall, color = "#212121", modifier = Modifier.Default.fontWeight(400).fontSize(14))
+                                        Text(text = person.name, style = TextStyle.bodySmall, color = "var(--text, #212121)", modifier = Modifier.Default.fontWeight(400).fontSize(14))
                                     }
                                     if (person.countryIso2.length > 0) {
                                         CountryFlag(iso2 = person.countryIso2, locale = locale, size = 16)
@@ -130,28 +140,63 @@ component fun PodiumsView(
                                 }
 
                                 Column(horizontalAlignment = "end", spacing = 1) {
-                                    if (showAvg && res.average != 0) {
+                                    if (primaryIsAvg) {
                                         Row(spacing = 4, verticalAlignment = "center") {
-                                            if (res.averageRecordTag.length > 0) {
+                                            if (isOfficialRecordTag(res.averageRecordTag)) {
                                                 Box(modifier = Modifier.background(recordTagBg(res.averageRecordTag)).borderRadius(3).padding("1px 5px")) {
                                                     Text(text = res.averageRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
                                                 }
                                             }
-                                            Text(text = formatAttemptValue(res.average, pod.eventId, true), style = TextStyle.bodyMedium, color = "#212121", modifier = Modifier.Default.fontWeight(700).fontSize(14))
+                                            Text(
+                                                text = formatAttemptValue(res.average, pod.eventId, true),
+                                                style = TextStyle.bodyMedium,
+                                                color = if (res.average == -1) "#EF5350" else "var(--text, #212121)",
+                                                modifier = Modifier.Default.fontWeight(700).fontSize(14)
+                                            )
                                         }
-                                    }
-                                    Row(spacing = 4, verticalAlignment = "center") {
-                                        if (res.singleRecordTag.length > 0) {
-                                            Box(modifier = Modifier.background(recordTagBg(res.singleRecordTag)).borderRadius(3).padding("1px 5px")) {
-                                                Text(text = res.singleRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
+                                        Row(spacing = 4, verticalAlignment = "center") {
+                                            if (isOfficialRecordTag(res.singleRecordTag)) {
+                                                Box(modifier = Modifier.background(recordTagBg(res.singleRecordTag)).borderRadius(3).padding("1px 5px")) {
+                                                    Text(text = res.singleRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
+                                                }
+                                            }
+                                            Text(
+                                                text = "${tr(locale, "best_lower")} ${formatAttemptValue(res.best, pod.eventId, false)}",
+                                                style = TextStyle.bodySmall,
+                                                color = "var(--text-muted, #757575)",
+                                                modifier = Modifier.Default.fontWeight(400).fontSize(12)
+                                            )
+                                        }
+                                    } else {
+                                        // Best-of formats (Bo1/Bo2/Bo3/Bo5, e.g. 3BLD/4BLD/5BLD/MBLD): Best Single is ALWAYS headline!
+                                        Row(spacing = 4, verticalAlignment = "center") {
+                                            if (isOfficialRecordTag(res.singleRecordTag)) {
+                                                Box(modifier = Modifier.background(recordTagBg(res.singleRecordTag)).borderRadius(3).padding("1px 5px")) {
+                                                    Text(text = res.singleRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
+                                                }
+                                            }
+                                            Text(
+                                                text = formatAttemptValue(res.best, pod.eventId, false),
+                                                style = TextStyle.bodyMedium,
+                                                color = if (res.best == -1) "#EF5350" else "var(--text, #212121)",
+                                                modifier = Modifier.Default.fontWeight(700).fontSize(14)
+                                            )
+                                        }
+                                        if (showAvg && res.average > 0) {
+                                            Row(spacing = 4, verticalAlignment = "center") {
+                                                if (isOfficialRecordTag(res.averageRecordTag)) {
+                                                    Box(modifier = Modifier.background(recordTagBg(res.averageRecordTag)).borderRadius(3).padding("1px 5px")) {
+                                                        Text(text = res.averageRecordTag, style = TextStyle.labelSmall, color = "#FFFFFF", modifier = Modifier.Default.fontSize(10).fontWeight(700))
+                                                    }
+                                                }
+                                                Text(
+                                                    text = "${secondaryMeanLabel} ${formatAttemptValue(res.average, pod.eventId, true)}",
+                                                    style = TextStyle.bodySmall,
+                                                    color = "var(--text-muted, #757575)",
+                                                    modifier = Modifier.Default.fontWeight(400).fontSize(12)
+                                                )
                                             }
                                         }
-                                        Text(
-                                            text = if (showAvg && res.average != 0) "best ${formatAttemptValue(res.best, pod.eventId, false)}" else formatAttemptValue(res.best, pod.eventId, false),
-                                            style = TextStyle.bodySmall,
-                                            color = if (showAvg && res.average != 0) "#757575" else "#212121",
-                                            modifier = Modifier.Default.fontWeight(if (showAvg && res.average != 0) 400 else 700).fontSize(if (showAvg && res.average != 0) 12 else 14)
-                                        )
                                     }
                                 }
                             }

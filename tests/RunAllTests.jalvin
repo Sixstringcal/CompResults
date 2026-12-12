@@ -9,6 +9,7 @@ import tests.IlrApiServiceTests.runIlrApiServiceTests
 import tests.ExternalPlatformsTests.runExternalPlatformsTests
 import tests.DemoAndViewModelTests.runDemoAndViewModelTests
 import tests.ScoretakingAndPublicViewTests.runScoretakingAndPublicViewTests
+import tests.UxAuditRegressionTests.runUxAuditRegressionTests
 import tests.GitHubPagesBuildTests.runGitHubPagesBuildTests
 
 fun main(): Any {
@@ -24,6 +25,7 @@ fun main(): Any {
             { runExternalPlatformsTests(runner) },
             { runDemoAndViewModelTests(runner) },
             { runScoretakingAndPublicViewTests(runner) },
+            { runUxAuditRegressionTests(runner) },
             { runGitHubPagesBuildTests(runner) }
         )
     ).then { done ->

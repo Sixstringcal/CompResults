@@ -18,6 +18,7 @@ import src.utils.WcaEvents.parseRoundNumber
 import src.utils.WcaEvents.groupCompetitorResultsByEvent
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaFormat.formatAttemptValue
+import src.utils.WcaFormat.findTrimmedIndicesForAo5
 import src.utils.WcaFormat.wcaPersonProfileUrl
 import src.utils.I18n.tr
 import src.components.CountryFlag.CountryFlag
@@ -114,13 +115,24 @@ component fun CompetitorRoundRow(
     locale: String,
     onJumpRound: (String) -> Unit
 ) {
-    var attemptsStr: String = ""
-    for (a in res.attempts) {
-        val formatted: String = formatAttemptValue(a.value, res.eventId, false)
-        attemptsStr = if (attemptsStr.length == 0) formatted else "${attemptsStr}   ${formatted}"
-    }
     val roundInfo: Any = findRoundInfoById(rounds, res.roundWcifId)
     val formatId: String = if (roundInfo != null) roundInfo.format else "a"
+    val sortedAttempts: List<Any> = res.attempts.slice().sort { a, b ->
+        return a.attemptNumber - b.attemptNumber
+    }
+    val attemptVals: List<Int> = sortedAttempts.map { a -> a.value }
+    val trimmed: Any = findTrimmedIndicesForAo5(attemptVals, formatId)
+    val bestTrimIdx: Int = trimmed["bestIdx"]
+    val worstTrimIdx: Int = trimmed["worstIdx"]
+    var attemptsStr: String = ""
+    var ai: Int = 0
+    while (ai < sortedAttempts.length) {
+        val rawFormatted: String = formatAttemptValue(sortedAttempts[ai].value, res.eventId, false)
+        val isTrimmed: Boolean = ai == bestTrimIdx || ai == worstTrimIdx
+        val formatted: String = if (isTrimmed && rawFormatted.length > 0) "(${rawFormatted})" else rawFormatted
+        attemptsStr = if (attemptsStr.length == 0) formatted else "${attemptsStr}   ${formatted}"
+        ai = ai + 1
+    }
     val avgLabel: String = if (formatId == "m" || formatId == "3") tr(locale, "mean") else tr(locale, "average")
     val roundTitle: String = competitorRoundDisplayTitle(rounds, res)
     val isFinal: Boolean = isFinalRoundInList(rounds, res.roundWcifId)
@@ -199,7 +211,7 @@ component fun CompetitorRoundRow(
                         Text(
                             text = formatAttemptValue(res.average, res.eventId, true),
                             style = TextStyle.bodyMedium,
-                            color = if (res.average == -1) "#EF5350" else "var(--text, #212121)",
+                            color = if (res.average == -1) "#EF5350" else if (res.average == -2) "var(--text-muted, #9E9E9E)" else "var(--text, #212121)",
                             modifier = Modifier.Default.fontWeight(700).fontSize(15)
                         )
                     }
@@ -221,7 +233,7 @@ component fun CompetitorRoundRow(
                     Text(
                         text = if (res.best != 0) formatAttemptValue(res.best, res.eventId, false) else "—",
                         style = TextStyle.bodyMedium,
-                        color = if (res.best == -1) "#EF5350" else "var(--text, #212121)",
+                        color = if (res.best == -1) "#EF5350" else if (res.best == -2) "var(--text-muted, #9E9E9E)" else "var(--text, #212121)",
                         modifier = Modifier.Default.fontWeight(700).fontSize(15)
                     )
                 }
@@ -317,7 +329,7 @@ component fun CompetitorPageView(
     val hasResults: Boolean = showPerson && eventGroups.length > 0
     val showEmptyResults: Boolean = showPerson && eventGroups.length == 0
     val hasCountry: Boolean = showPerson && person.countryIso2.length > 0
-    val personMeta: String = if (showPerson) "${if (person.wcaId.length > 0) person.wcaId else tr(locale, "newcomer")}  ·  ${tr(locale, "registrant")} #${person.registrantId}  ·  ${eventGroups.length} ${tr(locale, "events").toLowerCase()}  ·  ${totalEnteredRounds} ${if (totalEnteredRounds == 1) tr(locale, "round_singular") else tr(locale, "rounds")}" else ""
+    val personMeta: String = if (showPerson) "${if (person.wcaId.length > 0) person.wcaId else tr(locale, "newcomer")}  ·  ${tr(locale, "registrant")} #${person.registrantId}  ·  ${eventGroups.length} ${if (eventGroups.length == 1) tr(locale, "event_singular") else tr(locale, "events_lower")}  ·  ${totalEnteredRounds} ${if (totalEnteredRounds == 1) tr(locale, "round_singular") else tr(locale, "rounds")}" else ""
 
     return Column(modifier = Modifier.fillMaxWidth(), spacing = 14) {
         Row(

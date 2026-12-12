@@ -1,0 +1,532 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertEqual
+import tests.TestHarness.assertOk
+import tests.TestHarness.makeJsonResponse
+import tests.TestHarness.sleepMs
+import tests.TestHarness.runSequential
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.RoundInfo
+import src.viewmodels.AppViewModel.AppViewModel
+import src.services.DemoDataService.demoSandbox
+import src.services.DemoDataService.demoCompetitionSummary
+
+fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
+    return runSequential(
+        listOf(
+            // #1: Deep-linking to a Competitor Page (#/comp/<id>/person/<regId>) must not get wiped by loadCompetitionDetails
+            {
+                runner.testAsync("UX #1: Deep-linking to competitor page preserves person tab after competition details load") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+
+                    val detailsJson: Any = JSON.parse(
+                        "{\"data\":{\"competition\":{\"id\":\"11886\",\"wcaId\":\"OC2026\",\"name\":\"GAN WCA Oceanic Championship 2026\",\"startDate\":\"2026-12-10\",\"endDate\":\"2026-12-13\",\"venues\":[{\"country\":{\"iso2\":\"NZ\"}}],\"competitionEvents\":[{\"id\":\"ev1\",\"event\":{\"id\":\"333\",\"name\":\"3x3x3 Cube\"},\"rounds\":[{\"id\":\"200001\",\"number\":1,\"name\":\"First Round\",\"format\":{\"id\":\"a\",\"numberOfAttempts\":5},\"open\":true,\"active\":true,\"finished\":false,\"numResults\":120,\"numEnteredResults\":5}]}]}}}"
+                    )
+                    val personJson: Any = JSON.parse(
+                        "{\"data\":{\"person\":{\"id\":\"1017998\",\"registrantId\":1,\"name\":\"Alex Asbery\",\"wcaId\":\"2019ASBE01\",\"country\":{\"iso2\":\"NZ\"},\"results\":[{\"ranking\":8,\"best\":840,\"average\":910,\"advancing\":true,\"advancingQuestionable\":false,\"attempts\":[{\"result\":840},{\"result\":900},{\"result\":915},{\"result\":915},{\"result\":1010}],\"round\":{\"id\":\"200001\",\"number\":1,\"format\":{\"id\":\"a\"},\"competitionEvent\":{\"event\":{\"id\":\"333\"}}}}]}}}"
+                    )
+                    val roundJson: Any = JSON.parse(
+                        "{\"data\":{\"round\":{\"id\":\"200001\",\"number\":1,\"name\":\"First Round\",\"format\":{\"id\":\"a\",\"numberOfAttempts\":5},\"results\":[]}}}"
+                    )
+
+                    g["fetch"] = { url, opts ->
+                        val bodyStr: String = if (opts != null && opts["body"] != null) "${opts["body"]}" else ""
+                        if (bodyStr.includes("competitionEvents")) {
+                            return sleepMs(45).then { _ -> makeJsonResponse(detailsJson, 200) }
+                        }
+                        if (bodyStr.includes("person(id:")) {
+                            return PromiseCtor.resolve(makeJsonResponse(personJson, 200))
+                        }
+                        if (bodyStr.includes("round(id:")) {
+                            return PromiseCtor.resolve(makeJsonResponse(roundJson, 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"data\":{}}"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetitionById("wcalive:11886", "", "person")
+                    vm.openPersonPage(1017998, false)
+                    return sleepMs(110).then { _ ->
+                        g["fetch"] = origFetch
+                        assertEqual(vm.competitionTab.value, "person", "must stay on person tab after details finish loading")
+                        assertOk(vm.selectedPerson.value != null, "selectedPerson must remain loaded")
+                        assertEqual(vm.selectedPerson.value.name, "Alex Asbery")
+                        return null
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
+                    }
+                }
+            },
+            // #2: Podiums tab & data for WCA Live and CubingChina competitions
+            {
+                runner.testAsync("UX #2: WCA Live competitions load podiums and CompetitionPage exposes Podiums tab beyond ILR") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+
+                    val compPageSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "CompetitionPage.jalvin"), "utf8")}"
+                    assertOk(!compPageSrc.includes("if (comp.source == \"ilr\" || comp.isDemo)"), "Podiums tab must not be restricted to only ILR/demo")
+
+                    val detailsJson: Any = JSON.parse(
+                        "{\"data\":{\"competition\":{\"id\":\"11886\",\"wcaId\":\"OC2026\",\"name\":\"Oceanics 2026\",\"startDate\":\"2026-12-10\",\"endDate\":\"2026-12-13\",\"venues\":[{\"country\":{\"iso2\":\"NZ\"}}],\"competitionEvents\":[{\"id\":\"ev1\",\"event\":{\"id\":\"555\",\"name\":\"5x5x5 Cube\"},\"rounds\":[{\"id\":\"300001\",\"number\":3,\"name\":\"Final\",\"format\":{\"id\":\"a\",\"numberOfAttempts\":5},\"open\":false,\"active\":false,\"finished\":true,\"numResults\":20,\"numEnteredResults\":20}]}],\"podiums\":[{\"round\":{\"id\":\"300001\",\"number\":3,\"format\":{\"id\":\"a\"},\"competitionEvent\":{\"event\":{\"id\":\"555\"}}},\"results\":[{\"ranking\":1,\"best\":3810,\"average\":4120,\"singleRecordTag\":\"\",\"averageRecordTag\":\"OcR\",\"attempts\":[{\"result\":3810},{\"result\":4100},{\"result\":4120},{\"result\":4140},{\"result\":4400}],\"person\":{\"id\":\"501\",\"registrantId\":12,\"name\":\"Max Park\",\"wcaId\":\"2012PARK03\",\"country\":{\"iso2\":\"US\"}}}]},{\"round\":{\"id\":\"300002\",\"number\":4,\"format\":{\"id\":\"a\"},\"competitionEvent\":{\"event\":{\"id\":\"333\"}}},\"results\":[]}]}}}"
+                    )
+                    val roundJson: Any = JSON.parse(
+                        "{\"data\":{\"round\":{\"id\":\"300001\",\"number\":3,\"name\":\"Final\",\"format\":{\"id\":\"a\",\"numberOfAttempts\":5},\"results\":[]}}}"
+                    )
+
+                    g["fetch"] = { url, opts ->
+                        val bodyStr: String = if (opts != null && opts["body"] != null) "${opts["body"]}" else ""
+                        if (bodyStr.includes("competitionEvents")) {
+                            return PromiseCtor.resolve(makeJsonResponse(detailsJson, 200))
+                        }
+                        if (bodyStr.includes("round(id:")) {
+                            return PromiseCtor.resolve(makeJsonResponse(roundJson, 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"data\":{}}"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetitionById("wcalive:11886", "", "results")
+                    return sleepMs(80).then { _ ->
+                        g["fetch"] = origFetch
+                        assertEqual(vm.compPodiums.value.length, 1, "loads non-empty WCA Live podiums (skips empty ones)")
+                        assertEqual(vm.compPodiums.value[0].eventId, "555")
+                        assertEqual(vm.compPodiums.value[0].results[0].average, 4120)
+                        return null
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
+                    }
+                }
+            },
+            // #3: BLD Bo3/Bo5 podiums display Best Single as headline instead of DNF Average
+            {
+                runner.testSync("UX #3: PodiumsView ranks headline by formatRanksByAverage (never DNF average on BLD Bo3/Bo5)") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+                    val podiumsSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "PodiumsView.jalvin"), "utf8")}"
+                    assertOk(podiumsSrc.includes("formatRanksByAverage"), "PodiumsView must check formatRanksByAverage so Bo3/Bo5 BLD shows Best Single as headline")
+                    assertOk(podiumsSrc.includes("tr(locale, \"best_lower\")"), "PodiumsView must use localized best_lower instead of hardcoded 'best'")
+                }
+            },
+            // #4: Live H2H brackets & Podiums refresh on loadRoundData (manual & auto-refresh)
+            {
+                runner.testAsync("UX #4: Refreshing a live ILR round also refreshes H2H brackets and podiums") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+
+                    var h2hCalls: Int = 0
+                    var podiumCalls: Int = 0
+                    val roundsJson: Any = JSON.parse("[{\"id\":\"333-r3\",\"format\":\"h\",\"state\":\"open\",\"total_competitors\":8,\"completed_competitors\":4}]")
+                    val roundPayloadJson: Any = JSON.parse("{\"id\":\"333-r3\",\"round_id\":3,\"format\":\"h\",\"event_id\":\"333\",\"competitors\":[],\"results\":[]}")
+                    val h2hJson: Any = JSON.parse("[{\"id\":\"333-r3\",\"round_id\":3,\"event_id\":\"333\",\"matches\":[]}]")
+                    val podiumJson: Any = JSON.parse("[]")
+
+                    g["fetch"] = { url, opts ->
+                        val u: String = "${url}"
+                        if (u.includes("/head-to-head")) {
+                            h2hCalls = h2hCalls + 1
+                            return PromiseCtor.resolve(makeJsonResponse(h2hJson, 200))
+                        }
+                        if (u.includes("/live/podiums")) {
+                            podiumCalls = podiumCalls + 1
+                            return PromiseCtor.resolve(makeJsonResponse(podiumJson, 200))
+                        }
+                        if (u.includes("/live/rounds/333-r3")) {
+                            return PromiseCtor.resolve(makeJsonResponse(roundPayloadJson, 200))
+                        }
+                        if (u.includes("/live/rounds")) {
+                            return PromiseCtor.resolve(makeJsonResponse(roundsJson, 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{}"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    val ilrComp: CompetitionSummary = CompetitionSummary(
+                        id = "LiveH2hComp2026", name = "Live H2H 2026", shortName = "Live H2H 2026",
+                        startDate = "2026-12-11", endDate = "2026-12-11", city = "SF", countryIso2 = "US",
+                        eventIds = listOf("333"), mainEventId = "333", status = "in_progress",
+                        source = "ilr", externalId = "LiveH2hComp2026", externalUrl = "", isDemo = false
+                    )
+                    vm.openCompetition(ilrComp, "333-r3", "results")
+                    return sleepMs(70).then { _ ->
+                        val initialH2h: Int = h2hCalls
+                        val initialPod: Int = podiumCalls
+                        vm.loadRoundData(ilrComp, "333-r3", false)
+                        return sleepMs(70).then { _ ->
+                            g["fetch"] = origFetch
+                            assertOk(h2hCalls > initialH2h, "manual/auto refresh must re-fetch H2H bracket data")
+                            assertOk(podiumCalls > initialPod, "manual/auto refresh must re-fetch podiums data")
+                            return null
+                        }
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
+                    }
+                }
+            },
+            // #5: Round switch race condition protection + clearing stale error banner
+            {
+                runner.testAsync("UX #5: Fast round switching ignores stale slower round responses and clears prior compError") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+
+                    val payload333: Any = JSON.parse("{\"id\":\"333-r1\",\"round_id\":1,\"format\":\"a\",\"event_id\":\"333\",\"competitors\":[],\"results\":[]}")
+                    val payload222: Any = JSON.parse("{\"id\":\"222-r1\",\"round_id\":2,\"format\":\"a\",\"event_id\":\"222\",\"competitors\":[],\"results\":[]}")
+
+                    g["fetch"] = { url, opts ->
+                        val u: String = "${url}"
+                        if (u.includes("/live/rounds/333-r1")) {
+                            return sleepMs(70).then { _ -> makeJsonResponse(payload333, 200) }
+                        }
+                        if (u.includes("/live/rounds/222-r1")) {
+                            return sleepMs(10).then { _ -> makeJsonResponse(payload222, 200) }
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    val ilrComp: CompetitionSummary = CompetitionSummary(
+                        id = "RaceTest2026", name = "Race Test 2026", shortName = "Race Test 2026",
+                        startDate = "2026-12-11", endDate = "2026-12-11", city = "SF", countryIso2 = "US",
+                        eventIds = listOf("333", "222"), mainEventId = "333", status = "in_progress",
+                        source = "ilr", externalId = "RaceTest2026", externalUrl = "", isDemo = false
+                    )
+                    vm.competition.selectedCompetition.value = ilrComp
+                    vm.competition.compError.value = "Previous error"
+                    vm.selectRound("333-r1")
+                    vm.selectRound("222-r1")
+                    assertEqual(vm.compError.value, "", "compError clears on new round selection")
+                    return sleepMs(120).then { _ ->
+                        g["fetch"] = origFetch
+                        assertOk(vm.currentRoundPayload.value != null, "round payload loaded")
+                        assertEqual(vm.currentRoundPayload.value.id, "222-r1", "slower 333-r1 response must NOT overwrite active 222-r1")
+                        return null
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
+                    }
+                }
+            },
+            // #6: Round heading shows round title (Round 1 / Round 2 / Final) + loading indicator on refresh
+            {
+                runner.testSync("UX #6: RoundResultsView displays round title in header and shows refresh loading feedback") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+                    val rrvSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "RoundResultsView.jalvin"), "utf8")}"
+                    assertOk(rrvSrc.includes("roundHeaderTitle"), "RoundResultsView must include round name (Round 1 / Final) in heading")
+                    assertOk(rrvSrc.includes("if (isLoadingRound) \"...\""), "Refresh button must show loading feedback when isLoadingRound is true")
+                }
+            },
+            // #7: Weekday empty In-Progress auto-fallback + localized empty string
+            {
+                runner.testAsync("UX #7: Home auto-selects Upcoming when 0 competitions are in progress, and HomePage has no hardcoded empty message") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+
+                    val homePageSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "HomePage.jalvin"), "utf8")}"
+                    assertOk(!homePageSrc.includes("\"No competitions are currently in progress.\""), "HomePage empty in-progress copy must use tr(locale, ...)")
+
+                    g["fetch"] = { url, opts ->
+                        val u: String = "${url}"
+                        if (u.includes("live.worldcubeassociation.org")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"data\":{\"competitions\":[],\"recentRecords\":[]}}"), 200))
+                        }
+                        if (u.includes("/api/v1/competitions/live")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"in_progress\":[],\"past\":[],\"upcoming\":[{\"id\":\"NextWeekend2027\",\"name\":\"Next Weekend 2027\",\"start_date\":\"2027-01-10\",\"end_date\":\"2027-01-11\",\"city\":\"Davis\",\"country_iso2\":\"US\",\"event_ids\":[\"333\"]}]}"), 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    assertEqual(vm.compFilterTab.value, "in_progress", "starts on in_progress default")
+                    return vm.loadHomeData().then { _ ->
+                        g["fetch"] = origFetch
+                        assertEqual(vm.inProgressComps.value.length, 0)
+                        assertEqual(vm.upcomingComps.value.length, 1)
+                        assertEqual(vm.compFilterTab.value, "upcoming", "auto-switches to upcoming when 0 comps are in progress")
+                        return null
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
+                    }
+                }
+            },
+            // #8: Cross-platform WCA Live wcaId dedup + Home error surfacing + CubingChina real refresh
+            {
+                runner.testAsync("UX #8: Home deduplicates WCA Live vs ILR by wcaId, surfaces errors when platforms fail, and CubingChina refresh fetches fresh data") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+
+                    val wlDup: Any = JSON.parse(
+                        "{\"data\":{\"competitions\":[{\"id\":\"99001\",\"wcaId\":\"BayAreaOpen2026\",\"name\":\"Bay Area Speedcubin Special Name\",\"startDate\":\"2026-12-11\",\"endDate\":\"2026-12-11\",\"venues\":[{\"country\":{\"iso2\":\"US\"}}]}],\"recentRecords\":[]}}"
+                    )
+                    val ilrSame: Any = JSON.parse(
+                        "{\"in_progress\":[{\"id\":\"BayAreaOpen2026\",\"name\":\"Bay Area Open 2026\",\"start_date\":\"2026-12-11\",\"end_date\":\"2026-12-11\",\"city\":\"San Jose\",\"country_iso2\":\"US\",\"event_ids\":[\"333\"]}],\"past\":[],\"upcoming\":[]}"
+                    )
+
+                    g["fetch"] = { url, opts ->
+                        val u: String = "${url}"
+                        if (u.includes("live.worldcubeassociation.org")) {
+                            return PromiseCtor.resolve(makeJsonResponse(wlDup, 200))
+                        }
+                        if (u.includes("/api/v1/competitions/live")) {
+                            return PromiseCtor.resolve(makeJsonResponse(ilrSame, 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    return vm.loadHomeData().then { _ ->
+                        assertEqual(vm.ilrCount.value, 1, "ILR returned 1 comp")
+                        assertEqual(vm.wcaLiveCount.value, 0, "WCA Live duplicate with matching wcaId was deduplicated into ILR")
+                        val allVisibleCount: Int = vm.inProgressComps.value.length + vm.pastComps.value.length + vm.upcomingComps.value.length
+                        assertEqual(allVisibleCount, 1, "WCA Live comp with matching wcaId must deduplicate against ILR even when display names differ")
+
+                        // When WCA Live fails and ILR returns empty, homeError must NOT be silently swallowed
+                        g["fetch"] = { url, opts ->
+                            val u: String = "${url}"
+                            if (u.includes("live.worldcubeassociation.org")) {
+                                return PromiseCtor.reject("WCA Live 503")
+                            }
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                        }
+                        val vmErr: AppViewModel = AppViewModel()
+                        return vmErr.loadHomeData().then { _ ->
+                            g["fetch"] = origFetch
+                            assertOk(vmErr.homeError.value.length > 0, "homeError must surface when WCA Live fails")
+                            return null
+                        }
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
+                    }
+                }
+            },
+            // #9: Double-Check saves unsaved edits and marks the EXACT displayed competitor verified without index shift
+            {
+                runner.testSync("UX #9: Double-Check preserves edits and verifies the exact displayed competitor without shifting indices") {
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "333-r1", "scoretake")
+                    vm.scoretaker.enterDoubleCheck()
+                    val beforeEntries: Any = vm.scoretaker.getDoubleCheckEntriesForCurrentRound()
+                    assertOk(beforeEntries.length >= 3, "demo 333-r1 has >=3 entries for double check")
+
+                    // Step to index 1 (second card in double check stack)
+                    vm.scoretaker.doubleCheckStep(1)
+                    val targetRegId: Int = vm.scoretakeRegId.value
+                    assertEqual(targetRegId, beforeEntries[1].registrationId, "selected index 1 competitor")
+
+                    // Edit attempt 1 AND immediately click Verified & Next -> edit must be saved AND targetRegId must be marked verified!
+                    vm.scoretaker.updateAttemptInput(0, "7.77")
+                    vm.scoretaker.markCurrentDoubleCheckVerified()
+
+                    val afterEntries: Any = vm.scoretaker.getDoubleCheckEntriesForCurrentRound()
+                    var verifiedTarget: Boolean = false
+                    var savedEdit: Boolean = false
+                    for (e in afterEntries) {
+                        if (e.registrationId == targetRegId) {
+                            verifiedTarget = e.verified == true
+                            if (e.attempts.length > 0 && e.attempts[0].value == 777) {
+                                savedEdit = true
+                            }
+                        }
+                    }
+                    assertEqual(savedEdit, true, "Double-Check Verified & Next must save pending edits instead of discarding them")
+                    assertEqual(verifiedTarget, true, "Double-Check must mark the exact displayed competitor verified (not a shifted index)")
+                    assertEqual(vm.scoretakeRegId.value, beforeEntries[2].registrationId, "advances cleanly to the next card (index 2)")
+                }
+            },
+            // #10: Quit / Quit & Replace uses competitor names & bib IDs and blocks quitting competitors with results
+            {
+                runner.testSync("UX #10: Quit modal shows competitor names/bib IDs instead of raw DB IDs and blocks quitting competitors with results") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+                    val stSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "ScoretakerPanel.jalvin"), "utf8")}"
+                    assertOk(!stSrc.includes("and advance replacement #"), "Quit & Replace confirm must show names/registrantIds, not raw DB IDs")
+                    assertOk(!stSrc.includes("Remove competitor #"), "Quit confirm must show competitor name/registrantId, not raw DB ID")
+                    assertOk(stSrc.includes("if (!hasRes)"), "Quit modal must disable/hide Quit actions for competitors who already have results")
+                }
+            },
+            // #11: Scoretaker combobox overlay, selectOnFocus, zero-match state, and bounded arrow nav
+            {
+                runner.testSync("UX #11: Scoretaker competitor dropdown is overlay-positioned, selects on focus, shows 0-match feedback, and bounds arrows") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+                    val stSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "ScoretakerPanel.jalvin"), "utf8")}"
+                    assertOk(stSrc.includes("scoretake-comp-dropdown"), "Competitor dropdown must use absolute overlay class to prevent layout shift")
+                    assertOk(stSrc.includes("no_matching_competitors") || stSrc.includes("No matching competitors"), "Competitor dropdown must show empty-match feedback")
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "333-r1", "scoretake")
+                    vm.scoretaker.handleCompSearchChange("zzznonexistent")
+                    assertEqual(vm.scoretaker.getRankedFilteredCompetitors().length, 0)
+                    vm.scoretaker.handleCompSearchKeyDown("ArrowDown")
+                    assertEqual(vm.scoretaker.highlightedCompIndex.value, 0)
+                }
+            },
+            // #12: MBLD Attempted supports 3 digits (100+ cubes), Solved allows 0, DNF/DNS shortcuts on all MBLD inputs
+            {
+                runner.testSync("UX #12: MBLD Attempted allows 3 digits (>=100 cubes), Solved preserves 0, and DNF/DNS keys work in all MBLD inputs") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+                    val stSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "ScoretakerPanel.jalvin"), "utf8")}"
+                    assertOk(!stSrc.includes("stripNonDigits(v).substring(0, 2)"), "MBLD Attempted must not truncate 100-cube attempts to 2 digits")
+                    assertOk(stSrc.includes("stripNonDigits(v).substring(0, 3)"), "MBLD Attempted must support up to 3 digits")
+                }
+            },
+            // #13: Reject submission on non-open rounds + show cross-round batch queue warning
+            {
+                runner.testSync("UX #13: Scoretaker blocks submission on non-open rounds and surfaces cross-round batch queue items") {
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "333-r1", "scoretake")
+                    // Lock 333-r1 in compRounds to simulate a locked/ready round
+                    val lockedRounds: List<RoundInfo> = vm.compRounds.value.map { r ->
+                        if (r.id == "333-r1") {
+                            return RoundInfo(
+                                id = r.id, eventId = r.eventId, roundNumber = r.roundNumber, format = r.format,
+                                state = "locked", totalCompetitors = r.totalCompetitors, completedCompetitors = r.completedCompetitors,
+                                timeLimitCentiseconds = r.timeLimitCentiseconds, cumulativeRoundIds = r.cumulativeRoundIds,
+                                cutoffAttempts = r.cutoffAttempts, cutoffResult = r.cutoffResult, linkedRounds = r.linkedRounds
+                            )
+                        }
+                        return r
+                    }
+                    vm.compRounds.value = lockedRounds
+                    vm.scoretaker.selectCompetitorForScoretaking(9001, false)
+                    vm.scoretaker.updateAttemptInput(0, "5.55")
+                    vm.scoretaker.submitCurrentResult(true)
+                    assertEqual(vm.scoretakeFeedbackIsError.value, true, "must refuse result submission when round is locked/not open")
+                    assertOk(vm.scoretakeFeedback.value.toLowerCase().includes("open"), "error explains round must be open")
+                }
+            },
+            // #14: Scroll position resets to top on navigation transitions
+            {
+                runner.testSync("UX #14: Navigation transitions reset vertical scroll position to top") {
+                    val g: Any = globalThis
+                    val origWin: Any = g["window"]
+                    var scrollCalls: Int = 0
+                    val mockWin: Any = JSON.parse("{}")
+                    mockWin["scrollTo"] = { x, y ->
+                        if (x == 0 && y == 0) {
+                            scrollCalls = scrollCalls + 1
+                        }
+                    }
+                    mockWin["location"] = JSON.parse("{\"hash\":\"#/\",\"pathname\":\"/\",\"search\":\"\",\"origin\":\"https://results.calvinnielson.com\"}")
+                    mockWin["history"] = JSON.parse("{}")
+                    mockWin["history"]["replaceState"] = { a, b, c -> null }
+                    g["window"] = mockWin
+                    try {
+                        val vm: AppViewModel = AppViewModel()
+                        vm.openCompetition(demoCompetitionSummary(), "333-r1", "results")
+                        assertOk(scrollCalls >= 1, "opening a competition scrolls to top")
+                        val beforePerson: Int = scrollCalls
+                        vm.openPersonPage(9002, false)
+                        assertOk(scrollCalls > beforePerson, "opening a competitor page scrolls to top")
+                        g["window"] = origWin
+                    } catch (err: Error) {
+                        g["window"] = origWin
+                        throw err
+                    }
+                }
+            },
+            // #15: Back button preserves Podiums / H2H match context & Back-to-Home cleans title and overlays
+            {
+                runner.testSync("UX #15: Back from Competitor Page preserves Podiums/H2H match context and Back-to-Home resets overlays & title") {
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "333-r3", "podiums")
+                    assertEqual(vm.competitionTab.value, "podiums")
+                    vm.openPersonPage(9002, false)
+                    assertEqual(vm.competitionTab.value, "person")
+                    vm.closePersonModal()
+                    assertEqual(vm.competitionTab.value, "podiums", "Back from competitor opened via Podiums must return to Podiums tab")
+
+                    // H2H Match Detail context preservation
+                    vm.setCompetitionTab("results", false)
+                    vm.competition.selectedH2hMatchNumber.value = 5
+                    vm.openPersonPage(9002, false)
+                    vm.closePersonModal()
+                    assertEqual(vm.competitionTab.value, "results")
+                    assertEqual(vm.competition.selectedH2hMatchNumber.value, 5, "Back from competitor opened via H2H Match Detail must keep match 5 open")
+
+                    // Back to Home via hash clears open overlays
+                    vm.competition.inspectedResult.value = JSON.parse("{\"rankNum\":1}")
+                    vm.competition.mobileRoundDrawerOpen.value = true
+                    val g: Any = globalThis
+                    val origWin: Any = g["window"]
+                    val mockWin: Any = JSON.parse("{\"location\":{\"hash\":\"#/\"}}")
+                    g["window"] = mockWin
+                    try {
+                        vm.competition.applyCurrentHashRoute()
+                        assertEqual(vm.currentView.value, "home")
+                        assertEqual(vm.competition.inspectedResult.value, null, "Back to Home closes result popup")
+                        assertEqual(vm.competition.mobileRoundDrawerOpen.value, false, "Back to Home closes round drawer")
+                        g["window"] = origWin
+                    } catch (err: Error) {
+                        g["window"] = origWin
+                        throw err
+                    }
+                }
+            },
+            // #16: Mobile overflow fixes & --border-strong dark-mode CSS variable
+            {
+                runner.testSync("UX #16: Language dropdown scrolls, AuthModal profile wraps, H2H standings has minWidth, and --border-strong is defined") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+
+                    val headerSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "AppHeader.jalvin"), "utf8")}"
+                    assertOk(headerSrc.includes("overflowY(\"auto\")"), "Language dropdown must scroll vertically in short landscape")
+
+                    val authSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "AuthModal.jalvin"), "utf8")}"
+                    assertOk(authSrc.includes("wrap = true") && authSrc.includes("auth-profile-header-row"), "AuthModal profile header row must wrap on narrow mobile")
+
+                    val h2hSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "H2HBracketView.jalvin"), "utf8")}"
+                    assertOk(h2hSrc.includes("h2h-standings-inner"), "H2H standings table must set minWidth class for horizontal scroll")
+
+                    val mainSrc: String = "${fs.readFileSync(path.join(root, "src", "main.jalvin"), "utf8")}"
+                    assertOk(mainSrc.includes("--border-strong:"), "main.jalvin must define --border-strong for light and dark themes")
+                }
+            },
+            // #17: BPA/WPA hidden on non-Ao5/done rounds, CompetitorPageView singular '1 event' + Ao5 parens + i18n
+            {
+                runner.testSync("UX #17: BPA/WPA hides on non-Ao5/finished rounds, CompetitorPageView handles singular 1 event & Ao5 parens") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+
+                    val rrvSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "RoundResultsView.jalvin"), "utf8")}"
+                    assertOk(rrvSrc.includes("canShowForecast"), "BPA/WPA toggle must be gated to active Ao5 rounds only")
+
+                    val cpvSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "CompetitorPageView.jalvin"), "utf8")}"
+                    assertOk(cpvSrc.includes("event_singular"), "CompetitorPageView must pluralize '1 event' vs '2 events'")
+                    assertOk(cpvSrc.includes("findTrimmedIndicesForAo5"), "CompetitorPageView must render Ao5 trimmed best/worst parentheses")
+                }
+            }
+        )
+    )
+}

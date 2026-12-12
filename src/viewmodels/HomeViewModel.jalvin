@@ -44,6 +44,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
 
     var isHomeActive: () -> Boolean = { true }
     var onHomeCompetitionsLoaded: () -> Unit = {}
+    private var homeLoadSeq: Int = 0
 
     fun findCompetitionById(compId: String): Any {
         for (c in this.inProgressComps.value) { if (c.id == compId) { return c } }
@@ -57,25 +58,37 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
     }
 
     fun loadHomeData(): Any {
+        this.homeLoadSeq = this.homeLoadSeq + 1
+        val seq: Int = this.homeLoadSeq
         this.isLoadingHome.value = true
         this.homeError.value = ""
         this.isLoadingHighlights.value = true
 
         val g: Any = globalThis
         val PromiseCtor: Any = g["Promise"]
+        val errState: Any = JSON.parse("{\"ilr\":\"\",\"wcaLive\":\"\",\"cc\":\"\"}")
 
         val pIlr: Any = fetchLiveCompetitions(this.auth.apiEnv.value)
             .catch { err ->
-                this.homeError.value = "WCA ILR API error (${err})."
+                errState["ilr"] = "WCA ILR API error (${err})."
                 return null
             }
         val pWcaLive: Any = fetchWcaLiveHomeBundle()
-            .catch { err -> null }
+            .catch { err ->
+                errState["wcaLive"] = "WCA Live unavailable (${err})."
+                return null
+            }
         val pCc: Any = fetchCubingChinaCompetitions()
-            .catch { err -> listOf<CompetitionSummary>() }
+            .catch { err ->
+                errState["cc"] = "CubingChina unavailable (${err})."
+                return listOf<CompetitionSummary>()
+            }
 
         return PromiseCtor.all(listOf(pIlr, pWcaLive, pCc))
             .then { triple ->
+                if (seq != this.homeLoadSeq) {
+                    return null
+                }
                 val ilrResp: Any = triple[0]
                 val wcaLiveBundle: Any = triple[1]
                 val ccList: List<CompetitionSummary> = if (triple[2] != null) triple[2] else listOf()
@@ -121,9 +134,14 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 if (wcaLiveBundle != null && wcaLiveBundle.competitions != null) {
                     for (wc in wcaLiveBundle.competitions) {
                         val k: String = this.compDedupKey(wc)
-                        if (!seenKeys[k] && !seenIds[wc.externalId]) {
+                        val wcWcaId: String = if (wc.wcaId != null) wc.wcaId else ""
+                        val dupByWcaId: Boolean = wcWcaId.length > 0 && seenIds[wcWcaId] == true
+                        if (!seenKeys[k] && !seenIds[wc.externalId] && !dupByWcaId) {
                             seenKeys[k] = true
                             seenIds[wc.id] = true
+                            if (wcWcaId.length > 0) {
+                                seenIds[wcWcaId] = true
+                            }
                             wlAdded = wlAdded + 1
                             if (wc.status == "in_progress") {
                                 mergedInProg = mergedInProg.concat(listOf(wc))
@@ -167,6 +185,25 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 this.inProgressComps.value = sortedInProg
                 this.pastComps.value = sortedPast
                 this.upcomingComps.value = sortedUp
+
+                // Surface partial or full platform errors instead of silently showing an empty list
+                var errMsgs: List<String> = listOf()
+                if ("${errState["ilr"]}".length > 0) { errMsgs = errMsgs.concat(listOf("${errState["ilr"]}")) }
+                if ("${errState["wcaLive"]}".length > 0) { errMsgs = errMsgs.concat(listOf("${errState["wcaLive"]}")) }
+                if ("${errState["cc"]}".length > 0 && sortedInProg.length == 0 && sortedUp.length == 0 && sortedPast.length == 0) {
+                    errMsgs = errMsgs.concat(listOf("${errState["cc"]}"))
+                }
+                this.homeError.value = errMsgs.join(" ")
+
+                // Weekday UX: if 0 competitions are currently in progress, auto-switch to Upcoming (or Recent)
+                if (this.compFilterTab.value == "in_progress" && sortedInProg.length == 0) {
+                    if (sortedUp.length > 0) {
+                        this.compFilterTab.value = "upcoming"
+                    } else if (sortedPast.length > 0) {
+                        this.compFilterTab.value = "past"
+                    }
+                }
+
                 this.isLoadingHome.value = false
                 this.lastUpdatedAt.value = Date().toISOString()
                 this.onHomeCompetitionsLoaded()
@@ -174,6 +211,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 val ilrInProgSorted: List<CompetitionSummary> = ilrInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
                 val ilrPastSorted: List<CompetitionSummary> = ilrPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
                 this.loadNewResultsSummary(ilrInProgSorted, ilrPastSorted, ccIncluded, seedRecs)
+                return null
             }
     }
 
@@ -233,10 +271,10 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
 
         var targets: List<CompetitionSummary> = listOf()
         for (c in ilrInProgress) {
-            if (targets.length < 2) { targets = targets.concat(listOf(c)) }
+            if (targets.length < 6) { targets = targets.concat(listOf(c)) }
         }
         for (c in ilrPast) {
-            if (targets.length < 4) { targets = targets.concat(listOf(c)) }
+            if (targets.length < 8) { targets = targets.concat(listOf(c)) }
         }
 
         val stateObj: Any = JSON.parse("{}")

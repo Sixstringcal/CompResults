@@ -845,9 +845,7 @@ component fun CompetitionPage() {
 
             Row(spacing = 20) {
                 UnderlineTab(label = tr(locale, "results"), active = competitionTab == "results" || competitionTab == "person", onClick = { compVm.setCompetitionTab("results", true) })
-                if (comp.source == "ilr" || comp.isDemo) {
-                    UnderlineTab(label = "${tr(locale, "podiums")} (${podiums.length})", active = competitionTab == "podiums", onClick = { compVm.setCompetitionTab("podiums", true) })
-                }
+                UnderlineTab(label = "${tr(locale, "podiums")} (${podiums.length})", active = competitionTab == "podiums", onClick = { compVm.setCompetitionTab("podiums", true) })
                 if (canScore) {
                     UnderlineTab(
                         label = tr(locale, "scoretaking"),

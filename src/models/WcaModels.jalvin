@@ -14,7 +14,8 @@ data class CompetitionSummary(
     val source: String = "ilr",
     val externalId: String = "",
     val externalUrl: String = "",
-    val isDemo: Boolean = false
+    val isDemo: Boolean = false,
+    val wcaId: String = ""
 )
 
 data class LiveAttemptItem(

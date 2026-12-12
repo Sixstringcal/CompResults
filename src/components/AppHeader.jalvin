@@ -203,7 +203,9 @@ component fun AppHeader(
                                 .borderRadius(4)
                                 .boxShadow("0 6px 20px rgba(0, 0, 0, 0.2)")
                                 .zIndex(100)
-                                .overflow("hidden")
+                                .maxHeight("calc(100dvh - 64px)")
+                                .overflowY("auto")
+                                .overflowX("hidden")
                         ) {
                             Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
                                 for (code in SUPPORTED_LOCALES) {

@@ -13,9 +13,11 @@ import src.models.WcaModels.LiveResultItem
 import src.models.WcaModels.LiveCompetitor
 import src.models.WcaModels.MergedDualRow
 import src.utils.WcaEvents.eventName
+import src.utils.WcaEvents.parseRoundNumber
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaEvents.formatTimeAgo
 import src.utils.WcaEvents.localizedCountryName
+import src.utils.WcaSchedule.isRoundEffectivelyDone
 import src.components.CountryFlag.CountryFlag
 import src.utils.WcaFormat.formatName
 import src.utils.WcaFormat.expectedSolveCount
@@ -845,6 +847,12 @@ component fun RoundResultsView(
     val solveCount: Int = expectedSolveCount(payload.format)
     val showAvg: Boolean = formatShowsAverage(payload.format, payload.eventId)
     val ranksByAvg: Boolean = formatRanksByAverage(payload.format)
+    val isRoundFinished: Boolean = roundInfo != null && isRoundEffectivelyDone(roundInfo)
+    val canShowForecast: Boolean = payload.format == "a" && !isH2h && !isRoundFinished
+    val effectiveShowForecast: Boolean = showForecast && canShowForecast
+    val rdNum: Int = if (roundInfo != null && roundInfo.roundNumber > 0) roundInfo.roundNumber else parseRoundNumber(payload.id)
+    val roundLabelPart: String = if (roundInfo != null && roundInfo.displayName != null && roundInfo.displayName.length > 0) roundInfo.displayName else if (isFinalRound && !isDual) tr(locale, "final_round") else "${tr(locale, "round")} ${rdNum}"
+    val roundHeaderTitle: String = "${eventName(payload.eventId)} · ${roundLabelPart} — ${formatName(payload.format)}${if (isDual) " (Dual Round)" else ""}"
     val cutoffStr: String = formatCutoffLabel(payload.cutoffAttempts, payload.cutoffResult, payload.eventId)
     val tlStr: String = formatTimeLimitLabel(payload.timeLimitCentiseconds, payload.cumulativeRoundIds, payload.eventId)
     val advCriteriaStr: String = if (roundInfo != null && !isFinalRound) formatAdvancementCriteriaLabel(roundInfo.advancementType, roundInfo.advancementLevel, payload.eventId, payload.format) else ""
@@ -864,7 +872,7 @@ component fun RoundResultsView(
             ) {
                 Column(spacing = 3) {
                     Text(
-                        text = "${eventName(payload.eventId)} — ${formatName(payload.format)}${if (isDual) " (Dual Round)" else ""}",
+                        text = roundHeaderTitle,
                         style = TextStyle.titleMedium,
                         color = "#212121",
                         modifier = Modifier.Default.fontWeight(500).fontSize(18)
@@ -895,7 +903,7 @@ component fun RoundResultsView(
                 }
 
                 Row(spacing = 6, verticalAlignment = "center", wrap = true) {
-                    if (showAvg && !isH2h) {
+                    if (canShowForecast) {
                         Button(
                             onClick = onToggleForecast,
                             variant = "text",
@@ -934,7 +942,12 @@ component fun RoundResultsView(
                         variant = "text",
                         modifier = Modifier.padding("5px 10px").borderRadius(4).cursor("pointer")
                     ) {
-                        Text(text = tr(locale, "refresh"), style = TextStyle.labelSmall, color = "#1565C0", modifier = Modifier.Default.fontWeight(500).fontSize(13))
+                        Text(
+                            text = if (isLoadingRound) "..." else tr(locale, "refresh"),
+                            style = TextStyle.labelSmall,
+                            color = "#1565C0",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                        )
                     }
                 }
             }
@@ -1102,11 +1115,11 @@ component fun RoundResultsView(
                         }
                         if (showAvg) {
                             Text(
-                                text = if (showForecast) "Avg / BPA·WPA (Pace)" else if (payload.format == "m" || payload.format == "3") tr(locale, "mean") else tr(locale, "average"),
+                                text = if (effectiveShowForecast) "Avg / BPA·WPA (Pace)" else if (payload.format == "m" || payload.format == "3") tr(locale, "mean") else tr(locale, "average"),
                                 style = TextStyle.labelSmall,
                                 color = "#616161",
                                 modifier = Modifier.Default
-                                    .width(if (showForecast) 148 else 88)
+                                    .width(if (effectiveShowForecast) 148 else 88)
                                     .textAlign("right")
                                     .fontWeight(500)
                                     .fontSize(12)
@@ -1135,7 +1148,7 @@ component fun RoundResultsView(
                             showAvg = showAvg,
                             ranksByAvg = ranksByAvg,
                             solveCount = solveCount,
-                            showForecast = showForecast,
+                            showForecast = effectiveShowForecast,
                             canScore = canScore,
                             query = q,
                             locale = locale,
@@ -1151,7 +1164,7 @@ component fun RoundResultsView(
                             showAvg = showAvg,
                             ranksByAvg = ranksByAvg,
                             solveCount = solveCount,
-                            showForecast = showForecast,
+                            showForecast = effectiveShowForecast,
                             canScore = canScore,
                             query = q,
                             locale = locale,

@@ -37,6 +37,7 @@ fun injectGlobalStyles() {
                     --surface: #FFFFFF;
                     --surface-alt: #F5F5F5;
                     --border: #E0E0E0;
+                    --border-strong: #BDBDBD;
                     --divider: #EEEEEE;
                     --text: #212121;
                     --text-secondary: #616161;
@@ -71,6 +72,7 @@ fun injectGlobalStyles() {
                     --surface: #1E1E1E;
                     --surface-alt: #252525;
                     --border: #333333;
+                    --border-strong: #555555;
                     --divider: #2A2A2A;
                     --text: #ECEFF1;
                     --text-secondary: #B0BEC5;
@@ -165,6 +167,32 @@ fun injectGlobalStyles() {
 
                 .mobile-scroll-hint {
                     display: none !important;
+                }
+
+                .scoretake-comp-dropdown {
+                    top: 100% !important;
+                    left: 0 !important;
+                    right: 0 !important;
+                    z-index: 60 !important;
+                }
+
+                .h2h-standings-inner {
+                    min-width: 600px !important;
+                }
+
+                .h2h-mobile-stage-tabs {
+                    overflow-x: auto !important;
+                    -webkit-overflow-scrolling: touch;
+                    flex-wrap: nowrap !important;
+                }
+
+                .h2h-mobile-stage-tabs > button {
+                    flex-shrink: 0 !important;
+                    white-space: nowrap !important;
+                }
+
+                .auth-profile-header-row {
+                    row-gap: 10px !important;
                 }
 
                 @media (max-width: 560px) {

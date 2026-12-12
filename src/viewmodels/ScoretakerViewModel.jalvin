@@ -249,26 +249,27 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
 
     fun handleCompSearchKeyDown(key: String): Boolean {
         val matches: List<LiveCompetitor> = this.getRankedFilteredCompetitors()
+        val visibleCount: Int = if (matches.length > 30) 30 else matches.length
         if (key == "ArrowDown") {
             this.competitorDropdownOpen.value = true
-            if (matches.length > 0) {
+            if (visibleCount > 0) {
                 val next: Int = this.highlightedCompIndex.value + 1
-                this.highlightedCompIndex.value = if (next >= matches.length) 0 else next
+                this.highlightedCompIndex.value = if (next >= visibleCount) 0 else next
             }
             return true
         }
         if (key == "ArrowUp") {
             this.competitorDropdownOpen.value = true
-            if (matches.length > 0) {
+            if (visibleCount > 0) {
                 val prev: Int = this.highlightedCompIndex.value - 1
-                this.highlightedCompIndex.value = if (prev < 0) matches.length - 1 else prev
+                this.highlightedCompIndex.value = if (prev < 0) visibleCount - 1 else prev
             }
             return true
         }
         if (key == "Enter" || key == "Tab") {
-            if (matches.length > 0) {
+            if (visibleCount > 0) {
                 var idx: Int = this.highlightedCompIndex.value
-                if (idx < 0 || idx >= matches.length) {
+                if (idx < 0 || idx >= visibleCount) {
                     idx = 0
                 }
                 val chosen: LiveCompetitor = matches[idx]
@@ -691,6 +692,37 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             submittedAt = Date().toISOString(),
             verified = false
         )
+        // During Double Check, update in-place preserving original timestamp/position so stack indices never shift!
+        if (this.doubleCheckActive.value) {
+            var replaced: Boolean = false
+            var inPlace: List<SubmissionHistoryEntry> = listOf()
+            for (h in this.submissionHistory.value) {
+                if (h.roundId == roundId && h.registrationId == compObj.id) {
+                    replaced = true
+                    inPlace = inPlace.concat(
+                        listOf(
+                            SubmissionHistoryEntry(
+                                roundId = roundId,
+                                registrationId = compObj.id,
+                                registrantId = compObj.registrantId,
+                                competitorName = compObj.name,
+                                attempts = attempts,
+                                best = bestVal,
+                                average = avgVal,
+                                submittedAt = h.submittedAt,
+                                verified = h.verified
+                            )
+                        )
+                    )
+                } else {
+                    inPlace = inPlace.concat(listOf(h))
+                }
+            }
+            if (replaced) {
+                this.submissionHistory.value = inPlace
+                return
+            }
+        }
         val filtered: List<SubmissionHistoryEntry> = this.submissionHistory.value.filter { h ->
             !(h.roundId == roundId && h.registrationId == compObj.id)
         }
@@ -753,6 +785,24 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             this.scoretakeFeedbackIsError.value = true
             return
         }
+        // Snapshot the current round's chronological order into submissionHistory so editing/verifying
+        // server-seeded entries during Double Check never reorders the stack!
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (payload != null) {
+            val rId: String = payload.id
+            val otherRounds: List<SubmissionHistoryEntry> = this.submissionHistory.value.filter { h -> h.roundId != rId }
+            var seededRound: List<SubmissionHistoryEntry> = listOf()
+            if (this.doubleCheckReverseOrder.value) {
+                var i: Int = entries.length - 1
+                while (i >= 0) {
+                    seededRound = seededRound.concat(listOf(entries[i]))
+                    i = i - 1
+                }
+            } else {
+                seededRound = entries
+            }
+            this.submissionHistory.value = otherRounds.concat(seededRound)
+        }
         this.doubleCheckActive.value = true
         this.doubleCheckIndex.value = 0
         this.selectCompetitorForScoretaking(entries[0].registrationId, true)
@@ -787,17 +837,67 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         this.selectCompetitorForScoretaking(entries[nextIdx].registrationId, true)
     }
 
+    fun attemptValuesDifferFromEntry(vals: List<Int>, entryAttempts: List<LiveAttemptItem>): Boolean {
+        var nonZeroVals: List<Int> = listOf()
+        for (v in vals) {
+            if (v != 0) {
+                nonZeroVals = nonZeroVals.concat(listOf(v))
+            }
+        }
+        if (nonZeroVals.length != entryAttempts.length) {
+            return true
+        }
+        var i: Int = 0
+        while (i < nonZeroVals.length) {
+            if (nonZeroVals[i] != entryAttempts[i].value) {
+                return true
+            }
+            i = i + 1
+        }
+        return false
+    }
+
     fun markCurrentDoubleCheckVerified() {
         val payload: Any = this.compVm.currentRoundPayload.value
         val entries: List<SubmissionHistoryEntry> = this.getDoubleCheckEntriesForCurrentRound()
         if (payload == null || entries.length == 0) {
             return
         }
-        val idx: Int = this.doubleCheckIndex.value
-        if (idx < 0 || idx >= entries.length) {
+        // Locate the exact currently displayed competitor (by scoretakeRegId first, falling back to doubleCheckIndex)
+        var targetIdx: Int = this.doubleCheckIndex.value
+        val activeRegId: Int = this.scoretakeRegId.value
+        if (activeRegId > 0) {
+            var ei: Int = 0
+            while (ei < entries.length) {
+                if (entries[ei].registrationId == activeRegId) {
+                    targetIdx = ei
+                }
+                ei = ei + 1
+            }
+        }
+        if (targetIdx < 0 || targetIdx >= entries.length) {
             return
         }
-        val cur: SubmissionHistoryEntry = entries[idx]
+        var cur: SubmissionHistoryEntry = entries[targetIdx]
+
+        // If the scoretaker edited attempts on this card, save the correction first instead of discarding it!
+        val currentVals: List<Int> = this.parsedCurrentAttemptValues()
+        if (this.attemptValuesDifferFromEntry(currentVals, cur.attempts)) {
+            val editedItems: List<LiveAttemptItem> = this.buildLiveAttemptItems(currentVals)
+            if (editedItems.length > 0) {
+                this.submitCurrentResult(true)
+                val refreshedEntries: List<SubmissionHistoryEntry> = this.getDoubleCheckEntriesForCurrentRound()
+                var ri: Int = 0
+                while (ri < refreshedEntries.length) {
+                    if (refreshedEntries[ri].registrationId == cur.registrationId) {
+                        targetIdx = ri
+                        cur = refreshedEntries[ri]
+                    }
+                    ri = ri + 1
+                }
+            }
+        }
+
         var updated: List<SubmissionHistoryEntry> = listOf()
         var foundInHist: Boolean = false
         for (h in this.submissionHistory.value) {
@@ -840,10 +940,12 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             )
         }
         this.submissionHistory.value = updated
-        if (idx + 1 < entries.length) {
+        this.doubleCheckIndex.value = targetIdx
+        val finalEntries: List<SubmissionHistoryEntry> = this.getDoubleCheckEntriesForCurrentRound()
+        if (targetIdx + 1 < finalEntries.length) {
             this.doubleCheckStep(1)
         } else {
-            this.scoretakeFeedback.value = "Double-check complete! All ${entries.length} scorecards reviewed."
+            this.scoretakeFeedback.value = "Double-check complete! All ${finalEntries.length} scorecards reviewed."
             this.scoretakeFeedbackIsError.value = false
         }
     }
@@ -854,6 +956,17 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         val regId: Int = this.scoretakeRegId.value
         if (comp == null || payload == null || regId <= 0) {
             this.scoretakeFeedback.value = "Select a competitor first."
+            this.scoretakeFeedbackIsError.value = true
+            return
+        }
+        var activeRoundInfo: Any = null
+        for (ri in this.compVm.compRounds.value) {
+            if (ri.id == payload.id) {
+                activeRoundInfo = ri
+            }
+        }
+        if (activeRoundInfo != null && activeRoundInfo.state != "open") {
+            this.scoretakeFeedback.value = "This round is currently ${activeRoundInfo.state}. Open the round first before submitting results."
             this.scoretakeFeedbackIsError.value = true
             return
         }

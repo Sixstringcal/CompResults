@@ -380,7 +380,9 @@ component fun PopupDialogOverlay(
 
     val okProps: Any = JSON.parse("{}")
     okProps["type"] = "button"
-    okProps["autoFocus"] = true
+    if (accentColor != "#C62828") {
+        okProps["autoFocus"] = true
+    }
     okProps["onClick"] = { e -> onConfirm() }
     val okSt: Any = JSON.parse("{}")
     okSt["padding"] = "9px 18px"
@@ -413,11 +415,12 @@ component fun SubmitPrimaryButton(
     bStyle["width"] = "100%"
     bStyle["padding"] = "11px 16px"
     bStyle["borderRadius"] = "6px"
-    bStyle["backgroundColor"] = if (disabled) "#BDBDBD" else "#1565C0"
-    bStyle["color"] = "#FFFFFF"
+    bStyle["backgroundColor"] = if (disabled) "var(--surface-alt, #E0E0E0)" else "#1565C0"
+    bStyle["color"] = if (disabled) "var(--text-muted, #616161)" else "#FFFFFF"
+    bStyle["border"] = if (disabled) "1px solid var(--border, #BDBDBD)" else "none"
     bStyle["fontSize"] = "14px"
     bStyle["fontWeight"] = "700"
-    bStyle["cursor"] = if (disabled) "default" else "pointer"
+    bStyle["cursor"] = if (disabled) "not-allowed" else "pointer"
     bStyle["textAlign"] = "center"
     btnProps["style"] = bStyle
     return jalvinCreateElement("button", btnProps, label)
@@ -673,18 +676,28 @@ component fun QuitCompetitorsModal(
             lSt["minWidth"] = "0"
             leftProps["style"] = lSt
 
-            val cbNode: Any = NativeCheckbox(
-                id = "quit-modal-cb-${c.id}",
-                checked = checkedQuit,
-                label = "#${c.registrantId} ${c.name}",
-                onToggle = { onToggleSelect(c.id) }
-            )
+            var cbNode: Any = null
+            if (!hasRes) {
+                cbNode = NativeCheckbox(
+                    id = "quit-modal-cb-${c.id}",
+                    checked = checkedQuit,
+                    label = "#${c.registrantId} ${c.name}",
+                    onToggle = { onToggleSelect(c.id) }
+                )
+            } else {
+                val disLblProps: Any = JSON.parse("{}")
+                val disSt: Any = JSON.parse("{}")
+                disSt["fontSize"] = "13px"
+                disSt["color"] = "var(--text-muted, #757575)"
+                disLblProps["style"] = disSt
+                cbNode = jalvinCreateElement("span", disLblProps, "#${c.registrantId} ${c.name}")
+            }
             val badgeProps: Any = JSON.parse("{}")
             val bdgSt: Any = JSON.parse("{}")
             bdgSt["fontSize"] = "11px"
             bdgSt["color"] = if (hasRes) "var(--warn-text, #E65100)" else "var(--text-faint, #9E9E9E)"
             badgeProps["style"] = bdgSt
-            val badgeEl: Any = jalvinCreateElement("span", badgeProps, if (hasRes) "Has results" else "No results")
+            val badgeEl: Any = jalvinCreateElement("span", badgeProps, if (hasRes) "Has results (clear first)" else "No results")
             val leftEl: Any = jalvinCreateElement("div", leftProps, cbNode, badgeEl)
 
             val rightProps: Any = JSON.parse("{}")
@@ -696,33 +709,35 @@ component fun QuitCompetitorsModal(
             rightProps["style"] = rgSt
 
             var rightBtns: List<Any> = listOf()
-            if (firstReplacement != null && !isFirstRoundOfEvent) {
-                val repProps: Any = JSON.parse("{}")
-                repProps["type"] = "button"
-                repProps["onClick"] = { e -> onQuitAndReplaceSingle(c.id, firstReplacement.id) }
-                val rpSt: Any = JSON.parse("{}")
-                rpSt["padding"] = "3px 8px"
-                rpSt["borderRadius"] = "4px"
-                rpSt["backgroundColor"] = "var(--accent-soft, #E3F2FD)"
-                rpSt["color"] = "var(--accent, #1565C0)"
-                rpSt["fontSize"] = "11px"
-                rpSt["fontWeight"] = "500"
-                rpSt["cursor"] = "pointer"
-                repProps["style"] = rpSt
-                rightBtns = rightBtns.concat(listOf(jalvinCreateElement("button", repProps, "Quit & Replace")))
+            if (!hasRes) {
+                if (firstReplacement != null && !isFirstRoundOfEvent) {
+                    val repProps: Any = JSON.parse("{}")
+                    repProps["type"] = "button"
+                    repProps["onClick"] = { e -> onQuitAndReplaceSingle(c.id, firstReplacement.id) }
+                    val rpSt: Any = JSON.parse("{}")
+                    rpSt["padding"] = "3px 8px"
+                    rpSt["borderRadius"] = "4px"
+                    rpSt["backgroundColor"] = "var(--accent-soft, #E3F2FD)"
+                    rpSt["color"] = "var(--accent, #1565C0)"
+                    rpSt["fontSize"] = "11px"
+                    rpSt["fontWeight"] = "500"
+                    rpSt["cursor"] = "pointer"
+                    repProps["style"] = rpSt
+                    rightBtns = rightBtns.concat(listOf(jalvinCreateElement("button", repProps, "Quit & Replace (#${firstReplacement.registrantId})")))
+                }
+                val qBtnProps: Any = JSON.parse("{}")
+                qBtnProps["type"] = "button"
+                qBtnProps["onClick"] = { e -> onQuitSingle(c.id) }
+                val qbSt: Any = JSON.parse("{}")
+                qbSt["padding"] = "3px 8px"
+                qbSt["borderRadius"] = "4px"
+                qbSt["color"] = "var(--danger, #C62828)"
+                qbSt["fontSize"] = "11px"
+                qbSt["fontWeight"] = "600"
+                qbSt["cursor"] = "pointer"
+                qBtnProps["style"] = qbSt
+                rightBtns = rightBtns.concat(listOf(jalvinCreateElement("button", qBtnProps, "Quit")))
             }
-            val qBtnProps: Any = JSON.parse("{}")
-            qBtnProps["type"] = "button"
-            qBtnProps["onClick"] = { e -> onQuitSingle(c.id) }
-            val qbSt: Any = JSON.parse("{}")
-            qbSt["padding"] = "3px 8px"
-            qbSt["borderRadius"] = "4px"
-            qbSt["color"] = "var(--danger, #C62828)"
-            qbSt["fontSize"] = "11px"
-            qbSt["fontWeight"] = "600"
-            qbSt["cursor"] = "pointer"
-            qBtnProps["style"] = qbSt
-            rightBtns = rightBtns.concat(listOf(jalvinCreateElement("button", qBtnProps, "Quit")))
 
             val rightEl: Any = jalvinCreateElement("div", rightProps, rightBtns)
             rowNodes = rowNodes.concat(listOf(jalvinCreateElement("div", rowProps, leftEl, rightEl)))
@@ -914,18 +929,29 @@ component fun ScoretakerPanel() {
     val onAddableSearchChange: (String) -> Unit = { q -> vm.addableSearch.value = q }
     val onAddPerson: (Int) -> Unit = { regId -> vm.addPersonToCurrentRound(regId) }
     val onQuitPerson: (Int) -> Unit = { regId ->
+        val pNow: Any = compVm.currentRoundPayload.value
+        val cObj: Any = if (pNow != null) compVm.findCompInPayload(pNow, regId) else null
+        val cDesc: String = if (cObj != null) "#${cObj.registrantId} ${cObj.name}" else "this competitor"
         vm.requestDestructiveAction(
             title = "Quit Competitor?",
-            message = "Remove competitor #${regId} from this round? (Only competitors with no results can be quit.)",
+            message = "Quit ${cDesc} from this round? (Only competitors with no results can be quit.)",
             confirmLabel = "Quit Competitor",
             actionType = "quit_person",
             targetId = regId
         )
     }
     val onQuitAndReplace: (Int, Int) -> Unit = { qId, rId ->
+        val pNow: Any = compVm.currentRoundPayload.value
+        val qObj: Any = if (pNow != null) compVm.findCompInPayload(pNow, qId) else null
+        var rObj: Any = null
+        for (rep in addableCompetitors) {
+            if (rep.id == rId) { rObj = rep }
+        }
+        val qDesc: String = if (qObj != null) "#${qObj.registrantId} ${qObj.name}" else "this competitor"
+        val rDesc: String = if (rObj != null) "#${rObj.registrantId} ${rObj.name}" else "next eligible replacement"
         vm.requestDestructiveAction(
             title = "Quit & Advance Replacement?",
-            message = "Quit competitor #${qId} and advance replacement #${rId} in their place (Reg 9p3)?",
+            message = "Quit ${qDesc} and advance ${rDesc} in their place (Reg 9p3)?",
             confirmLabel = "Quit & Replace",
             actionType = "quit_and_replace",
             targetId = qId,
@@ -1003,6 +1029,9 @@ component fun ScoretakerPanel() {
 
     val filteredComps: List<LiveCompetitor> = if (payload != null) filterAndRankCompetitors(payload.competitors, compFilter) else listOf()
     val roundQueue: List<QueuedSubmission> = if (payload != null) batchQueue.filter { b -> b.roundId == payload.id } else listOf()
+    val otherRoundsQueueCount: Int = batchQueue.length - roundQueue.length
+    val isRoundOpenForEntry: Boolean = roundInfo == null || roundInfo.state == "open"
+    val roundStateBannerText: String = if (roundInfo != null) "Round is ${roundInfo.state} — open this round before entering results." else ""
     val advAudit: RoundAdvancementAudit = if (payload != null && roundInfo != null) auditRoundAdvancement(roundInfo, totalEvRounds, payload.competitors.length, payload.completedCompetitors) else RoundAdvancementAudit(valid = true, maxAdvancingAllowed = 0, targetAdvancing = 0, minEliminatedRequired = 0, maxSubsequentRounds = 0, warnings = listOf())
     val openCheck: Any = if (roundInfo != null && roundInfo.state == "ready") validateOpenNextRound(roundInfo, rounds) else null
     val openBlockedReason: String = if (openCheck != null && openCheck["allowed"] != true) "${openCheck["reason"]}" else ""
@@ -1038,6 +1067,15 @@ component fun ScoretakerPanel() {
             res = formatFmcTypingInput(v)
         } else {
             res = formatTimedTypingInput(v)
+        }
+        return res
+    }
+    val mbldSolvedTransform: (String) -> String = { v ->
+        var res: String = ""
+        if (v == "DNF" || v == "DNS") {
+            res = v
+        } else {
+            res = stripNonDigits(v).substring(0, 3)
         }
         return res
     }
@@ -1359,36 +1397,50 @@ component fun ScoretakerPanel() {
                                         }
                                     },
                                     onFocusEvent = onSearchFocus,
-                                    onBlurEvent = onSearchBlur
+                                    onBlurEvent = onSearchBlur,
+                                    selectOnFocus = true
                                 )
 
-                                if (competitorDropdownOpen && filteredComps.length > 0) {
+                                if (competitorDropdownOpen) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .position("absolute")
                                             .marginTop(2)
                                             .background("var(--surface, #FFFFFF)")
                                             .border("1px solid var(--border, #CFD8DC)")
                                             .borderRadius(4)
-                                            .boxShadow("0 6px 18px rgba(0,0,0,0.18)")
+                                            .boxShadow("0 6px 18px rgba(0,0,0,0.24)")
                                             .overflowY("auto")
                                             .height(if (filteredComps.length > 6) "220px" else "auto")
+                                            .className("scoretake-comp-dropdown")
                                     ) {
-                                        Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
-                                            var fi: Int = 0
-                                            while (fi < filteredComps.length && fi < 30) {
-                                                val c: LiveCompetitor = filteredComps[fi]
-                                                val isHi: Boolean = fi == highlightedCompIndex
-                                                val isSel: Boolean = c.id == scoretakeRegId
-                                                DropdownOptionButton(
-                                                    label = "#${c.registrantId}  ${c.name}",
-                                                    countryIso2 = c.countryIso2,
-                                                    locale = locale,
-                                                    isHighlighted = isHi,
-                                                    isSelected = isSel,
-                                                    onSelect = { onSelectCompetitor(c.id) }
+                                        if (filteredComps.length == 0) {
+                                            Box(modifier = Modifier.fillMaxWidth().padding("10px 12px")) {
+                                                Text(
+                                                    text = "No matching competitors",
+                                                    style = TextStyle.bodySmall,
+                                                    color = "var(--text-muted, #757575)",
+                                                    modifier = Modifier.Default.fontSize(12)
                                                 )
-                                                fi = fi + 1
+                                            }
+                                        } else {
+                                            Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                                                var fi: Int = 0
+                                                while (fi < filteredComps.length && fi < 30) {
+                                                    val c: LiveCompetitor = filteredComps[fi]
+                                                    val isHi: Boolean = fi == highlightedCompIndex
+                                                    val isSel: Boolean = c.id == scoretakeRegId
+                                                    DropdownOptionButton(
+                                                        label = "#${c.registrantId}  ${c.name}",
+                                                        countryIso2 = c.countryIso2,
+                                                        locale = locale,
+                                                        isHighlighted = isHi,
+                                                        isSelected = isSel,
+                                                        onSelect = { onSelectCompetitor(c.id) }
+                                                    )
+                                                    fi = fi + 1
+                                                }
                                             }
                                         }
                                     }
@@ -1463,7 +1515,7 @@ component fun ScoretakerPanel() {
                                                     onBlurEvent = {},
                                                     selectOnFocus = true,
                                                     ariaLabel = "Attempt ${idxCopy + 1} Solved",
-                                                    valueTransform = { v -> formatFmcTypingInput(v) },
+                                                    valueTransform = mbldSolvedTransform,
                                                     textColor = if (sVal == "DNF") "#EF5350" else if (sVal == "DNS") "var(--text-muted, #9E9E9E)" else ""
                                                 )
                                             }
@@ -1476,7 +1528,7 @@ component fun ScoretakerPanel() {
                                                     onValueChange = { v -> onMbldChange("attempted", idxCopy, v) },
                                                     onKeyDownEvent = { e ->
                                                         val k: String = "${e.key}"
-                                                        if (k == "-" || k == "+" || k == "Enter" || k == "ArrowUp" || k == "ArrowDown") {
+                                                        if (k == "-" || k == "+" || k == "Enter" || k == "ArrowUp" || k == "ArrowDown" || k == "d" || k == "D" || k == "/" || k == "s" || k == "S" || k == "*") {
                                                             e.preventDefault()
                                                             onMbldKeyDown("attempted", idxCopy, k)
                                                         }
@@ -1485,7 +1537,7 @@ component fun ScoretakerPanel() {
                                                     onBlurEvent = {},
                                                     selectOnFocus = true,
                                                     ariaLabel = "Attempt ${idxCopy + 1} Attempted",
-                                                    valueTransform = { v -> stripNonDigits(v).substring(0, 2) }
+                                                    valueTransform = { v -> stripNonDigits(v).substring(0, 3) }
                                                 )
                                             }
                                             Box(modifier = Modifier.flex(1)) {
@@ -1496,7 +1548,7 @@ component fun ScoretakerPanel() {
                                                     onValueChange = { v -> onMbldChange("time", idxCopy, v) },
                                                     onKeyDownEvent = { e ->
                                                         val k: String = "${e.key}"
-                                                        if (k == "-" || k == "+" || k == "Enter" || k == "ArrowUp" || k == "ArrowDown") {
+                                                        if (k == "-" || k == "+" || k == "Enter" || k == "ArrowUp" || k == "ArrowDown" || k == "d" || k == "D" || k == "/" || k == "s" || k == "S" || k == "*") {
                                                             e.preventDefault()
                                                             onMbldKeyDown("time", idxCopy, k)
                                                         }
@@ -1595,11 +1647,23 @@ component fun ScoretakerPanel() {
                             }
                         }
 
-                        // Primary Full-Width Submit Results Button (matching screenshot!)
+                        // Primary Full-Width Submit Results Button (disabled when round isn't open!)
+                        if (!isRoundOpenForEntry) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding("8px 10px").background("var(--warn-bg, #FFF8E1)").border("1px solid var(--warn-border, #FFE082)").borderRadius(4)
+                            ) {
+                                Text(
+                                    text = roundStateBannerText,
+                                    style = TextStyle.bodySmall,
+                                    color = "var(--warn-text, #E65100)",
+                                    modifier = Modifier.Default.fontSize(12)
+                                )
+                            }
+                        }
                         SubmitPrimaryButton(
                             id = "scoretake-submit-btn",
                             label = submitBtnLabel,
-                            disabled = isSubmitting,
+                            disabled = isSubmitting || !isRoundOpenForEntry,
                             onClick = onSubmitPrimary
                         )
 
@@ -1691,6 +1755,24 @@ component fun ScoretakerPanel() {
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        if (otherRoundsQueueCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding("8px 10px")
+                                    .background("var(--warn-bg, #FFF8E1)")
+                                    .border("1px solid var(--warn-border, #FFE082)")
+                                    .borderRadius(4)
+                            ) {
+                                Text(
+                                    text = "${otherRoundsQueueCount} queued submission(s) waiting in other rounds.",
+                                    style = TextStyle.bodySmall,
+                                    color = "var(--warn-text, #E65100)",
+                                    modifier = Modifier.Default.fontSize(12)
+                                )
                             }
                         }
                     }

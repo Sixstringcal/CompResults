@@ -580,6 +580,7 @@ component fun H2hMatchDetailView(
     val nextMatchChip: String = if (nextMatch != null) formatMatchSummaryChip(nextMatch, locale) else ""
     val showSets: Boolean = match.sets.length > 0 && compA != null && compB != null
     val showWalkover: Boolean = match.sets.length == 0 && match.winnerUserId > 0
+    val showNoSetsYet: Boolean = !showSets && !showWalkover
     val showTraversal: Boolean = feeders.length > 0 || hasNext
 
     return Column(modifier = Modifier.fillMaxWidth(), spacing = 14) {
@@ -921,6 +922,22 @@ component fun H2hMatchDetailView(
                             modifier = Modifier.Default.fontSize(24).fontWeight(700)
                         )
                     }
+                    if (showWalkover) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("8px 14px")
+                                .background("var(--surface-alt, #F5F5F5)")
+                                .boxShadow("0 -1px 0 var(--border, #E0E0E0)")
+                        ) {
+                            Text(
+                                text = tr(locale, "walkover"),
+                                style = TextStyle.labelSmall,
+                                color = "var(--text-muted, #757575)",
+                                modifier = Modifier.Default.fontSize(11).fontWeight(600)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -937,6 +954,24 @@ component fun H2hMatchDetailView(
                         locale = locale
                     )
                 }
+            }
+        }
+
+        if (showNoSetsYet) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding("16px 14px")
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
+            ) {
+                Text(
+                    text = tr(locale, "no_attempts_entered"),
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-muted, #757575)",
+                    modifier = Modifier.Default.fontSize(13)
+                )
             }
         }
 
@@ -1723,7 +1758,7 @@ component fun H2hMobileStageBracket(
                 .borderRadius(8)
                 .padding("3px")
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), spacing = 3, verticalAlignment = "center") {
+            Row(modifier = Modifier.fillMaxWidth().className("h2h-mobile-stage-tabs"), spacing = 3, verticalAlignment = "center") {
                 Button(
                     onClick = { onSelectMobileStage("__vtree__") },
                     variant = "text",
@@ -2190,19 +2225,30 @@ component fun H2HBracketView(
 
         if (showStandings) {
             Box(
-                modifier = Modifier.fillMaxWidth().background("#FFFFFF").border("1px solid #E0E0E0").borderRadius(4).overflowX("auto")
+                modifier = Modifier.fillMaxWidth().background("var(--surface, #FFFFFF)").border("1px solid var(--border, #E0E0E0)").borderRadius(4).overflowX("auto")
             ) {
-                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                Column(modifier = Modifier.fillMaxWidth().className("h2h-standings-inner"), spacing = 0) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding("10px 14px").background("#F5F5F5").boxShadow("0 1px 0 #E0E0E0"),
+                        modifier = Modifier.fillMaxWidth().padding("10px 14px").background("var(--surface-alt, #F5F5F5)").boxShadow("0 1px 0 var(--border, #E0E0E0)"),
                         verticalAlignment = "center",
                         spacing = 12
                     ) {
-                        Text(text = "#", style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(30).textAlign("center").fontWeight(500).fontSize(12))
-                        Text(text = tr(locale, "name"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).fontWeight(500).fontSize(12))
-                        Text(text = tr(locale, "stage"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(1).fontWeight(500).fontSize(12))
-                        Text(text = tr(locale, "best_single"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.width(104).textAlign("right").fontWeight(500).fontSize(12))
-                        Text(text = tr(locale, "solves"), style = TextStyle.labelSmall, color = "#616161", modifier = Modifier.Default.flex(2).textAlign("right").fontWeight(500).fontSize(12))
+                        Text(text = "#", style = TextStyle.labelSmall, color = "var(--text-secondary, #616161)", modifier = Modifier.Default.width(30).textAlign("center").fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "name"), style = TextStyle.labelSmall, color = "var(--text-secondary, #616161)", modifier = Modifier.Default.flex(2).fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "stage"), style = TextStyle.labelSmall, color = "var(--text-secondary, #616161)", modifier = Modifier.Default.flex(1).fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "best_single"), style = TextStyle.labelSmall, color = "var(--text-secondary, #616161)", modifier = Modifier.Default.width(104).textAlign("right").fontWeight(500).fontSize(12))
+                        Text(text = tr(locale, "solves"), style = TextStyle.labelSmall, color = "var(--text-secondary, #616161)", modifier = Modifier.Default.flex(2).textAlign("right").fontWeight(500).fontSize(12))
+                    }
+
+                    if (sortedStandings.length == 0) {
+                        Box(modifier = Modifier.fillMaxWidth().padding("18px 14px")) {
+                            Text(
+                                text = tr(locale, "no_attempts_entered"),
+                                style = TextStyle.bodySmall,
+                                color = "var(--text-muted, #757575)",
+                                modifier = Modifier.Default.fontSize(13)
+                            )
+                        }
                     }
 
                     for (res in sortedStandings) {
@@ -2215,7 +2261,7 @@ component fun H2HBracketView(
                             }
                             val isPodium: Boolean = res.globalPos >= 1 && res.globalPos <= 3
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding("9px 14px").boxShadow("0 1px 0 #EEEEEE").background("#FFFFFF"),
+                                modifier = Modifier.fillMaxWidth().padding("9px 14px").boxShadow("0 1px 0 var(--divider, #EEEEEE)").background("var(--surface, #FFFFFF)"),
                                 verticalAlignment = "center",
                                 spacing = 12
                             ) {
@@ -2230,7 +2276,7 @@ component fun H2HBracketView(
                                     Text(
                                         text = if (res.globalPos > 0) "${res.globalPos}" else "—",
                                         style = TextStyle.bodySmall,
-                                        color = if (isPodium) "#FFFFFF" else "#616161",
+                                        color = if (isPodium) "#FFFFFF" else "var(--text-secondary, #616161)",
                                         modifier = Modifier.Default.fontWeight(if (isPodium) 700 else 500).fontSize(13)
                                     )
                                 }
@@ -2241,14 +2287,14 @@ component fun H2HBracketView(
                                         variant = "text",
                                         modifier = Modifier.padding(0).background("transparent").cursor("pointer")
                                     ) {
-                                        Text(text = compObj.name, style = TextStyle.bodyMedium, color = "#212121", modifier = Modifier.Default.fontWeight(400).fontSize(14))
+                                        Text(text = compObj.name, style = TextStyle.bodyMedium, color = "var(--text, #212121)", modifier = Modifier.Default.fontWeight(400).fontSize(14))
                                     }
                                     if (compObj.countryIso2.length > 0) {
                                         CountryFlag(iso2 = compObj.countryIso2, locale = locale, size = 16)
                                     }
                                 }
 
-                                Text(text = h2hStageForRank(res.globalPos, payload.competitors.length), style = TextStyle.bodySmall, color = "#616161", modifier = Modifier.Default.flex(1).fontSize(13))
+                                Text(text = h2hStageForRank(res.globalPos, payload.competitors.length), style = TextStyle.bodySmall, color = "var(--text-secondary, #616161)", modifier = Modifier.Default.flex(1).fontSize(13))
 
                                 Row(modifier = Modifier.width(104), horizontalArrangement = "end", verticalAlignment = "center", spacing = 5) {
                                     if (res.singleRecordTag.length > 0) {
@@ -2257,9 +2303,9 @@ component fun H2HBracketView(
                                         }
                                     }
                                     Text(
-                                        text = formatAttemptValue(res.best, payload.eventId, false),
+                                        text = if (res.best != 0) formatAttemptValue(res.best, payload.eventId, false) else "—",
                                         style = TextStyle.bodyMedium,
-                                        color = "#212121",
+                                        color = if (res.best == -1) "#EF5350" else if (res.best == -2) "var(--text-muted, #9E9E9E)" else "var(--text, #212121)",
                                         modifier = Modifier.Default.fontWeight(700).fontSize(14)
                                     )
                                 }
@@ -2267,7 +2313,7 @@ component fun H2HBracketView(
                                 Text(
                                     text = if (solvesStr.length > 0) solvesStr else "—",
                                     style = TextStyle.bodySmall,
-                                    color = "#757575",
+                                    color = "var(--text-muted, #757575)",
                                     modifier = Modifier.Default.flex(2).textAlign("right").fontSize(13)
                                 )
                             }

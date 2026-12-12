@@ -189,7 +189,7 @@ component fun AuthModal() {
                             .border("1px solid var(--border, #E0E0E0)")
                             .borderRadius(6)
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center", spacing = 12) {
+                        Row(modifier = Modifier.fillMaxWidth().className("auth-profile-header-row"), horizontalArrangement = "spaceBetween", verticalAlignment = "center", wrap = true, spacing = 12) {
                             Row(spacing = 12, verticalAlignment = "center") {
                                 if (hasAvatar) {
                                     Image(
@@ -460,7 +460,7 @@ component fun AuthModal() {
                     )
                 }
 
-                if (!isSignedInVerified && !sessionExpired && statusMessage.length > 0) {
+                if (!isSignedInVerified && statusMessage.length > 0) {
                     Text(text = statusMessage, style = TextStyle.bodySmall, color = "var(--accent, #1565C0)", modifier = Modifier.Default.fontWeight(500).fontSize(13))
                 }
 

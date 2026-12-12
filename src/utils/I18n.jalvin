@@ -171,7 +171,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "Click any match to view set & race details",
     "swipe_bracket_hint": "Swipe horizontally to explore bracket →",
     "champion": "Champion",
-    "third_place": "Third Place",
     "feeder_matches": "Previous matches",
     "next_match": "Next match",
     "view_profile_results": "View results",
@@ -187,7 +186,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "Tree",
     "tap_result_hint": "Tap any result to view all solves",
     "all_comp_results": "View all competition results",
-    "solve_label": "Solve"
+    "solve_label": "Solve",
+    "event_singular": "event",
+    "events_lower": "events",
+    "no_in_progress_comps": "No competitions are currently in progress.",
+    "final_round": "Final"
   },
   "es": {
     "competitions": "Competiciones",
@@ -299,7 +302,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "Haz clic en un enfrentamiento para ver sets y carreras",
     "swipe_bracket_hint": "Desliza horizontalmente para ver el cuadro →",
     "champion": "Campeón",
-    "third_place": "Tercer puesto",
     "feeder_matches": "Partidos anteriores",
     "next_match": "Siguiente partido",
     "view_profile_results": "Ver resultados",
@@ -315,7 +317,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "Árbol",
     "tap_result_hint": "Toca un resultado para ver todos los intentos",
     "all_comp_results": "Ver todos los resultados de la competición",
-    "solve_label": "Intento"
+    "solve_label": "Intento",
+    "event_singular": "categoría",
+    "events_lower": "categorías",
+    "no_in_progress_comps": "No hay competiciones en curso en este momento.",
+    "final_round": "Final"
   },
   "zh": {
     "competitions": "比赛列表",
@@ -427,7 +433,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "点击任意对局查看局数与单次详情",
     "swipe_bracket_hint": "左右滑动查看完整对阵图 →",
     "champion": "冠军",
-    "third_place": "季军赛",
     "feeder_matches": "上一轮对局",
     "next_match": "下一轮对局",
     "view_profile_results": "查看成绩",
@@ -443,7 +448,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "树图",
     "tap_result_hint": "点击任意成绩查看全部单次",
     "all_comp_results": "查看该选手全部比赛成绩",
-    "solve_label": "第"
+    "solve_label": "第",
+    "event_singular": "项目",
+    "events_lower": "项目",
+    "no_in_progress_comps": "当前没有正在进行的比赛。",
+    "final_round": "决赛"
   },
   "fr": {
     "competitions": "Compétitions",
@@ -555,7 +564,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "Cliquez sur un match pour voir les sets et manches",
     "swipe_bracket_hint": "Faites glisser pour explorer le tableau →",
     "champion": "Champion",
-    "third_place": "Petite finale",
     "feeder_matches": "Matchs précédents",
     "next_match": "Match suivant",
     "view_profile_results": "Voir les résultats",
@@ -571,7 +579,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "Arbre",
     "tap_result_hint": "Appuyez sur un résultat pour voir tous les essais",
     "all_comp_results": "Voir tous les résultats de la compétition",
-    "solve_label": "Essai"
+    "solve_label": "Essai",
+    "event_singular": "épreuve",
+    "events_lower": "épreuves",
+    "no_in_progress_comps": "Aucune compétition n'est actuellement en cours.",
+    "final_round": "Finale"
   },
   "de": {
     "competitions": "Wettbewerbe",
@@ -639,7 +651,7 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "batch_queue": "Warteschlange",
     "attempt": "Versuch",
     "final": "Finale",
-    "third_place": "Platz 3",
+    "third_place": "Spiel um Platz 3",
     "semifinal": "Halbfinale",
     "quarterfinal": "Viertelfinale",
     "gold": "Gold",
@@ -683,7 +695,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "Match anklicken für Satz- & Lauf-Details",
     "swipe_bracket_hint": "Zum Erkunden horizontal wischen →",
     "champion": "Sieger",
-    "third_place": "Spiel um Platz 3",
     "feeder_matches": "Vorherige Matches",
     "next_match": "Nächstes Match",
     "view_profile_results": "Ergebnisse ansehen",
@@ -699,7 +710,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "Baum",
     "tap_result_hint": "Ergebnis antippen für alle Versuche",
     "all_comp_results": "Alle Wettkampfergebnisse ansehen",
-    "solve_label": "Versuch"
+    "solve_label": "Versuch",
+    "event_singular": "Disziplin",
+    "events_lower": "Disziplinen",
+    "no_in_progress_comps": "Derzeit laufen keine Wettbewerbe.",
+    "final_round": "Finale"
   },
   "pt": {
     "competitions": "Competições",
@@ -767,7 +782,7 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "batch_queue": "Fila do lote",
     "attempt": "Tentativa",
     "final": "Final",
-    "third_place": "3º lugar",
+    "third_place": "Terceiro lugar",
     "semifinal": "Semifinal",
     "quarterfinal": "Quartas de final",
     "gold": "Ouro",
@@ -811,7 +826,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "Clique em uma partida para ver sets e corridas",
     "swipe_bracket_hint": "Deslize horizontalmente para ver a chave →",
     "champion": "Campeão",
-    "third_place": "Terceiro lugar",
     "feeder_matches": "Partidas anteriores",
     "next_match": "Próxima partida",
     "view_profile_results": "Ver resultados",
@@ -827,7 +841,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "Chave",
     "tap_result_hint": "Toque em um resultado para ver todas as tentativas",
     "all_comp_results": "Ver todos os resultados da competição",
-    "solve_label": "Tentativa"
+    "solve_label": "Tentativa",
+    "event_singular": "modalidade",
+    "events_lower": "modalidades",
+    "no_in_progress_comps": "Nenhuma competição está em andamento no momento.",
+    "final_round": "Final"
   },
   "pl": {
     "competitions": "Zawody",
@@ -895,7 +913,7 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "batch_queue": "Kolejka wsadowa",
     "attempt": "Próba",
     "final": "Finał",
-    "third_place": "O 3. miejsce",
+    "third_place": "Mecz o 3. miejsce",
     "semifinal": "Półfinał",
     "quarterfinal": "Ćwierćfinał",
     "gold": "Złoto",
@@ -939,7 +957,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "Kliknij mecz, aby zobaczyć sety i wyścigi",
     "swipe_bracket_hint": "Przesuń poziomo, aby zobaczyć drabinkę →",
     "champion": "Zwycięzca",
-    "third_place": "Mecz o 3. miejsce",
     "feeder_matches": "Poprzednie mecze",
     "next_match": "Następny mecz",
     "view_profile_results": "Zobacz wyniki",
@@ -955,7 +972,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "Drzewko",
     "tap_result_hint": "Dotknij wynik, aby zobaczyć wszystkie ułożenia",
     "all_comp_results": "Zobacz wszystkie wyniki na zawodach",
-    "solve_label": "Próba"
+    "solve_label": "Próba",
+    "event_singular": "konkurencja",
+    "events_lower": "konkurencje",
+    "no_in_progress_comps": "Obecnie nie odbywają się żadne zawody.",
+    "final_round": "Finał"
   },
   "ja": {
     "competitions": "大会一覧",
@@ -1067,7 +1088,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "対戦をクリックしてセット・レース詳細を表示",
     "swipe_bracket_hint": "横にスワイプしてトーナメント表を見る →",
     "champion": "優勝",
-    "third_place": "3位決定戦",
     "feeder_matches": "前の対戦",
     "next_match": "次の対戦",
     "view_profile_results": "結果を見る",
@@ -1083,7 +1103,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "ツリー",
     "tap_result_hint": "結果をタップして全試技を表示",
     "all_comp_results": "この大会の全結果を見る",
-    "solve_label": "試技"
+    "solve_label": "試技",
+    "event_singular": "種目",
+    "events_lower": "種目",
+    "no_in_progress_comps": "現在開催中の大会はありません。",
+    "final_round": "決勝"
   },
   "ko": {
     "competitions": "대회",
@@ -1151,7 +1175,7 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "batch_queue": "일괄 대기열",
     "attempt": "시도",
     "final": "결승",
-    "third_place": "3·4위전",
+    "third_place": "3위 결정전",
     "semifinal": "준결승",
     "quarterfinal": "8강",
     "gold": "금",
@@ -1195,7 +1219,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "매치를 클릭하여 세트 및 레이스 상세 보기",
     "swipe_bracket_hint": "옆으로 스와이프하여 대진표 보기 →",
     "champion": "우승",
-    "third_place": "3위 결정전",
     "feeder_matches": "이전 매치",
     "next_match": "다음 매치",
     "view_profile_results": "기록 보기",
@@ -1211,7 +1234,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "트리",
     "tap_result_hint": "결과를 탭하여 모든 시도 보기",
     "all_comp_results": "대회 전체 기록 보기",
-    "solve_label": "시도"
+    "solve_label": "시도",
+    "event_singular": "종목",
+    "events_lower": "종목",
+    "no_in_progress_comps": "현재 진행 중인 대회가 없습니다.",
+    "final_round": "결승"
   },
   "ru": {
     "competitions": "Соревнования",
@@ -1279,7 +1306,7 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "batch_queue": "Пакетная очередь",
     "attempt": "Попытка",
     "final": "Финал",
-    "third_place": "За 3-е место",
+    "third_place": "Матч за 3-е место",
     "semifinal": "Полуфинал",
     "quarterfinal": "Четвертьфинал",
     "gold": "Золото",
@@ -1323,7 +1350,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "Нажмите на матч, чтобы увидеть сеты и заезды",
     "swipe_bracket_hint": "Проведите вбок, чтобы просмотреть сетку →",
     "champion": "Чемпион",
-    "third_place": "Матч за 3-е место",
     "feeder_matches": "Предыдущие матчи",
     "next_match": "Следующий матч",
     "view_profile_results": "Смотреть результаты",
@@ -1339,7 +1365,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "Сетка",
     "tap_result_hint": "Нажмите на результат, чтобы увидеть все попытки",
     "all_comp_results": "Все результаты на соревновании",
-    "solve_label": "Попытка"
+    "solve_label": "Попытка",
+    "event_singular": "дисциплина",
+    "events_lower": "дисциплин",
+    "no_in_progress_comps": "Сейчас нет текущих соревнований.",
+    "final_round": "Финал"
   },
   "it": {
     "competitions": "Competizioni",
@@ -1407,7 +1437,7 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "batch_queue": "Coda batch",
     "attempt": "Tentativo",
     "final": "Finale",
-    "third_place": "3° posto",
+    "third_place": "Finale 3° posto",
     "semifinal": "Semifinale",
     "quarterfinal": "Quarti di finale",
     "gold": "Oro",
@@ -1451,7 +1481,6 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "click_match_hint": "Clicca una sfida per vedere set e gare",
     "swipe_bracket_hint": "Scorri orizzontalmente il tabellone →",
     "champion": "Campione",
-    "third_place": "Finale 3° posto",
     "feeder_matches": "Sfide precedenti",
     "next_match": "Prossima sfida",
     "view_profile_results": "Vedi risultati",
@@ -1467,7 +1496,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "tree_view": "Albero",
     "tap_result_hint": "Tocca un risultato per vedere tutti i tentativi",
     "all_comp_results": "Vedi tutti i risultati della competizione",
-    "solve_label": "Prova"
+    "solve_label": "Prova",
+    "event_singular": "evento",
+    "events_lower": "eventi",
+    "no_in_progress_comps": "Nessuna competizione è attualmente in corso.",
+    "final_round": "Finale"
   }
 }""")
 

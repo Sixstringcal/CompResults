@@ -502,7 +502,7 @@ component fun HomePage(
                     if (!isLoadingHome && !hasAnyVisibleComp) {
                         Column(modifier = Modifier.fillMaxWidth().padding("24px 16px"), spacing = 10) {
                             Text(
-                                text = if (isSearching) tr(locale, "no_competitions_found") else if (compFilterTab == "in_progress") "No competitions are currently in progress." else tr(locale, "no_competitions_found"),
+                                text = if (isSearching) tr(locale, "no_competitions_found") else if (compFilterTab == "in_progress") tr(locale, "no_in_progress_comps") else tr(locale, "no_competitions_found"),
                                 style = TextStyle.bodySmall,
                                 color = "#757575",
                                 modifier = Modifier.Default.fontSize(13)
