@@ -195,7 +195,30 @@ fun injectGlobalStyles() {
                     row-gap: 10px !important;
                 }
 
+                .live-jump-container {
+                    position: relative !important;
+                }
+
+                .live-jump-pill {
+                    white-space: nowrap !important;
+                }
+
+                .live-jump-popover {
+                    position: absolute !important;
+                    top: calc(100% + 6px) !important;
+                    right: 0 !important;
+                    min-width: 280px !important;
+                    max-width: min(320px, calc(100vw - 24px)) !important;
+                    max-height: min(320px, calc(100dvh - 120px)) !important;
+                    overflow-y: auto !important;
+                    z-index: 120 !important;
+                }
+
                 @media (max-width: 560px) {
+                    .live-jump-popover {
+                        left: 0 !important;
+                        right: auto !important;
+                    }
                     .header-nav-secondary {
                         display: none !important;
                     }

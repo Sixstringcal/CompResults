@@ -947,3 +947,65 @@ fun buildPublicLiveRoundMap(
     }
     return map
 }
+
+fun getPublicLiveRoundsOrdered(
+    comp: Any,
+    rounds: List<RoundInfo>,
+    schedule: Any,
+    nowMs: Double
+): List<RoundInfo> {
+    var liveList: List<RoundInfo> = listOf()
+    for (r in rounds) {
+        if (isRoundPubliclyLive(r, schedule, nowMs)) {
+            liveList = liveList.concat(listOf(r))
+        }
+    }
+    if (liveList.length <= 1) {
+        return liveList
+    }
+
+    val mainEv: String = if (comp != null && comp.mainEventId != null && comp.mainEventId.length > 0) comp.mainEventId else "333"
+    var primaryId: String = ""
+    if (comp != null && schedule != null && isCompetitionOngoingNow(comp, schedule, nowMs)) {
+        primaryId = pickScheduledRoundId(rounds, schedule, nowMs, mainEv)
+    }
+
+    return liveList.slice().sort { a, b ->
+        val aPrim: Int = if (primaryId.length > 0 && a.id == primaryId) 0 else 1
+        val bPrim: Int = if (primaryId.length > 0 && b.id == primaryId) 0 else 1
+        if (aPrim != bPrim) { return aPrim - bPrim }
+
+        val aHasRes: Int = if (a.completedCompetitors > 0) 0 else 1
+        val bHasRes: Int = if (b.completedCompetitors > 0) 0 else 1
+        if (aHasRes != bHasRes) { return aHasRes - bHasRes }
+
+        val aSched: Int = if (isRoundScheduledOngoingNow(a.id, schedule, nowMs)) 0 else 1
+        val bSched: Int = if (isRoundScheduledOngoingNow(b.id, schedule, nowMs)) 0 else 1
+        if (aSched != bSched) { return aSched - bSched }
+
+        val aMain: Int = if (a.eventId == mainEv) 0 else 1
+        val bMain: Int = if (b.eventId == mainEv) 0 else 1
+        if (aMain != bMain) { return aMain - bMain }
+
+        if (a.totalCompetitors != b.totalCompetitors) {
+            return b.totalCompetitors - a.totalCompetitors
+        }
+        val er: Int = eventRank(a.eventId) - eventRank(b.eventId)
+        if (er != 0) { return er }
+        return b.roundNumber - a.roundNumber
+    }
+}
+
+fun shouldShowLiveJumpControl(
+    liveRounds: List<RoundInfo>,
+    selectedRoundId: String,
+    competitionTab: String
+): Boolean {
+    if (liveRounds.length == 0) {
+        return false
+    }
+    if (liveRounds.length == 1) {
+        return competitionTab != "results" || selectedRoundId != liveRounds[0].id
+    }
+    return true
+}

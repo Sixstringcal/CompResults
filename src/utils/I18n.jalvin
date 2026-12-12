@@ -190,7 +190,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "event",
     "events_lower": "events",
     "no_in_progress_comps": "No competitions are currently in progress.",
-    "final_round": "Final"
+    "final_round": "Final",
+    "viewing": "Viewing",
+    "main_stage": "Main"
   },
   "es": {
     "competitions": "Competiciones",
@@ -321,7 +323,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "categoría",
     "events_lower": "categorías",
     "no_in_progress_comps": "No hay competiciones en curso en este momento.",
-    "final_round": "Final"
+    "final_round": "Final",
+    "viewing": "Viendo",
+    "main_stage": "Principal"
   },
   "zh": {
     "competitions": "比赛列表",
@@ -452,7 +456,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "项目",
     "events_lower": "项目",
     "no_in_progress_comps": "当前没有正在进行的比赛。",
-    "final_round": "决赛"
+    "final_round": "决赛",
+    "viewing": "查看中",
+    "main_stage": "主赛场"
   },
   "fr": {
     "competitions": "Compétitions",
@@ -583,7 +589,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "épreuve",
     "events_lower": "épreuves",
     "no_in_progress_comps": "Aucune compétition n'est actuellement en cours.",
-    "final_round": "Finale"
+    "final_round": "Finale",
+    "viewing": "Affiché",
+    "main_stage": "Principal"
   },
   "de": {
     "competitions": "Wettbewerbe",
@@ -714,7 +722,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "Disziplin",
     "events_lower": "Disziplinen",
     "no_in_progress_comps": "Derzeit laufen keine Wettbewerbe.",
-    "final_round": "Finale"
+    "final_round": "Finale",
+    "viewing": "Aktuell",
+    "main_stage": "Haupt"
   },
   "pt": {
     "competitions": "Competições",
@@ -845,7 +855,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "modalidade",
     "events_lower": "modalidades",
     "no_in_progress_comps": "Nenhuma competição está em andamento no momento.",
-    "final_round": "Final"
+    "final_round": "Final",
+    "viewing": "Vendo",
+    "main_stage": "Principal"
   },
   "pl": {
     "competitions": "Zawody",
@@ -976,7 +988,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "konkurencja",
     "events_lower": "konkurencje",
     "no_in_progress_comps": "Obecnie nie odbywają się żadne zawody.",
-    "final_round": "Finał"
+    "final_round": "Finał",
+    "viewing": "Oglądane",
+    "main_stage": "Główna"
   },
   "ja": {
     "competitions": "大会一覧",
@@ -1107,7 +1121,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "種目",
     "events_lower": "種目",
     "no_in_progress_comps": "現在開催中の大会はありません。",
-    "final_round": "決勝"
+    "final_round": "決勝",
+    "viewing": "表示中",
+    "main_stage": "メイン"
   },
   "ko": {
     "competitions": "대회",
@@ -1238,7 +1254,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "종목",
     "events_lower": "종목",
     "no_in_progress_comps": "현재 진행 중인 대회가 없습니다.",
-    "final_round": "결승"
+    "final_round": "결승",
+    "viewing": "보는 중",
+    "main_stage": "메인"
   },
   "ru": {
     "competitions": "Соревнования",
@@ -1369,7 +1387,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "дисциплина",
     "events_lower": "дисциплин",
     "no_in_progress_comps": "Сейчас нет текущих соревнований.",
-    "final_round": "Финал"
+    "final_round": "Финал",
+    "viewing": "Открыто",
+    "main_stage": "Основной"
   },
   "it": {
     "competitions": "Competizioni",
@@ -1500,7 +1520,9 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "event_singular": "evento",
     "events_lower": "eventi",
     "no_in_progress_comps": "Nessuna competizione è attualmente in corso.",
-    "final_round": "Finale"
+    "final_round": "Finale",
+    "viewing": "In vista",
+    "main_stage": "Principale"
   }
 }""")
 

@@ -194,6 +194,9 @@ class AppViewModel : ViewModel() {
                     } else if (this.comp.mobileRoundDrawerOpen.value) {
                         this.comp.mobileRoundDrawerOpen.value = false
                         e.preventDefault()
+                    } else if (this.comp.liveJumpMenuOpen.value) {
+                        this.comp.liveJumpMenuOpen.value = false
+                        e.preventDefault()
                     } else if (this.auth.langMenuOpen.value) {
                         this.auth.langMenuOpen.value = false
                         e.preventDefault()
@@ -211,8 +214,8 @@ class AppViewModel : ViewModel() {
                 }
             })
             doc.addEventListener("click", { e ->
+                val tgt: Any = e.target
                 if (this.auth.langMenuOpen.value) {
-                    val tgt: Any = e.target
                     var insideLang: Boolean = false
                     if (tgt != null && tgt.closest != null) {
                         val match: Any = tgt.closest(".lang-menu-container")
@@ -222,6 +225,26 @@ class AppViewModel : ViewModel() {
                     }
                     if (!insideLang) {
                         this.auth.langMenuOpen.value = false
+                    }
+                }
+                if (this.comp.liveJumpMenuOpen.value) {
+                    var insideLiveJump: Boolean = false
+                    if (tgt != null && tgt.closest != null) {
+                        val matchLive: Any = tgt.closest(".live-jump-container")
+                        if (matchLive != null) {
+                            insideLiveJump = true
+                        }
+                    }
+                    if (!insideLiveJump) {
+                        this.comp.liveJumpMenuOpen.value = false
+                    }
+                }
+            })
+            doc.addEventListener("visibilitychange", {
+                if (doc.visibilityState == "visible" && this.comp.currentView.value == "competition") {
+                    this.comp.tickLiveClock()
+                    if (this.comp.autoRefresh.value) {
+                        this.comp.refreshCompetitionRoundsSilently(false)
                     }
                 }
             })
@@ -237,11 +260,17 @@ class AppViewModel : ViewModel() {
                 } else if (this.auth.isTokenExpiredNow()) {
                     this.auth.handleExpiredToken()
                 }
-                if (this.comp.autoRefresh.value && this.comp.currentView.value == "competition") {
-                    val c: Any = this.comp.selectedCompetition.value
-                    val rId: String = this.comp.selectedRoundId.value
-                    if (c != null && !c.isDemo && rId.length > 0 && this.comp.competitionTab.value == "results") {
-                        this.comp.loadRoundData(c, rId, true)
+                if (this.comp.currentView.value == "competition") {
+                    this.comp.tickLiveClock()
+                    if (this.comp.autoRefresh.value) {
+                        val c: Any = this.comp.selectedCompetition.value
+                        val rId: String = this.comp.selectedRoundId.value
+                        if (c != null && !c.isDemo) {
+                            if (rId.length > 0 && this.comp.competitionTab.value == "results") {
+                                this.comp.loadRoundData(c, rId, true)
+                            }
+                            this.comp.refreshCompetitionRoundsSilently(false)
+                        }
                     }
                 }
             }, 15000)
@@ -278,6 +307,8 @@ class AppViewModel : ViewModel() {
     fun openCompetitionById(compId: String, initialRoundId: String = "", initialTab: String = "results") { this.comp.openCompetitionById(compId, initialRoundId, initialTab) }
     fun loadCompetitionDetails(c: CompetitionSummary, preferredRoundId: String) { this.comp.loadCompetitionDetails(c, preferredRoundId) }
     fun selectRound(roundId: String) { this.comp.selectRound(roundId) }
+    fun jumpToLiveRound(roundId: String) { this.comp.jumpToLiveRound(roundId) }
+    fun refreshCompetitionRoundsSilently(force: Boolean = false): Any { return this.comp.refreshCompetitionRoundsSilently(force) }
     fun loadRoundData(c: CompetitionSummary, roundId: String, silent: Boolean) { this.comp.loadRoundData(c, roundId, silent) }
     fun refreshEditPermissionsForSelectedComp(): Any { return this.comp.refreshEditPermissionsForSelectedComp() }
     fun openPersonPage(registrationId: Int, updateHash: Boolean = true) { this.comp.openPersonPage(registrationId, updateHash) }

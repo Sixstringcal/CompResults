@@ -22,6 +22,8 @@ import src.utils.WcaEvents.groupRoundsByEvent
 import src.utils.WcaEvents.compactRoundChipLabel
 import src.utils.WcaEvents.isRoundMarkedLive
 import src.utils.WcaSchedule.buildPublicLiveRoundMap
+import src.utils.WcaSchedule.getPublicLiveRoundsOrdered
+import src.utils.WcaSchedule.shouldShowLiveJumpControl
 import src.utils.WcaSchedule.isRoundEffectivelyDone
 import src.components.HomePage.UnderlineTab
 import src.components.RoundResultsView.RoundResultsView
@@ -96,6 +98,179 @@ component fun LiveDotIndicator() {
             .borderRadius(999)
             .background("var(--success, #2E7D32)")
     ) {}
+}
+
+component fun LiveJumpMenuRow(
+    rd: RoundInfo,
+    allRounds: List<RoundInfo>,
+    isPrimary: Boolean,
+    totalLiveCount: Int,
+    selectedRoundId: String,
+    competitionTab: String,
+    locale: String,
+    onJumpRound: (String) -> Unit
+) {
+    val totalForEv: Int = countEventRounds(allRounds, rd.eventId)
+    val rLabel: String = fullRoundDisplayLabel(rd, totalForEv)
+    val titleText: String = "${eventShortName(rd.eventId)} · ${rLabel}"
+    val progressText: String = if (rd.totalCompetitors > 0 && rd.completedCompetitors > 0) "${rd.completedCompetitors}/${rd.totalCompetitors} ${tr(locale, "entered")}" else if (rd.totalCompetitors > 0) "${rd.totalCompetitors} ${tr(locale, "competitors")}" else tr(locale, "live")
+    val isViewing: Boolean = competitionTab == "results" && rd.id == selectedRoundId
+    val showMainBadge: Boolean = isPrimary && totalLiveCount > 1
+
+    return Button(
+        onClick = { onJumpRound(rd.id) },
+        variant = "text",
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("9px 12px")
+            .background(if (isViewing) "var(--accent-soft, #E3F2FD)" else if (isPrimary) "var(--success-bg, #E8F5E9)" else "var(--surface, #FFFFFF)")
+            .boxShadow("0 1px 0 var(--divider, #EEEEEE)")
+            .cursor("pointer")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 10
+        ) {
+            Column(modifier = Modifier.flex(1), spacing = 2) {
+                Row(spacing = 6, verticalAlignment = "center") {
+                    LiveDotIndicator()
+                    Text(
+                        text = titleText,
+                        style = TextStyle.labelSmall,
+                        color = "var(--text, #212121)",
+                        modifier = Modifier.Default.fontSize(13).fontWeight(700).textAlign("left")
+                    )
+                    if (showMainBadge) {
+                        Box(
+                            modifier = Modifier
+                                .padding("1px 6px")
+                                .borderRadius(4)
+                                .background("var(--success-bg, #E8F5E9)")
+                                .border("1px solid var(--success-border, #C8E6C9)")
+                        ) {
+                            Text(
+                                text = tr(locale, "main_stage"),
+                                style = TextStyle.labelSmall,
+                                color = "var(--success, #2E7D32)",
+                                modifier = Modifier.Default.fontSize(10).fontWeight(700)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = progressText,
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-muted, #757575)",
+                    modifier = Modifier.Default.fontSize(11).textAlign("left")
+                )
+            }
+            Text(
+                text = if (isViewing) tr(locale, "viewing") else "→",
+                style = TextStyle.labelSmall,
+                color = if (isViewing) "var(--accent, #1565C0)" else "var(--success, #2E7D32)",
+                modifier = Modifier.Default.fontSize(12).fontWeight(700)
+            )
+        }
+    }
+}
+
+component fun HeaderLiveJumpControl(
+    liveRounds: List<RoundInfo>,
+    allRounds: List<RoundInfo>,
+    selectedRoundId: String,
+    competitionTab: String,
+    menuOpen: Boolean,
+    locale: String,
+    onToggleMenu: () -> Unit,
+    onJumpRound: (String) -> Unit
+) {
+    val liveCount: Int = liveRounds.length
+    val isSingle: Boolean = liveCount == 1
+    val singleRd: Any = if (isSingle) liveRounds[0] else null
+    val singleTotalForEv: Int = if (singleRd != null) countEventRounds(allRounds, singleRd.eventId) else 1
+    val singleChip: String = if (singleRd != null) compactRoundChipLabel(singleRd, singleTotalForEv) else ""
+    val singleLabel: String = if (singleRd != null) "${tr(locale, "live")}: ${eventShortName(singleRd.eventId)} · ${singleChip} →" else ""
+    val multiLabel: String = "${tr(locale, "live")} (${liveCount}) ${if (menuOpen) "▴" else "▾"}"
+    val primaryId: String = if (liveCount > 0) liveRounds[0].id else ""
+
+    return Box(modifier = Modifier.Default.position("relative").className("live-jump-container")) {
+        if (isSingle && singleRd != null) {
+            Button(
+                onClick = { onJumpRound(singleRd.id) },
+                variant = "text",
+                modifier = Modifier
+                    .padding("6px 12px")
+                    .borderRadius(999)
+                    .background("var(--success-bg, #E8F5E9)")
+                    .border("1.5px solid var(--success, #2E7D32)")
+                    .cursor("pointer")
+                    .className("live-jump-pill")
+            ) {
+                Row(spacing = 6, verticalAlignment = "center") {
+                    LiveDotIndicator()
+                    Text(
+                        text = singleLabel,
+                        style = TextStyle.labelSmall,
+                        color = "var(--success, #2E7D32)",
+                        modifier = Modifier.Default.fontSize(12).fontWeight(700)
+                    )
+                }
+            }
+        } else {
+            Column(spacing = 0) {
+                Button(
+                    onClick = onToggleMenu,
+                    variant = "text",
+                    modifier = Modifier
+                        .padding("6px 12px")
+                        .borderRadius(999)
+                        .background("var(--success-bg, #E8F5E9)")
+                        .border("1.5px solid var(--success, #2E7D32)")
+                        .cursor("pointer")
+                        .className("live-jump-pill")
+                ) {
+                    Row(spacing = 6, verticalAlignment = "center") {
+                        LiveDotIndicator()
+                        Text(
+                            text = multiLabel,
+                            style = TextStyle.labelSmall,
+                            color = "var(--success, #2E7D32)",
+                            modifier = Modifier.Default.fontSize(12).fontWeight(700)
+                        )
+                    }
+                }
+                if (menuOpen) {
+                    Box(
+                        modifier = Modifier.Default
+                            .position("absolute")
+                            .background("var(--surface, #FFFFFF)")
+                            .border("1px solid var(--success, #2E7D32)")
+                            .borderRadius(8)
+                            .boxShadow("0 8px 24px rgba(0, 0, 0, 0.28)")
+                            .overflow("hidden")
+                            .className("live-jump-popover")
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                            for (rd in liveRounds) {
+                                LiveJumpMenuRow(
+                                    rd = rd,
+                                    allRounds = allRounds,
+                                    isPrimary = rd.id == primaryId,
+                                    totalLiveCount = liveCount,
+                                    selectedRoundId = selectedRoundId,
+                                    competitionTab = competitionTab,
+                                    locale = locale,
+                                    onJumpRound = onJumpRound
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 component fun DesktopRoundChip(
@@ -733,6 +908,8 @@ component fun CompetitionPage() {
     val canScore: Boolean = collectAsState(compVm.canEditSelectedComp)
     val mobileRoundDrawerOpen: Boolean = collectAsState(compVm.mobileRoundDrawerOpen)
     val roundListFilter: String = collectAsState(compVm.roundListFilter)
+    val liveClockTick: Double = collectAsState(compVm.liveClockTick)
+    val liveJumpMenuOpen: Boolean = collectAsState(compVm.liveJumpMenuOpen)
     val ccManualId: String = collectAsState(compVm.cubingChinaManualId)
     val ccManualEvent: String = collectAsState(compVm.cubingChinaManualEvent)
     val ccManualRound: String = collectAsState(compVm.cubingChinaManualRound)
@@ -742,7 +919,10 @@ component fun CompetitionPage() {
     val activeEventTotalRounds: Int = if (activeRoundInfo != null) countEventRounds(rounds, activeRoundInfo.eventId) else 1
     val isFinalRound: Boolean = activeRoundInfo != null && activeRoundInfo.roundNumber == activeEventTotalRounds
     val isoText: String = if (comp.countryIso2.length > 0) comp.countryIso2.toUpperCase() else ""
-    val publicLiveMap: Any = buildPublicLiveRoundMap(rounds, compSchedule, Date().getTime())
+    val liveNowMs: Double = if (liveClockTick > 0.0) liveClockTick else Date().getTime()
+    val publicLiveMap: Any = buildPublicLiveRoundMap(rounds, compSchedule, liveNowMs)
+    val orderedLiveRounds: List<RoundInfo> = getPublicLiveRoundsOrdered(comp, rounds, compSchedule, liveNowMs)
+    val showLiveJump: Boolean = shouldShowLiveJumpControl(orderedLiveRounds, selectedRoundId, competitionTab)
 
     return Column(modifier = Modifier.fillMaxWidth(), spacing = 18) {
         Column(
@@ -798,6 +978,19 @@ component fun CompetitionPage() {
                 }
 
                 Row(spacing = 8, verticalAlignment = "center", wrap = true) {
+                    if (showLiveJump) {
+                        HeaderLiveJumpControl(
+                            liveRounds = orderedLiveRounds,
+                            allRounds = rounds,
+                            selectedRoundId = selectedRoundId,
+                            competitionTab = competitionTab,
+                            menuOpen = liveJumpMenuOpen,
+                            locale = locale,
+                            onToggleMenu = { compVm.liveJumpMenuOpen.value = !compVm.liveJumpMenuOpen.value },
+                            onJumpRound = { rid -> compVm.jumpToLiveRound(rid) }
+                        )
+                    }
+
                     if (myCompetitionRegId > 0) {
                         Button(
                             onClick = { compVm.openMyResultsInCurrentComp() },

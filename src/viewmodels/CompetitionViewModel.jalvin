@@ -64,6 +64,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     val competitorSearch = MutableStateFlow("")
     val mobileRoundDrawerOpen = MutableStateFlow(false)
     val roundListFilter = MutableStateFlow("all") // "all" | "live"
+    val liveClockTick = MutableStateFlow(Date().getTime())
+    val liveJumpMenuOpen = MutableStateFlow(false)
 
     // Staff Edit Permissions
     val userCompetitionRoles = MutableStateFlow(listOf<String>())
@@ -86,6 +88,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     private var personReturnTab: String = "results"
     private var personReturnH2hMatch: Int = 0
     private var personReturnMobileH2hStage: String = ""
+    private var lastRoundsRefreshAtMs: Double = 0.0
 
     fun scrollToTop() {
         try {
@@ -278,6 +281,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             return
         }
         this.pendingDesiredTab = ""
+        this.liveJumpMenuOpen.value = false
         this.competitionTab.value = tab
         if (tab != "person") {
             this.selectedPerson.value = null
@@ -302,6 +306,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.pendingDesiredTab = ""
         this.currentCompetitionSchedule.value = null
         this.mobileRoundDrawerOpen.value = false
+        this.liveJumpMenuOpen.value = false
         this.roundListFilter.value = "all"
         this.setHash("/")
         this.syncDocumentTitle()
@@ -409,7 +414,10 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.myCompetitionRegId.value = 0
         this.competitorSearch.value = ""
         this.mobileRoundDrawerOpen.value = false
+        this.liveJumpMenuOpen.value = false
         this.roundListFilter.value = "all"
+        this.lastRoundsRefreshAtMs = Date().getTime()
+        this.liveClockTick.value = this.lastRoundsRefreshAtMs
         this.ccPayloadsCache = JSON.parse("{}")
         this.onCompetitionReset()
         if (initialTab != "person") {
@@ -811,6 +819,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.mobileH2hStage.value = ""
         this.inspectedResult.value = null
         this.mobileRoundDrawerOpen.value = false
+        this.liveJumpMenuOpen.value = false
         this.compError.value = ""
         this.onRoundChanged(roundId)
         val comp: Any = this.selectedCompetition.value
@@ -826,6 +835,100 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             }
             this.loadRoundData(comp, roundId, stayOnPerson)
         }
+    }
+
+    fun tickLiveClock() {
+        this.liveClockTick.value = Date().getTime()
+    }
+
+    fun jumpToLiveRound(roundId: String) {
+        if (roundId.length == 0) {
+            return
+        }
+        this.liveJumpMenuOpen.value = false
+        this.inspectedResult.value = null
+        this.mobileRoundDrawerOpen.value = false
+        if (this.competitionTab.value != "results") {
+            this.competitionTab.value = "results"
+            this.selectedPerson.value = null
+            this.selectedPersonRegId.value = 0
+        }
+        this.selectRound(roundId, false)
+        this.scrollToTop()
+    }
+
+    fun refreshCompetitionRoundsSilently(force: Boolean = false): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        val comp: Any = this.selectedCompetition.value
+        if (comp == null || comp.isDemo) {
+            return PromiseCtor.resolve(false)
+        }
+        val nowMs: Double = Date().getTime()
+        if (!force && this.lastRoundsRefreshAtMs > 0.0 && (nowMs - this.lastRoundsRefreshAtMs) < 30000.0) {
+            return PromiseCtor.resolve(false)
+        }
+        this.lastRoundsRefreshAtMs = nowMs
+        this.liveClockTick.value = nowMs
+        val targetCompId: String = comp.id
+
+        if (comp.source == "wca_live") {
+            return fetchWcaLiveCompetitionDetails(comp.externalId)
+                .then { details ->
+                    val activeComp: Any = this.selectedCompetition.value
+                    if (activeComp == null || activeComp.id != targetCompId) {
+                        return false
+                    }
+                    if (details != null && details.rounds != null && details.rounds.length > 0) {
+                        this.compRounds.value = this.sortRoundsList(details.rounds)
+                    }
+                    if (details != null && details.podiums != null) {
+                        this.compPodiums.value = details.podiums
+                    }
+                    this.liveClockTick.value = Date().getTime()
+                    return true
+                }
+                .catch { _ -> false }
+        }
+
+        if (comp.source == "cubingchina") {
+            if (comp.externalId.length == 0) {
+                return PromiseCtor.resolve(false)
+            }
+            return fetchCubingChinaResultsViaWcaV1(comp.externalId, comp.shortName)
+                .then { ccRes ->
+                    val activeComp: Any = this.selectedCompetition.value
+                    if (activeComp == null || activeComp.id != targetCompId) {
+                        return false
+                    }
+                    if (ccRes != null && ccRes.rounds != null && ccRes.rounds.length > 0) {
+                        this.compRounds.value = this.sortRoundsList(ccRes.rounds)
+                    }
+                    if (ccRes != null && ccRes.payloads != null) {
+                        this.ccPayloadsCache = ccRes.payloads
+                    }
+                    if (ccRes != null && ccRes.podiums != null) {
+                        this.compPodiums.value = ccRes.podiums
+                    }
+                    this.liveClockTick.value = Date().getTime()
+                    return true
+                }
+                .catch { _ -> false }
+        }
+
+        return fetchCompetitionRounds(this.auth.apiEnv.value, comp.id)
+            .then { rounds ->
+                val activeComp: Any = this.selectedCompetition.value
+                if (activeComp == null || activeComp.id != targetCompId) {
+                    return false
+                }
+                if (rounds != null && rounds.length > 0) {
+                    this.compRounds.value = this.sortRoundsList(rounds)
+                }
+                this.liveClockTick.value = Date().getTime()
+                return true
+            }
+            .catch { _ -> false }
     }
 
     fun refreshMyCompetitionRegId() {

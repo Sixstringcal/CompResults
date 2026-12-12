@@ -19,6 +19,9 @@ import src.utils.WcaSchedule.isRoundScheduledOngoingNow
 import src.utils.WcaSchedule.isRoundPubliclyLive
 import src.utils.WcaSchedule.publicRoundDisplayState
 import src.utils.WcaSchedule.buildPublicLiveRoundMap
+import src.utils.WcaSchedule.getPublicLiveRoundsOrdered
+import src.utils.WcaSchedule.shouldShowLiveJumpControl
+import src.services.DemoDataService.demoCompetitionSummary
 import src.utils.WcaEvents.countLiveRounds
 import src.utils.WcaEvents.groupRoundsByEvent
 import src.services.WcaApiService.withSoftTimeout
@@ -607,6 +610,101 @@ fun runWcaScheduleTests(runner: TestSuiteRunner): Any {
                         "222-r1",
                         "With neutral room names and shuffled order, larger 150-competitor round beats 15-competitor side round"
                     )
+                }
+            },
+            {
+                runner.testSync("Live jump control: orders simultaneous live rounds by priority, hides sole live round when viewing it, and shows Live (N) for multiple") {
+                    val wcif: Any = JSON.parse(
+                        "{\"schedule\":{\"startDate\":\"2026-12-12\",\"numberOfDays\":1,\"venues\":[{\"timezone\":\"UTC\",\"rooms\":[{\"name\":\"Side Room\",\"activities\":[{\"activityCode\":\"sq1-r1\",\"startTime\":\"2026-12-12T15:00:00Z\",\"endTime\":\"2026-12-12T16:00:00Z\"}]},{\"name\":\"Main Stage\",\"activities\":[{\"activityCode\":\"333-r4\",\"startTime\":\"2026-12-12T15:00:00Z\",\"endTime\":\"2026-12-12T16:00:00Z\"}]},{\"name\":\"Quiet Room\",\"activities\":[{\"activityCode\":\"333bf-r1\",\"startTime\":\"2026-12-12T15:00:00Z\",\"endTime\":\"2026-12-12T16:00:00Z\"}]}]}]}}"
+                    )
+                    val sched: Any = parseWcifSchedule(wcif)
+                    val comp: CompetitionSummary = mkSchedComp("MultiLive2026", "2026-12-12", "2026-12-12", "in_progress")
+                    val nowMs: Double = Date.parse("2026-12-12T15:20:00Z")
+
+                    // 1. Multiple simultaneous live rounds -> 3x3 Final (primary Main Stage) first, done/early-opened rounds excluded
+                    val rDone: RoundInfo = mkCountRound("222-r1", "222", 1, "open", 100, 100)
+                    val rEarlyEmpty: RoundInfo = mkCountRound("444-r1", "444", 1, "open", 80, 0)
+                    val rSq1: RoundInfo = mkCountRound("sq1-r1", "sq1", 1, "open", 96, 41)
+                    val r333Final: RoundInfo = mkCountRound("333-r4", "333", 4, "open", 16, 9)
+                    val rBld: RoundInfo = mkCountRound("333bf-r1", "333bf", 1, "open", 45, 14)
+
+                    val ordered: List<RoundInfo> = getPublicLiveRoundsOrdered(comp, listOf(rDone, rEarlyEmpty, rSq1, r333Final, rBld), sched, nowMs)
+                    assertEqual(ordered.length, 3, "excludes done and unstarted early-opened rounds")
+                    assertEqual(ordered[0].id, "333-r4", "Main Stage 3x3 Final ranks #1")
+                    assertEqual(ordered[1].id, "sq1-r1", "96-competitor Sq-1 ranks ahead of 45-competitor 3BLD")
+                    assertEqual(ordered[2].id, "333bf-r1")
+
+                    // Visibility when multiple live: always shown so user can hop between simultaneous rooms
+                    assertEqual(shouldShowLiveJumpControl(ordered, "222-r1", "results"), true)
+                    assertEqual(shouldShowLiveJumpControl(ordered, "333-r4", "results"), true)
+                    assertEqual(shouldShowLiveJumpControl(ordered, "333-r4", "podiums"), true)
+
+                    // 2. Single live round: hidden when already viewing it on results, shown on other rounds / Podiums / Person
+                    val singleLive: List<RoundInfo> = listOf(rSq1)
+                    assertEqual(shouldShowLiveJumpControl(singleLive, "sq1-r1", "results"), false, "hides pill when viewing sole live round")
+                    assertEqual(shouldShowLiveJumpControl(singleLive, "222-r1", "results"), true, "shows pill on older round")
+                    assertEqual(shouldShowLiveJumpControl(singleLive, "sq1-r1", "podiums"), true, "shows pill on Podiums tab")
+                    assertEqual(shouldShowLiveJumpControl(singleLive, "sq1-r1", "person"), true, "shows pill on Competitor page")
+
+                    // 3. Zero live rounds: always hidden
+                    assertEqual(shouldShowLiveJumpControl(listOf(), "222-r1", "results"), false)
+                }
+            },
+            {
+                runner.testAsync("Live jump E2E: jumpToLiveRound switches from Podiums/Person to Results and silent rounds refresh updates live rounds without resetting selectedRoundId") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+
+                    val vmDemo: AppViewModel = AppViewModel()
+                    vmDemo.openCompetition(demoCompetitionSummary(), "333-r1", "podiums")
+                    vmDemo.competition.liveJumpMenuOpen.value = true
+                    vmDemo.jumpToLiveRound("333-r2")
+                    assertEqual(vmDemo.competitionTab.value, "results", "jumpToLiveRound returns to results tab")
+                    assertEqual(vmDemo.selectedRoundId.value, "333-r2", "jumpToLiveRound selects target round")
+                    assertEqual(vmDemo.competition.liveJumpMenuOpen.value, false, "jumpToLiveRound closes popover")
+
+                    // Silent background rounds refresh detects newly opened round without changing user's selected round
+                    var roundsPhase: Int = 1
+                    g["fetch"] = { url, opts ->
+                        val u: String = "${url}"
+                        if (u.includes("/live/rounds/222-r1")) {
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"id\":\"222-r1\",\"round_id\":1,\"format\":\"a\",\"event_id\":\"222\",\"competitors\":[],\"results\":[]}"), 200))
+                        }
+                        if (u.includes("/live/rounds")) {
+                            var body: Any = null
+                            if (roundsPhase == 1) {
+                                body = JSON.parse("{\"rounds\":[{\"id\":\"222-r1\",\"format\":\"a\",\"state\":\"locked\",\"total_competitors\":50,\"completed_competitors\":50},{\"id\":\"sq1-r1\",\"format\":\"a\",\"state\":\"ready\",\"total_competitors\":40,\"completed_competitors\":0}]}")
+                            } else {
+                                body = JSON.parse("{\"rounds\":[{\"id\":\"222-r1\",\"format\":\"a\",\"state\":\"locked\",\"total_competitors\":50,\"completed_competitors\":50},{\"id\":\"sq1-r1\",\"format\":\"a\",\"state\":\"open\",\"total_competitors\":40,\"completed_competitors\":7}]}")
+                            }
+                            return PromiseCtor.resolve(makeJsonResponse(body, 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    val comp: CompetitionSummary = mkSchedComp("LiveRefresh2026", "2026-12-12", "2026-12-12", "in_progress")
+                    vm.openCompetition(comp, "222-r1", "results")
+                    return sleepMs(70).then { _ ->
+                        assertEqual(vm.selectedRoundId.value, "222-r1")
+                        val beforeLive: List<RoundInfo> = getPublicLiveRoundsOrdered(comp, vm.compRounds.value, null, Date().getTime())
+                        assertEqual(beforeLive.length, 0, "0 live rounds initially")
+
+                        // Organizers open sq1-r1 and enter 7 results -> silent background refresh picks it up!
+                        roundsPhase = 2
+                        return vm.refreshCompetitionRoundsSilently(true).then { _ ->
+                            g["fetch"] = origFetch
+                            assertEqual(vm.selectedRoundId.value, "222-r1", "background refresh never hijacks user's selected round")
+                            val afterLive: List<RoundInfo> = getPublicLiveRoundsOrdered(comp, vm.compRounds.value, null, Date().getTime())
+                            assertEqual(afterLive.length, 1, "background refresh detected newly live sq1-r1 without reloading page")
+                            assertEqual(afterLive[0].id, "sq1-r1")
+                            return null
+                        }
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
+                    }
                 }
             }
         )
