@@ -9,6 +9,7 @@ import src.models.WcaModels.H2hRoundData
 import src.models.WcaModels.PodiumRoundSummary
 import src.models.WcaModels.PersonLiveOverview
 import src.utils.WcaEvents.eventRank
+import src.utils.WcaEvents.formatTabRoundTitle
 import src.utils.WcaFormat.hydrateDualRoundPayload
 import src.utils.WcaSchedule.isWithinDateFetchWindow
 import src.utils.WcaSchedule.resolveInitialRoundId
@@ -164,15 +165,15 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 return
             }
             if (tab == "person" && this.selectedPerson.value != null) {
-                doc.title = "${this.selectedPerson.value.name} · ${compName} — CompResults"
+                doc.title = "${this.selectedPerson.value.name} · ${compName}"
             } else if (tab == "podiums") {
-                doc.title = "Podiums · ${compName} — CompResults"
+                doc.title = "Podiums · ${compName}"
             } else if (tab == "scoretake") {
-                val rId: String = this.selectedRoundId.value
-                doc.title = if (rId.length > 0) "Scoretaking ${rId} · ${compName} — CompResults" else "Scoretaking · ${compName} — CompResults"
+                val rTitle: String = formatTabRoundTitle(this.selectedRoundId.value, this.compRounds.value)
+                doc.title = if (rTitle.length > 0) "Scoretaking · ${rTitle} · ${compName}" else "Scoretaking · ${compName}"
             } else {
-                val rId: String = this.selectedRoundId.value
-                doc.title = if (rId.length > 0) "${rId} · ${compName} — CompResults" else "${compName} — CompResults"
+                val rTitle: String = formatTabRoundTitle(this.selectedRoundId.value, this.compRounds.value)
+                doc.title = if (rTitle.length > 0) "${rTitle} · ${compName}" else "${compName} — CompResults"
             }
         } catch (e: Error) {}
     }

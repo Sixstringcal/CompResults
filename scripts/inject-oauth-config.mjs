@@ -49,32 +49,39 @@ function loadEnvFile(filename) {
   return out;
 }
 
+// Inject crisp 3x3 cube SVG favicon + clean default title into built dist/index.html
+const faviconHref = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231565C0'/%3E%3Crect x='5' y='5' width='6.5' height='6.5' rx='1.4' fill='%23FFFFFF'/%3E%3Crect x='12.75' y='5' width='6.5' height='6.5' rx='1.4' fill='%23FFD54F'/%3E%3Crect x='20.5' y='5' width='6.5' height='6.5' rx='1.4' fill='%23EF5350'/%3E%3Crect x='5' y='12.75' width='6.5' height='6.5' rx='1.4' fill='%234CAF50'/%3E%3Crect x='12.75' y='12.75' width='6.5' height='6.5' rx='1.4' fill='%23FFFFFF'/%3E%3Crect x='20.5' y='12.75' width='6.5' height='6.5' rx='1.4' fill='%23FF9800'/%3E%3Crect x='5' y='20.5' width='6.5' height='6.5' rx='1.4' fill='%2342A5F5'/%3E%3Crect x='12.75' y='20.5' width='6.5' height='6.5' rx='1.4' fill='%234CAF50'/%3E%3Crect x='20.5' y='20.5' width='6.5' height='6.5' rx='1.4' fill='%23FFD54F'/%3E%3C/svg%3E";
+let html = fs.readFileSync(distIndexPath, "utf8");
+if (!html.includes('id="compresults-favicon"')) {
+  const favTag = `<link id="compresults-favicon" rel="icon" type="image/svg+xml" href="${faviconHref}" />`;
+  html = html.includes("</head>") ? html.replace("</head>", `${favTag}</head>`) : `${favTag}${html}`;
+}
+if (html.includes("<title>")) {
+  html = html.replace(/<title>[^<]*<\/title>/, "<title>CompResults — Live WCA Competition Results</title>");
+}
+
 // Precedence: process.env > .env.local > .env (never reads any client secret)
 const fileEnv = { ...loadEnvFile(".env"), ...loadEnvFile(".env.local") };
 const clientId = (process.env.VITE_WCA_OAUTH_CLIENT_ID || fileEnv.VITE_WCA_OAUTH_CLIENT_ID || "").trim();
 const redirectUri = (process.env.VITE_WCA_OAUTH_REDIRECT_URI || fileEnv.VITE_WCA_OAUTH_REDIRECT_URI || "").trim();
 const proxyUrl = (process.env.VITE_WCA_OAUTH_PROXY_URL || fileEnv.VITE_WCA_OAUTH_PROXY_URL || "").trim();
 
-if (!clientId && !redirectUri && !proxyUrl) {
-  process.exit(0);
+if (clientId || redirectUri || proxyUrl) {
+  const cfg = {};
+  if (clientId) {
+    cfg.oauthClientId = clientId;
+  }
+  if (redirectUri) {
+    cfg.oauthRedirectUri = redirectUri;
+  }
+  if (proxyUrl) {
+    cfg.oauthProxyUrl = proxyUrl;
+  }
+  const safeJson = JSON.stringify(cfg).replace(/</g, "\\u003c");
+  const scriptTag = `<script>window.__COMPRESULTS_CONFIG__=${safeJson};</script>`;
+  html = html.includes("</head>")
+    ? html.replace("</head>", `${scriptTag}</head>`)
+    : `${scriptTag}${html}`;
 }
 
-const cfg = {};
-if (clientId) {
-  cfg.oauthClientId = clientId;
-}
-if (redirectUri) {
-  cfg.oauthRedirectUri = redirectUri;
-}
-if (proxyUrl) {
-  cfg.oauthProxyUrl = proxyUrl;
-}
-
-const safeJson = JSON.stringify(cfg).replace(/</g, "\\u003c");
-const scriptTag = `<script>window.__COMPRESULTS_CONFIG__=${safeJson};</script>`;
-const html = fs.readFileSync(distIndexPath, "utf8");
-const updated = html.includes("</head>")
-  ? html.replace("</head>", `${scriptTag}</head>`)
-  : `${scriptTag}${html}`;
-
-fs.writeFileSync(distIndexPath, updated, "utf8");
+fs.writeFileSync(distIndexPath, html, "utf8");

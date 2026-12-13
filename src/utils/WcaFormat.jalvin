@@ -1170,6 +1170,61 @@ fun detectOutlierAttemptWarning(values: List<Int>, eventId: String): String {
 // BPA / WPA Projected Position & Pace
 // =========================================================================
 
+fun isResultFinalized(
+    res: LiveResultItem,
+    formatId: String,
+    cutoffAttempts: Int = 0,
+    cutoffResult: Int = 0
+): Boolean {
+    var entered: Int = 0
+    if (res.attempts != null) {
+        for (a in res.attempts) {
+            if (a != null && a.value != 0) {
+                entered = entered + 1
+            }
+        }
+    }
+    if (entered == 0 && res.best == 0 && res.average == 0) {
+        return false
+    }
+    val solveCount: Int = expectedSolveCount(formatId)
+    if (formatRanksByAverage(formatId)) {
+        if (res.average != 0) {
+            return true
+        }
+        if (entered >= solveCount) {
+            return true
+        }
+        if (cutoffAttempts > 0 && cutoffResult > 0 && entered >= cutoffAttempts) {
+            var metCutoff: Boolean = false
+            for (a in res.attempts) {
+                if (a != null && a.attemptNumber >= 1 && a.attemptNumber <= cutoffAttempts && a.value > 0 && a.value < cutoffResult) {
+                    metCutoff = true
+                }
+            }
+            if (!metCutoff) {
+                return true
+            }
+        }
+        return false
+    }
+    if (entered >= solveCount) {
+        return true
+    }
+    if (cutoffAttempts > 0 && cutoffResult > 0 && entered >= cutoffAttempts) {
+        var metCutoffBest: Boolean = false
+        for (a in res.attempts) {
+            if (a != null && a.attemptNumber >= 1 && a.attemptNumber <= cutoffAttempts && a.value > 0 && a.value < cutoffResult) {
+                metCutoffBest = true
+            }
+        }
+        if (!metCutoffBest) {
+            return true
+        }
+    }
+    return false
+}
+
 fun computeProjectedPace(
     bpa: Int,
     wpa: Int,
@@ -1181,7 +1236,7 @@ fun computeProjectedPace(
     if (bpa == SKIPPED_VALUE && wpa == SKIPPED_VALUE) {
         return ProjectedPace(bestPos = 0, worstPos = 0, projectedAvg = 0, projectedPos = 0)
     }
-    // Compare BPA and WPA against all other competitors' completed averages
+    // Compare BPA, WPA, and projected midpoint against completed averages AND other mid-round solvers' bounds
     var betterThanBpa: Int = 0
     var betterThanWpa: Int = 0
     var projectedMid: Int = bpa
@@ -1193,17 +1248,65 @@ fun computeProjectedPace(
         projectedMid = DNF_VALUE
     }
     var betterThanMid: Int = 0
+    val solveCount: Int = expectedSolveCount(formatId)
 
     for (r in allResults) {
-        if (r.registrationId != selfRegId && r.average != SKIPPED_VALUE) {
-            if (compareSingles(r.average, bpa) < 0) {
-                betterThanBpa = betterThanBpa + 1
-            }
-            if (compareSingles(r.average, wpa) < 0) {
-                betterThanWpa = betterThanWpa + 1
-            }
-            if (compareSingles(r.average, projectedMid) < 0) {
-                betterThanMid = betterThanMid + 1
+        if (r.registrationId != selfRegId) {
+            if (r.average != SKIPPED_VALUE) {
+                if (compareSingles(r.average, bpa) < 0) {
+                    betterThanBpa = betterThanBpa + 1
+                }
+                if (compareSingles(r.average, wpa) < 0) {
+                    betterThanWpa = betterThanWpa + 1
+                }
+                if (compareSingles(r.average, projectedMid) < 0) {
+                    betterThanMid = betterThanMid + 1
+                }
+            } else if (formatId == "a") {
+                var rBpa: Int = 0
+                var rWpa: Int = 0
+                if (r.hasForecast && (r.forecastBest != 0 || r.forecastWorst != 0)) {
+                    rBpa = r.forecastBest
+                    rWpa = r.forecastWorst
+                } else {
+                    var rVals: List<Int> = listOf()
+                    var si: Int = 1
+                    while (si <= solveCount) {
+                        var av: Int = 0
+                        for (a in r.attempts) {
+                            if (a.attemptNumber == si) {
+                                av = a.value
+                            }
+                        }
+                        rVals = rVals.concat(listOf(av))
+                        si = si + 1
+                    }
+                    val rBw: List<Int> = computeBpaAndWpa(rVals, formatId, eventId)
+                    if (rBw.length >= 2) {
+                        rBpa = rBw[0]
+                        rWpa = rBw[1]
+                    }
+                }
+                if (rBpa != 0 || rWpa != 0) {
+                    var rMid: Int = rBpa
+                    if (rBpa > 0 && rWpa > 0) {
+                        rMid = Math.round((rBpa + rWpa) / 2)
+                    } else if (rBpa > 0) {
+                        rMid = rBpa
+                    } else {
+                        rMid = DNF_VALUE
+                    }
+                    // If another live solver's WORST possible average already beats our BPA/WPA, they are guaranteed ahead!
+                    if (compareSingles(rWpa, bpa) < 0) {
+                        betterThanBpa = betterThanBpa + 1
+                    }
+                    if (compareSingles(rWpa, wpa) < 0) {
+                        betterThanWpa = betterThanWpa + 1
+                    }
+                    if (compareSingles(rMid, projectedMid) < 0) {
+                        betterThanMid = betterThanMid + 1
+                    }
+                }
             }
         }
     }
@@ -1539,14 +1642,20 @@ fun computeAdvancementStatuses(
 ): Any {
     val map: Any = JSON.parse("{}")
     val totalComp: Int = if (totalCompetitors > 0) totalCompetitors else results.length
+    val isLocked: Boolean = roundInfo != null && roundInfo.state == "locked"
+    val cutoffAtt: Int = if (roundInfo != null) roundInfo.cutoffAttempts else 0
+    val cutoffRes: Int = if (roundInfo != null) roundInfo.cutoffResult else 0
     var completedCount: Int = 0
     for (r in results) {
-        if (r.attempts.length > 0 || r.best != 0) {
+        if (isLocked) {
+            if (r.attempts.length > 0 || r.best != 0 || r.average != 0) {
+                completedCount = completedCount + 1
+            }
+        } else if (isResultFinalized(r, formatId, cutoffAtt, cutoffRes)) {
             completedCount = completedCount + 1
         }
     }
     val remaining: Int = if (totalComp > completedCount) totalComp - completedCount else 0
-    val isLocked: Boolean = roundInfo != null && roundInfo.state == "locked"
 
     // Sort results to know exact ranks (handling ties per Reg 9f15)
     val sorted: List<LiveResultItem> = results.slice().sort { a, b ->
@@ -1591,6 +1700,21 @@ fun computeAdvancementStatuses(
             prevPos = pos
         }
 
+        // Non-finalized mid-round results (e.g. 3/5 or 4/5 solves) are shown with blue ~rank, never green/yellow podium/advancing
+        val isFinalized: Boolean = isLocked || isResultFinalized(r, formatId, cutoffAtt, cutoffRes)
+        if (!isFinalized) {
+            map["${r.registrationId}"] = AdvancementStatus(
+                registrationId = r.registrationId,
+                advancing = false,
+                guaranteed = false,
+                likely = false,
+                podium = false,
+                reason = "In progress"
+            )
+            idx = idx + 1
+            continue
+        }
+
         // Reg 9p4: DNF/DNS-only cannot advance or podium (except Dual R1->R2 per 9v5a)
         val hasValidResult: Boolean = r.best > 0
         if (!hasValidResult) {
@@ -1608,13 +1732,14 @@ fun computeAdvancementStatuses(
 
         if (isFinalRound) {
             val isPodium: Boolean = pos >= 1 && pos <= 3
+            val isGuaranteedPodium: Boolean = isPodium && (isLocked || remaining == 0 || (pos + remaining) <= 3)
             map["${r.registrationId}"] = AdvancementStatus(
                 registrationId = r.registrationId,
                 advancing = isPodium,
-                guaranteed = isPodium,
-                likely = false,
+                guaranteed = isGuaranteedPodium,
+                likely = isPodium && !isGuaranteedPodium,
                 podium = isPodium,
-                reason = if (isPodium) "Podium" else ""
+                reason = if (isGuaranteedPodium) "Podium" else if (isPodium) "Provisional podium" else ""
             )
             idx = idx + 1
             continue

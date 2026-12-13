@@ -617,3 +617,32 @@ fun groupCompetitorResultsByEvent(results: List<LiveResultItem>): List<Competito
     }
     return out
 }
+
+fun formatTabRoundTitle(roundId: String, rounds: List<RoundInfo>): String {
+    if (roundId == null || roundId.length == 0) {
+        return ""
+    }
+    var found: Any = null
+    for (r in rounds) {
+        if (r.id == roundId) {
+            found = r
+        }
+    }
+    if (found != null) {
+        var totalForEv: Int = 0
+        for (r in rounds) {
+            if (r.eventId == found.eventId) {
+                totalForEv = totalForEv + 1
+            }
+        }
+        val evShort: String = eventShortName(found.eventId)
+        val roundShort: String = if (found.roundNumber == totalForEv && totalForEv >= 1) "Final" else "R${found.roundNumber}"
+        return "${evShort} ${roundShort}"
+    }
+    val evId: String = parseRoundEventId(roundId)
+    val rn: Int = parseRoundNumber(roundId)
+    if (evId.length > 0 && rn > 0) {
+        return "${eventShortName(evId)} R${rn}"
+    }
+    return roundId
+}

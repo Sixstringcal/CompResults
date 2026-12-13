@@ -34,6 +34,7 @@ import src.utils.WcaFormat.mergeDualRoundResults
 import src.utils.WcaFormat.computeBpaAndWpa
 import src.utils.WcaFormat.computeProjectedPace
 import src.utils.WcaFormat.computeAdvancementStatuses
+import src.utils.WcaFormat.isResultFinalized
 import src.utils.WcaFormat.formatAdvancementCriteriaLabel
 import src.models.WcaModels.ProjectedPace
 import src.utils.I18n.tr
@@ -436,12 +437,12 @@ component fun ResultRowLine(
     roundBadge: String,
     isSubRow: Boolean,
     locale: String = "en",
+    cutoffAttempts: Int = 0,
+    cutoffResult: Int = 0,
+    isRoundFinished: Boolean = false,
     onInspectResult: (Any) -> Unit,
     onScoreCompetitor: (Int) -> Unit
 ) {
-    val rankBg: String = if (isSubRow) "transparent" else if (advancing && advancingQuestionable) "#FBC02D" else if (advancing) "#4CAF50" else "transparent"
-    val rankColor: String = if (advancing && advancingQuestionable) "#1A1A1A" else if (advancing) "#FFFFFF" else "#616161"
-
     val vals: List<Int> = extractAttemptValues(res, solveCount)
     val bpaWpa: List<Int> = if (showForecast && !res.hasForecast) computeBpaAndWpa(vals, formatId, eventId) else listOf(res.forecastBest, res.forecastWorst)
     val bpaVal: Int = if (bpaWpa.length > 0) bpaWpa[0] else 0
@@ -449,6 +450,13 @@ component fun ResultRowLine(
     val hasLivePace: Boolean = showForecast && res.average == 0 && (bpaVal != 0 || wpaVal != 0)
     val pace: ProjectedPace = if (hasLivePace) computeProjectedPace(bpaVal, wpaVal, allResultsForPace, res.registrationId, formatId, eventId) else ProjectedPace(bestPos = 0, worstPos = 0, projectedAvg = 0, projectedPos = 0)
     val paceLabel: String = if (hasLivePace && pace.bestPos > 0) (if (pace.bestPos == pace.worstPos) "Pace #${pace.bestPos}" else "Pace #${pace.bestPos}–#${pace.worstPos}") else ""
+    val hasAnyAttempt: Boolean = res.attempts.length > 0 || res.best != 0 || res.average != 0
+    val isFinalized: Boolean = isRoundFinished || isResultFinalized(res, formatId, cutoffAttempts, cutoffResult)
+    val isProvisional: Boolean = hasAnyAttempt && !isFinalized
+    val showBlueTilde: Boolean = !isSubRow && (hasLivePace || isProvisional)
+    val rankBg: String = if (isSubRow || showBlueTilde) "transparent" else if (advancing && advancingQuestionable) "#FBC02D" else if (advancing) "#4CAF50" else "transparent"
+    val rankColor: String = if (showBlueTilde) "#1565C0" else if (advancing && advancingQuestionable) "#1A1A1A" else if (advancing) "#FFFFFF" else "#616161"
+    val rankText: String = if (hasLivePace && pace.projectedPos > 0) "~${pace.projectedPos}" else if (isProvisional && rankNum > 0) "~${rankNum}" else if (isProvisional) "~" else if (rankNum > 0) "${rankNum}" else "—"
     val isoText: String = if (competitor.countryIso2.length > 0) competitor.countryIso2.toUpperCase() else ""
 
     val inspectPayload: Any = JSON.parse("{}")
@@ -480,10 +488,10 @@ component fun ResultRowLine(
         ) {
             if (!isSubRow) {
                 Text(
-                    text = if (hasLivePace && pace.projectedPos > 0) "~${pace.projectedPos}" else if (rankNum > 0) "${rankNum}" else "—",
+                    text = rankText,
                     style = TextStyle.bodySmall,
-                    color = if (hasLivePace && !advancing) "#1565C0" else rankColor,
-                    modifier = Modifier.Default.fontWeight(if (advancing || hasLivePace) 700 else 500).fontSize(13)
+                    color = rankColor,
+                    modifier = Modifier.Default.fontWeight(if (advancing || showBlueTilde) 700 else 500).fontSize(13)
                 )
             }
         }
@@ -629,6 +637,7 @@ component fun SingleRoundResultList(
     canScore: Boolean,
     query: String,
     locale: String,
+    isRoundFinished: Boolean = false,
     onInspectResult: (Any) -> Unit,
     onScoreCompetitor: (Int) -> Unit
 ) {
@@ -674,6 +683,9 @@ component fun SingleRoundResultList(
                 roundBadge = "",
                 isSubRow = false,
                 locale = locale,
+                cutoffAttempts = payload.cutoffAttempts,
+                cutoffResult = payload.cutoffResult,
+                isRoundFinished = isRoundFinished,
                 onInspectResult = onInspectResult,
                 onScoreCompetitor = onScoreCompetitor
             )
@@ -693,6 +705,7 @@ component fun DualCombinedResultList(
     canScore: Boolean,
     query: String,
     locale: String,
+    isRoundFinished: Boolean = false,
     onInspectResult: (Any) -> Unit,
     onScoreCompetitor: (Int) -> Unit
 ) {
@@ -747,6 +760,9 @@ component fun DualCombinedResultList(
                 roundBadge = shortRoundCol(mRow.bestResult.roundWcifId),
                 isSubRow = false,
                 locale = locale,
+                cutoffAttempts = payload.cutoffAttempts,
+                cutoffResult = payload.cutoffResult,
+                isRoundFinished = isRoundFinished,
                 onInspectResult = onInspectResult,
                 onScoreCompetitor = onScoreCompetitor
             )
@@ -1047,10 +1063,10 @@ component fun RoundResultsView(
                         Box(modifier = Modifier.width(10).height(10).borderRadius(2).background("#4CAF50")) {}
                         Text(text = if (isFinalRound) tr(locale, "podium") else tr(locale, "guaranteed_advancing"), style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
                     }
-                    if (!isFinalRound) {
+                    if (!isFinalRound || !isRoundFinished) {
                         Row(spacing = 5, verticalAlignment = "center") {
                             Box(modifier = Modifier.width(10).height(10).borderRadius(2).background("#FBC02D")) {}
-                            Text(text = tr(locale, "likely_advancing"), style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
+                            Text(text = if (isFinalRound) tr(locale, "provisional_podium") else tr(locale, "likely_advancing"), style = TextStyle.bodySmall, color = "#757575", modifier = Modifier.Default.fontSize(12))
                         }
                     }
                 }
@@ -1152,6 +1168,7 @@ component fun RoundResultsView(
                             canScore = canScore,
                             query = q,
                             locale = locale,
+                            isRoundFinished = isRoundFinished,
                             onInspectResult = onInspectResult,
                             onScoreCompetitor = onScoreCompetitor
                         )
@@ -1168,6 +1185,7 @@ component fun RoundResultsView(
                             canScore = canScore,
                             query = q,
                             locale = locale,
+                            isRoundFinished = isRoundFinished,
                             onInspectResult = onInspectResult,
                             onScoreCompetitor = onScoreCompetitor
                         )

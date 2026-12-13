@@ -14,6 +14,7 @@ import src.models.WcaModels.RoundPayload
 import src.models.WcaModels.AuthUser
 import src.utils.WcaEvents.eventName
 import src.utils.WcaEvents.eventShortName
+import src.utils.WcaEvents.formatTabRoundTitle
 import src.utils.WcaFormat.DNF_VALUE
 import src.utils.WcaFormat.DNS_VALUE
 import src.utils.WcaFormat.parseTimedInput
@@ -27,6 +28,7 @@ import src.utils.WcaFormat.compareLiveResultsWithProjection
 import src.utils.WcaFormat.maxSubsequentRoundsForCompetitors
 import src.utils.WcaFormat.auditRoundAdvancement
 import src.utils.WcaFormat.computeAdvancementStatuses
+import src.utils.WcaFormat.isResultFinalized
 import src.utils.WcaFormat.validateOpenNextRound
 import src.utils.WcaFormat.validateAddCompetitorToRound
 import src.utils.WcaFormat.formatTimedTypingInput
@@ -605,6 +607,62 @@ fun runScoretakingAndPublicViewTests(runner: TestSuiteRunner): Any {
                     assertOk(vm.pendingDestructiveConfirm.value != null, "Destructive modal should be open")
                     vm.cancelDestructiveAction()
                     assertEqual(vm.pendingDestructiveConfirm.value, null)
+                }
+            },
+            {
+                runner.testSync("Provisional non-finalized ranks, Finals clinched vs provisional podium, smarter Pace bounds, and human browser tab titles") {
+                    // 1. Human-readable browser tab titles (never raw WCIF IDs like 333-r4)
+                    val roundsList: List<RoundInfo> = listOf(
+                        RoundInfo("333-r1", "333", 1, "a", "locked", 100, 100, 60000, listOf(), 0, 0, listOf(), "registrations", "ranking", 50, 0),
+                        RoundInfo("333-r2", "333", 2, "a", "locked", 50, 50, 60000, listOf(), 0, 0, listOf(), "round", "ranking", 24, 0),
+                        RoundInfo("333-r3", "333", 3, "a", "locked", 24, 24, 60000, listOf(), 0, 0, listOf(), "round", "ranking", 16, 0),
+                        RoundInfo("333-r4", "333", 4, "a", "open", 20, 4, 60000, listOf(), 0, 0, listOf(), "round", "", 0, 0),
+                        RoundInfo("sq1-r1", "sq1", 1, "a", "open", 40, 10, 60000, listOf(), 0, 0, listOf(), "registrations", "", 0, 0)
+                    )
+                    assertEqual(formatTabRoundTitle("333-r4", roundsList), "3x3 Final")
+                    assertEqual(formatTabRoundTitle("333-r2", roundsList), "3x3 R2")
+                    assertEqual(formatTabRoundTitle("sq1-r1", roundsList), "Sq-1 Final")
+                    assertEqual(formatTabRoundTitle("333-r4", listOf()), "3x3 R4", "fallback before rounds load still avoids raw 333-r4")
+
+                    // 2. isResultFinalized handles partial Ao5, completed Ao5, and cutoffs accurately
+                    val partial3: LiveResultItem = makeTestResult(301, 3, 531, 0, listOf(LiveAttemptItem(1, 531), LiveAttemptItem(2, 704), LiveAttemptItem(3, 657)))
+                    val partial4: LiveResultItem = makeTestResult(302, 4, 647, 0, listOf(LiveAttemptItem(1, 690), LiveAttemptItem(2, 647), LiveAttemptItem(3, 964), LiveAttemptItem(4, 731)))
+                    val done5: LiveResultItem = makeTestResult(303, 1, 656, 730, listOf(LiveAttemptItem(1, 798), LiveAttemptItem(2, 764), LiveAttemptItem(3, 752), LiveAttemptItem(4, 656), LiveAttemptItem(5, 675)))
+                    val missedCutoff: LiveResultItem = makeTestResult(304, 15, 6500, 0, listOf(LiveAttemptItem(1, 6500), LiveAttemptItem(2, 7000)))
+                    val madeCutoff: LiveResultItem = makeTestResult(305, 10, 4500, 0, listOf(LiveAttemptItem(1, 4500), LiveAttemptItem(2, 7000)))
+
+                    assertEqual(isResultFinalized(partial3, "a", 0, 0), false, "3/5 Ao5 is not finalized")
+                    assertEqual(isResultFinalized(partial4, "a", 0, 0), false, "4/5 Ao5 is not finalized")
+                    assertEqual(isResultFinalized(done5, "a", 0, 0), true, "5/5 Ao5 is finalized")
+                    assertEqual(isResultFinalized(missedCutoff, "a", 2, 6000), true, "missed 1:00 cutoff after 2 solves IS finalized")
+                    assertEqual(isResultFinalized(madeCutoff, "a", 2, 6000), false, "made 1:00 cutoff after 2 solves is NOT finalized yet")
+
+                    // 3. Live 20-person Final: 3/5 partial NEVER gets green podium; finished #1/#2 are yellow provisional while 18 remain
+                    val liveFinalRd: RoundInfo = RoundInfo("333-r4", "333", 4, "a", "open", 20, 4, 12000, listOf(), 0, 0, listOf(), "round", "", 0, 0)
+                    val hansDone: LiveResultItem = makeTestResult(306, 2, 823, 865, listOf(LiveAttemptItem(1, 855), LiveAttemptItem(2, 823), LiveAttemptItem(3, 831), LiveAttemptItem(4, 947), LiveAttemptItem(5, 910)))
+                    val finalStatuses: Any = computeAdvancementStatuses(listOf(done5, hansDone, partial3, partial4), 20, liveFinalRd, true, "a")
+                    assertEqual(finalStatuses["301"].podium, false, "3/5 unfinished competitor must NOT get green podium badge")
+                    assertEqual(finalStatuses["301"].advancing, false)
+                    assertEqual(finalStatuses["302"].podium, false, "4/5 unfinished competitor must NOT get green podium badge")
+                    assertEqual(finalStatuses["303"].podium, true)
+                    assertEqual(finalStatuses["303"].guaranteed, false, "finished #1 with 18 remaining in 20-person Final is provisional yellow, not clinched green")
+                    assertEqual(finalStatuses["303"].likely, true)
+                    assertEqual(finalStatuses["306"].likely, true)
+
+                    // 4. Pace bounds across two 4/5 mid-round competitors with 0 finished averages:
+                    //    Ethan (7.24 / 7.71) vs Hans (8.36 / 8.78) -> Ethan Pace #1, Hans Pace #2 (NOT both #1!)
+                    val ethan4: LiveResultItem = makeTestResult(401, 1, 656, 0, listOf(LiveAttemptItem(1, 798), LiveAttemptItem(2, 764), LiveAttemptItem(3, 752), LiveAttemptItem(4, 656)))
+                    val hans4: LiveResultItem = makeTestResult(402, 2, 823, 0, listOf(LiveAttemptItem(1, 855), LiveAttemptItem(2, 823), LiveAttemptItem(3, 831), LiveAttemptItem(4, 947)))
+                    val ethanBw: List<Int> = computeBpaAndWpa(listOf(798, 764, 752, 656, 0), "a", "333")
+                    val hansBw: List<Int> = computeBpaAndWpa(listOf(855, 823, 831, 947, 0), "a", "333")
+                    val ethanPace: Any = computeProjectedPace(ethanBw[0], ethanBw[1], listOf(ethan4, hans4), 401, "a", "333")
+                    val hansPace: Any = computeProjectedPace(hansBw[0], hansBw[1], listOf(ethan4, hans4), 402, "a", "333")
+                    assertEqual(ethanPace.bestPos, 1)
+                    assertEqual(ethanPace.worstPos, 1)
+                    assertEqual(ethanPace.projectedPos, 1)
+                    assertEqual(hansPace.bestPos, 2, "Ethan's WPA (7.71) already beats Hans's BPA (8.36), so Hans can at best be #2")
+                    assertEqual(hansPace.worstPos, 2)
+                    assertEqual(hansPace.projectedPos, 2)
                 }
             }
         )
