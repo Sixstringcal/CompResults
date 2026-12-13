@@ -142,11 +142,20 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         return null
     }
 
-    fun setHash(path: String) {
+    fun setHash(path: String, replace: Boolean = false) {
         try {
             val loc: Any = window.location
             val target: String = "#${path}"
             if ("${loc.hash}" != target) {
+                if (replace) {
+                    val hist: Any = window.history
+                    if (hist != null && hist.replaceState != null) {
+                        val basePath: String = if (loc.pathname != null) "${loc.pathname}" else ""
+                        val baseSearch: String = if (loc.search != null) "${loc.search}" else ""
+                        hist.replaceState(null, "", "${basePath}${baseSearch}${target}")
+                        return
+                    }
+                }
                 loc.hash = target
             }
         } catch (e: Error) {}
@@ -203,7 +212,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         } catch (e: Error) {}
     }
 
-    fun syncCompetitionHash() {
+    fun syncCompetitionHash(replace: Boolean = false) {
         val comp: Any = this.selectedCompetition.value
         if (comp == null) {
             this.syncDocumentTitle()
@@ -215,7 +224,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             this.selectedRoundId.value,
             this.selectedPersonRegId.value
         )
-        this.setHash(path)
+        this.setHash(path, replace)
         this.syncDocumentTitle()
     }
 
@@ -293,7 +302,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 } else {
                     this.setCompetitionTab(targetTab, false)
                     if (targetRound.length > 0 && targetRound != this.selectedRoundId.value) {
-                        this.selectRound(targetRound)
+                        this.selectRound(targetRound, false, true)
                     }
                 }
             }
@@ -645,7 +654,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             this.compPodiums.value = demoSandbox.getPodiums()
             this.isLoadingComp.value = false
             val target: String = if (preferredRoundId.length > 0) preferredRoundId else "333-r1"
-            this.selectRound(target)
+            this.selectRound(target, true, true)
             this.onCompetitionDetailsLoaded()
             return
         }
@@ -689,7 +698,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     this.isLoadingComp.value = false
                     val pick: String = this.pickInitialRoundWithSchedule(resolvedComp, sortedRounds, preferredRoundId, schedule)
                     if (pick.length > 0) {
-                        this.selectRound(pick, true)
+                        this.selectRound(pick, true, true)
                     }
                     return null
                 }
@@ -750,7 +759,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     } else {
                         val pick: String = this.pickInitialRoundWithSchedule(comp, sortedRounds, preferredRoundId, schedule)
                         if (pick.length > 0) {
-                            this.selectRound(pick, true)
+                            this.selectRound(pick, true, true)
                         }
                     }
                     return null
@@ -812,7 +821,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 this.isLoadingComp.value = false
                 val pick: String = this.pickInitialRoundWithSchedule(comp, sortedRounds, preferredRoundId, schedule)
                 if (pick.length > 0) {
-                    this.selectRound(pick, true)
+                    this.selectRound(pick, true, true)
                 }
                 return null
             }
@@ -839,7 +848,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             }
     }
 
-    fun selectRound(roundId: String, preservePersonTab: Boolean = false) {
+    fun selectRound(roundId: String, preservePersonTab: Boolean = false, replaceHistory: Boolean = false) {
         this.selectedRoundId.value = roundId
         this.selectedH2hMatchNumber.value = 0
         this.mobileH2hStage.value = ""
@@ -857,7 +866,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 this.selectedPersonRegId.value = 0
             }
             if (!stayOnPerson) {
-                this.syncCompetitionHash()
+                this.syncCompetitionHash(replaceHistory)
             }
             this.loadRoundData(comp, roundId, stayOnPerson)
         }

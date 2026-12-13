@@ -615,6 +615,61 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                     }
                     assertEqual(invalidCalls.length, 0, "Invalid @jalvin/ui Modifier methods found: ${invalidCalls.join(", ")}")
                 }
+            },
+            {
+                runner.testSync("Opening a competition pushes only 1 history entry (auto-picked round uses replaceState so Back returns home in 1 press)") {
+                    val g: Any = globalThis
+                    val origWin: Any = g["window"]
+                    val historyStack: Any = JSON.parse("[\"#/\"]")
+                    var curHash: String = "#/"
+
+                    val mockLoc: Any = JSON.parse("{}")
+                    mockLoc["pathname"] = "/"
+                    mockLoc["search"] = ""
+                    mockLoc["origin"] = "https://results.calvinnielson.com"
+                    val objCtor: Any = g["Object"]
+                    val desc: Any = JSON.parse("{}")
+                    desc["get"] = { -> return curHash }
+                    desc["set"] = { v ->
+                        curHash = "${v}"
+                        historyStack.push(curHash)
+                    }
+                    objCtor.defineProperty(mockLoc, "hash", desc)
+
+                    val mockHist: Any = JSON.parse("{}")
+                    mockHist["replaceState"] = { s, t, url ->
+                        val u: String = "${url}"
+                        val hIdx: Int = u.indexOf("#")
+                        if (hIdx >= 0) {
+                            curHash = u.substring(hIdx)
+                            historyStack[historyStack.length - 1] = curHash
+                        }
+                    }
+
+                    val mockWin: Any = JSON.parse("{}")
+                    mockWin["location"] = mockLoc
+                    mockWin["history"] = mockHist
+                    mockWin["scrollTo"] = { x, y -> null }
+                    g["window"] = mockWin
+
+                    try {
+                        val vm: AppViewModel = AppViewModel()
+                        vm.openCompetition(demoCompetitionSummary(), "", "results")
+                        // Stack should be ["#/", "#/comp/ShowcaseDualH2H2026/round/333-r1"] (length 2 -> 1 Back returns to "#/")
+                        assertEqual(historyStack.length, 2, "opening a comp + auto-selecting initial round must only add 1 history entry")
+                        assertEqual("${historyStack[0]}", "#/")
+                        assertOk("${historyStack[1]}".includes("/round/333-r1"), "replaced entry reflects auto-picked initial round")
+
+                        // Manual round click STILL pushes a normal history entry
+                        vm.selectRound("333-r2")
+                        assertEqual(historyStack.length, 3, "manual round click pushes a history entry so Back returns to previous round")
+                        assertOk("${historyStack[2]}".includes("/round/333-r2"))
+                        g["window"] = origWin
+                    } catch (err: Error) {
+                        g["window"] = origWin
+                        throw err
+                    }
+                }
             }
         )
     )
