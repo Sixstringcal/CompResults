@@ -101,6 +101,30 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         } catch (e: Error) {}
     }
 
+    fun loadSavedPreferences() {
+        try {
+            val ls: Any = localStorage
+            val savedForecast: Any = ls.getItem("wca_live_show_forecast")
+            if (savedForecast == "true") {
+                this.showForecast.value = true
+            } else if (savedForecast == "false") {
+                this.showForecast.value = false
+            }
+        } catch (e: Error) {}
+    }
+
+    fun setShowForecast(enabled: Boolean) {
+        this.showForecast.value = enabled
+        try {
+            val ls: Any = localStorage
+            ls.setItem("wca_live_show_forecast", if (enabled) "true" else "false")
+        } catch (e: Error) {}
+    }
+
+    fun toggleShowForecast() {
+        this.setShowForecast(!this.showForecast.value)
+    }
+
     // Lifecycle hooks invoked by ScoretakerViewModel / Coordinator
     var onCompetitionReset: () -> Unit = {}
     var onRoundChanged: (String) -> Unit = { _ -> }

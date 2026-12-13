@@ -142,6 +142,7 @@ class AppViewModel : ViewModel() {
         }
         this.initialized = true
         this.auth.loadSavedSettings()
+        this.comp.loadSavedPreferences()
         this.auth.handleOAuthCallbackFromHash()
         this.setupHashListener()
         this.setupGlobalInteractionListeners()
@@ -308,6 +309,7 @@ class AppViewModel : ViewModel() {
     fun loadCompetitionDetails(c: CompetitionSummary, preferredRoundId: String) { this.comp.loadCompetitionDetails(c, preferredRoundId) }
     fun selectRound(roundId: String) { this.comp.selectRound(roundId) }
     fun jumpToLiveRound(roundId: String) { this.comp.jumpToLiveRound(roundId) }
+    fun toggleShowForecast() { this.comp.toggleShowForecast() }
     fun refreshCompetitionRoundsSilently(force: Boolean = false): Any { return this.comp.refreshCompetitionRoundsSilently(force) }
     fun loadRoundData(c: CompetitionSummary, roundId: String, silent: Boolean) { this.comp.loadRoundData(c, roundId, silent) }
     fun refreshEditPermissionsForSelectedComp(): Any { return this.comp.refreshEditPermissionsForSelectedComp() }

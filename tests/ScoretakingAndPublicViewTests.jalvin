@@ -679,6 +679,42 @@ fun runScoretakingAndPublicViewTests(runner: TestSuiteRunner): Any {
                     assertEqual(computeEarlyProjectedPos(531, earlyPool, 410, "a", "333", 5), 1, "5.31 single-solve pace projects #1 ahead of 7.30")
                     assertEqual(computeEarlyProjectedPos(920, earlyPool, 411, "a", "333", 5), 4, "9.20 single-solve pace projects #4 behind 5.31, 7.30, 8.65")
                     assertOk(compareLiveResultsWithProjection(oneSolveFast, done5, "a", "333", 5) < 0, "1-solve 5.31 pace sorts ahead of 7.30 finished average in BPA/WPA mode")
+
+                    // 6. BPA/WPA toggle persists in localStorage across page reloads
+                    val g: Any = globalThis
+                    val origLs: Any = g["localStorage"]
+                    val memStore: Any = JSON.parse("{}")
+                    val mockLs: Any = JSON.parse("{}")
+                    mockLs["getItem"] = { k ->
+                        if (memStore.hasOwnProperty("${k}")) {
+                            return memStore["${k}"]
+                        }
+                        return null
+                    }
+                    mockLs["setItem"] = { k, v -> memStore["${k}"] = "${v}" }
+                    mockLs["removeItem"] = { k -> memStore["${k}"] = null }
+                    g["localStorage"] = mockLs
+                    try {
+                        val vm1: AppViewModel = AppViewModel()
+                        assertEqual(vm1.showForecast.value, false, "defaults to off before user enables it")
+                        vm1.toggleShowForecast()
+                        assertEqual(vm1.showForecast.value, true)
+                        assertEqual(memStore["wca_live_show_forecast"], "true")
+
+                        // Simulate fresh page refresh
+                        val vm2: AppViewModel = AppViewModel()
+                        vm2.competition.loadSavedPreferences()
+                        assertEqual(vm2.showForecast.value, true, "BPA/WPA stays ON after reload")
+
+                        vm2.toggleShowForecast()
+                        val vm3: AppViewModel = AppViewModel()
+                        vm3.competition.loadSavedPreferences()
+                        assertEqual(vm3.showForecast.value, false, "BPA/WPA stays OFF after toggling off and reloading")
+                        g["localStorage"] = origLs
+                    } catch (err: Error) {
+                        g["localStorage"] = origLs
+                        throw err
+                    }
                 }
             }
         )

@@ -193,7 +193,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "Final",
     "viewing": "Viewing",
     "main_stage": "Main",
-    "provisional_podium": "Provisional podium"
+    "provisional_podium": "Provisional podium",
+    "projections": "Projections",
+    "projections_on": "Projections: On (BPA/WPA)",
+    "projections_off": "Projections: Off (BPA/WPA)",
+    "avg_projected": "Avg / Projected"
   },
   "es": {
     "competitions": "Competiciones",
@@ -327,7 +331,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "Final",
     "viewing": "Viendo",
     "main_stage": "Principal",
-    "provisional_podium": "Podio provisional"
+    "provisional_podium": "Podio provisional",
+    "projections": "Proyecciones",
+    "projections_on": "Proyecciones: Sí (BPA/WPA)",
+    "projections_off": "Proyecciones: No (BPA/WPA)",
+    "avg_projected": "Prom / Proy."
   },
   "zh": {
     "competitions": "比赛列表",
@@ -461,7 +469,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "决赛",
     "viewing": "查看中",
     "main_stage": "主赛场",
-    "provisional_podium": "暂定领奖台"
+    "provisional_podium": "暂定领奖台",
+    "projections": "预测排名",
+    "projections_on": "预测排名：开启 (BPA/WPA)",
+    "projections_off": "预测排名：关闭 (BPA/WPA)",
+    "avg_projected": "平均 / 预测"
   },
   "fr": {
     "competitions": "Compétitions",
@@ -595,7 +607,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "Finale",
     "viewing": "Affiché",
     "main_stage": "Principal",
-    "provisional_podium": "Podium provisoire"
+    "provisional_podium": "Podium provisoire",
+    "projections": "Projections",
+    "projections_on": "Projections : Activées (BPA/WPA)",
+    "projections_off": "Projections : Désactivées (BPA/WPA)",
+    "avg_projected": "Moy / Proj."
   },
   "de": {
     "competitions": "Wettbewerbe",
@@ -729,7 +745,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "Finale",
     "viewing": "Aktuell",
     "main_stage": "Haupt",
-    "provisional_podium": "Vorläufiges Podium"
+    "provisional_podium": "Vorläufiges Podium",
+    "projections": "Prognosen",
+    "projections_on": "Prognosen: Ein (BPA/WPA)",
+    "projections_off": "Prognosen: Aus (BPA/WPA)",
+    "avg_projected": "Ø / Prognose"
   },
   "pt": {
     "competitions": "Competições",
@@ -863,7 +883,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "Final",
     "viewing": "Vendo",
     "main_stage": "Principal",
-    "provisional_podium": "Pódio provisório"
+    "provisional_podium": "Pódio provisório",
+    "projections": "Projeções",
+    "projections_on": "Projeções: Ativadas (BPA/WPA)",
+    "projections_off": "Projeções: Desativadas (BPA/WPA)",
+    "avg_projected": "Média / Proj."
   },
   "pl": {
     "competitions": "Zawody",
@@ -997,7 +1021,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "Finał",
     "viewing": "Oglądane",
     "main_stage": "Główna",
-    "provisional_podium": "Tymczasowe podium"
+    "provisional_podium": "Tymczasowe podium",
+    "projections": "Prognozy",
+    "projections_on": "Prognozy: Włączone (BPA/WPA)",
+    "projections_off": "Prognozy: Wyłączone (BPA/WPA)",
+    "avg_projected": "Śr. / Progn."
   },
   "ja": {
     "competitions": "大会一覧",
@@ -1131,7 +1159,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "決勝",
     "viewing": "表示中",
     "main_stage": "メイン",
-    "provisional_podium": "暫定表彰台"
+    "provisional_podium": "暫定表彰台",
+    "projections": "予測順位",
+    "projections_on": "予測順位: オン (BPA/WPA)",
+    "projections_off": "予測順位: オフ (BPA/WPA)",
+    "avg_projected": "平均 / 予測"
   },
   "ko": {
     "competitions": "대회",
@@ -1265,7 +1297,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "결승",
     "viewing": "보는 중",
     "main_stage": "메인",
-    "provisional_podium": "잠정 포디움"
+    "provisional_podium": "잠정 포디움",
+    "projections": "예상 순위",
+    "projections_on": "예상 순위: 켜짐 (BPA/WPA)",
+    "projections_off": "예상 순위: 꺼짐 (BPA/WPA)",
+    "avg_projected": "평균 / 예상"
   },
   "ru": {
     "competitions": "Соревнования",
@@ -1399,7 +1435,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "Финал",
     "viewing": "Открыто",
     "main_stage": "Основной",
-    "provisional_podium": "Предварительный пьедестал"
+    "provisional_podium": "Предварительный пьедестал",
+    "projections": "Прогнозы",
+    "projections_on": "Прогнозы: Вкл (BPA/WPA)",
+    "projections_off": "Прогнозы: Выкл (BPA/WPA)",
+    "avg_projected": "Ср. / Прогноз"
   },
   "it": {
     "competitions": "Competizioni",
@@ -1533,7 +1573,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "final_round": "Finale",
     "viewing": "In vista",
     "main_stage": "Principale",
-    "provisional_podium": "Podio provvisorio"
+    "provisional_podium": "Podio provvisorio",
+    "projections": "Proiezioni",
+    "projections_on": "Proiezioni: Attive (BPA/WPA)",
+    "projections_off": "Proiezioni: Disattive (BPA/WPA)",
+    "avg_projected": "Media / Proiez."
   }
 }""")
 
