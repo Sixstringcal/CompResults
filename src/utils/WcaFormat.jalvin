@@ -1225,6 +1225,42 @@ fun isResultFinalized(
     return false
 }
 
+fun computeEarlySolveProjectedAvg(values: List<Int>, formatId: String, eventId: String): Int {
+    if (eventId == "333mbf" || formatId != "a") {
+        return SKIPPED_VALUE
+    }
+    var enteredCount: Int = 0
+    var dnfCount: Int = 0
+    var validSum: Double = 0.0
+    var validCount: Int = 0
+    for (v in values) {
+        if (v != SKIPPED_VALUE) {
+            enteredCount = enteredCount + 1
+            if (v < 0) {
+                dnfCount = dnfCount + 1
+            } else if (v > 0) {
+                validSum = validSum + v
+                validCount = validCount + 1
+            }
+        }
+    }
+    if (enteredCount == 0 || enteredCount >= 4) {
+        return SKIPPED_VALUE
+    }
+    // 2+ DNFs in Ao5 already locks in a DNF average
+    if (dnfCount >= 2) {
+        return DNF_VALUE
+    }
+    if (validCount == 0) {
+        return SKIPPED_VALUE
+    }
+    val meanVal: Int = Math.round(validSum / validCount)
+    if (eventId != "333fm" && meanVal > 60000) {
+        return Math.round(meanVal / 100) * 100
+    }
+    return meanVal
+}
+
 fun computeProjectedPace(
     bpa: Int,
     wpa: Int,
@@ -1236,7 +1272,7 @@ fun computeProjectedPace(
     if (bpa == SKIPPED_VALUE && wpa == SKIPPED_VALUE) {
         return ProjectedPace(bestPos = 0, worstPos = 0, projectedAvg = 0, projectedPos = 0)
     }
-    // Compare BPA, WPA, and projected midpoint against completed averages AND other mid-round solvers' bounds
+    // Compare BPA, WPA, and projected midpoint against completed averages AND other mid-round solvers
     var betterThanBpa: Int = 0
     var betterThanWpa: Int = 0
     var projectedMid: Int = bpa
@@ -1265,22 +1301,22 @@ fun computeProjectedPace(
             } else if (formatId == "a") {
                 var rBpa: Int = 0
                 var rWpa: Int = 0
+                var rVals: List<Int> = listOf()
+                var si: Int = 1
+                while (si <= solveCount) {
+                    var av: Int = 0
+                    for (a in r.attempts) {
+                        if (a.attemptNumber == si) {
+                            av = a.value
+                        }
+                    }
+                    rVals = rVals.concat(listOf(av))
+                    si = si + 1
+                }
                 if (r.hasForecast && (r.forecastBest != 0 || r.forecastWorst != 0)) {
                     rBpa = r.forecastBest
                     rWpa = r.forecastWorst
                 } else {
-                    var rVals: List<Int> = listOf()
-                    var si: Int = 1
-                    while (si <= solveCount) {
-                        var av: Int = 0
-                        for (a in r.attempts) {
-                            if (a.attemptNumber == si) {
-                                av = a.value
-                            }
-                        }
-                        rVals = rVals.concat(listOf(av))
-                        si = si + 1
-                    }
                     val rBw: List<Int> = computeBpaAndWpa(rVals, formatId, eventId)
                     if (rBw.length >= 2) {
                         rBpa = rBw[0]
@@ -1306,6 +1342,11 @@ fun computeProjectedPace(
                     if (compareSingles(rMid, projectedMid) < 0) {
                         betterThanMid = betterThanMid + 1
                     }
+                } else {
+                    val rEarly: Int = computeEarlySolveProjectedAvg(rVals, formatId, eventId)
+                    if (rEarly != SKIPPED_VALUE && compareSingles(rEarly, projectedMid) < 0) {
+                        betterThanMid = betterThanMid + 1
+                    }
                 }
             }
         }
@@ -1316,6 +1357,29 @@ fun computeProjectedPace(
         projectedAvg = projectedMid,
         projectedPos = betterThanMid + 1
     )
+}
+
+fun computeEarlyProjectedPos(
+    projectedAvg: Int,
+    allResults: List<LiveResultItem>,
+    selfRegId: Int,
+    formatId: String,
+    eventId: String,
+    solveCount: Int
+): Int {
+    if (projectedAvg == SKIPPED_VALUE) {
+        return 0
+    }
+    var betterCount: Int = 0
+    for (r in allResults) {
+        if (r.registrationId != selfRegId) {
+            val otherEff: Int = effectiveSortAverageWithForecast(r, formatId, eventId, solveCount)
+            if (otherEff != SKIPPED_VALUE && compareSingles(otherEff, projectedAvg) < 0) {
+                betterCount = betterCount + 1
+            }
+        }
+    }
+    return betterCount + 1
 }
 
 fun effectiveSortAverageWithForecast(res: LiveResultItem, formatId: String, eventId: String, solveCount: Int): Int {
@@ -1341,6 +1405,10 @@ fun effectiveSortAverageWithForecast(res: LiveResultItem, formatId: String, even
             return Math.round((bw[0] + bw[1]) / 2)
         }
         return bw[0]
+    }
+    val earlyProj: Int = computeEarlySolveProjectedAvg(vals, formatId, eventId)
+    if (earlyProj != SKIPPED_VALUE) {
+        return earlyProj
     }
     return SKIPPED_VALUE
 }

@@ -208,6 +208,12 @@ fun injectGlobalStyles() {
                     position: relative !important;
                 }
 
+                .lang-menu-dropdown {
+                    max-height: calc(100dvh - 64px) !important;
+                    overflow-y: auto !important;
+                    overflow-x: hidden !important;
+                }
+
                 .live-jump-pill {
                     white-space: nowrap !important;
                 }

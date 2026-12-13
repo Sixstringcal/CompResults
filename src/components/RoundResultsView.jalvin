@@ -32,6 +32,8 @@ import src.utils.WcaFormat.compareLiveResults
 import src.utils.WcaFormat.compareLiveResultsWithProjection
 import src.utils.WcaFormat.mergeDualRoundResults
 import src.utils.WcaFormat.computeBpaAndWpa
+import src.utils.WcaFormat.computeEarlySolveProjectedAvg
+import src.utils.WcaFormat.computeEarlyProjectedPos
 import src.utils.WcaFormat.computeProjectedPace
 import src.utils.WcaFormat.computeAdvancementStatuses
 import src.utils.WcaFormat.isResultFinalized
@@ -447,16 +449,22 @@ component fun ResultRowLine(
     val bpaWpa: List<Int> = if (showForecast && !res.hasForecast) computeBpaAndWpa(vals, formatId, eventId) else listOf(res.forecastBest, res.forecastWorst)
     val bpaVal: Int = if (bpaWpa.length > 0) bpaWpa[0] else 0
     val wpaVal: Int = if (bpaWpa.length > 1) bpaWpa[1] else 0
-    val hasLivePace: Boolean = showForecast && res.average == 0 && (bpaVal != 0 || wpaVal != 0)
-    val pace: ProjectedPace = if (hasLivePace) computeProjectedPace(bpaVal, wpaVal, allResultsForPace, res.registrationId, formatId, eventId) else ProjectedPace(bestPos = 0, worstPos = 0, projectedAvg = 0, projectedPos = 0)
-    val paceLabel: String = if (hasLivePace && pace.bestPos > 0) (if (pace.bestPos == pace.worstPos) "Pace #${pace.bestPos}" else "Pace #${pace.bestPos}–#${pace.worstPos}") else ""
+    val hasFourSolvePace: Boolean = showForecast && res.average == 0 && (bpaVal != 0 || wpaVal != 0)
+    val earlyProjAvg: Int = if (showForecast && res.average == 0 && !hasFourSolvePace) computeEarlySolveProjectedAvg(vals, formatId, eventId) else 0
+    val hasEarlyPace: Boolean = showForecast && res.average == 0 && !hasFourSolvePace && earlyProjAvg != 0
+    val hasLivePace: Boolean = hasFourSolvePace || hasEarlyPace
+    val pace: ProjectedPace = if (hasFourSolvePace) computeProjectedPace(bpaVal, wpaVal, allResultsForPace, res.registrationId, formatId, eventId) else ProjectedPace(bestPos = 0, worstPos = 0, projectedAvg = 0, projectedPos = 0)
+    val earlyProjPos: Int = if (hasEarlyPace) computeEarlyProjectedPos(earlyProjAvg, allResultsForPace, res.registrationId, formatId, eventId, solveCount) else 0
+    val projectedPosValue: Int = if (hasFourSolvePace) pace.projectedPos else earlyProjPos
+    val paceLabel: String = if (hasFourSolvePace && pace.bestPos > 0) (if (pace.bestPos == pace.worstPos) "Pace #${pace.bestPos}" else "Pace #${pace.bestPos}–#${pace.worstPos}") else if (hasEarlyPace && earlyProjPos > 0) "Pace #${earlyProjPos}" else ""
     val hasAnyAttempt: Boolean = res.attempts.length > 0 || res.best != 0 || res.average != 0
     val isFinalized: Boolean = isRoundFinished || isResultFinalized(res, formatId, cutoffAttempts, cutoffResult)
     val isProvisional: Boolean = hasAnyAttempt && !isFinalized
     val showBlueTilde: Boolean = !isSubRow && (hasLivePace || isProvisional)
     val rankBg: String = if (isSubRow || showBlueTilde) "transparent" else if (advancing && advancingQuestionable) "#FBC02D" else if (advancing) "#4CAF50" else "transparent"
     val rankColor: String = if (showBlueTilde) "#1565C0" else if (advancing && advancingQuestionable) "#1A1A1A" else if (advancing) "#FFFFFF" else "#616161"
-    val rankText: String = if (hasLivePace && pace.projectedPos > 0) "~${pace.projectedPos}" else if (isProvisional && rankNum > 0) "~${rankNum}" else if (isProvisional) "~" else if (rankNum > 0) "${rankNum}" else "—"
+    val rankText: String = if (hasLivePace && projectedPosValue > 0) "~${projectedPosValue}" else if (isProvisional && rankNum > 0) "~${rankNum}" else if (isProvisional) "~" else if (rankNum > 0) "${rankNum}" else "—"
+    val forecastHeadlineText: String = if (hasFourSolvePace) "${formatAttemptValue(bpaVal, eventId, true)} / ${formatAttemptValue(wpaVal, eventId, true)}" else if (hasEarlyPace) (if (earlyProjAvg == -1) "DNF" else "~${formatAttemptValue(earlyProjAvg, eventId, true)}") else ""
     val isoText: String = if (competitor.countryIso2.length > 0) competitor.countryIso2.toUpperCase() else ""
 
     val inspectPayload: Any = JSON.parse("{}")
@@ -570,9 +578,9 @@ component fun ResultRowLine(
                 } else if (hasLivePace) {
                     Column(horizontalAlignment = "end", spacing = 1) {
                         Text(
-                            text = "${formatAttemptValue(bpaVal, eventId, true)} / ${formatAttemptValue(wpaVal, eventId, true)}",
+                            text = forecastHeadlineText,
                             style = TextStyle.bodySmall,
-                            color = "#1565C0",
+                            color = if (hasEarlyPace && earlyProjAvg == -1) "#D32F2F" else "#1565C0",
                             modifier = Modifier.Default.fontSize(12).fontWeight(500)
                         )
                         if (paceLabel.length > 0) {

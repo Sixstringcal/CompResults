@@ -23,6 +23,8 @@ import src.utils.WcaFormat.filterAndRankCompetitors
 import src.utils.WcaFormat.resolveAttemptKeyAction
 import src.utils.WcaFormat.detectOutlierAttemptWarning
 import src.utils.WcaFormat.computeBpaAndWpa
+import src.utils.WcaFormat.computeEarlySolveProjectedAvg
+import src.utils.WcaFormat.computeEarlyProjectedPos
 import src.utils.WcaFormat.computeProjectedPace
 import src.utils.WcaFormat.compareLiveResultsWithProjection
 import src.utils.WcaFormat.maxSubsequentRoundsForCompetitors
@@ -663,6 +665,20 @@ fun runScoretakingAndPublicViewTests(runner: TestSuiteRunner): Any {
                     assertEqual(hansPace.bestPos, 2, "Ethan's WPA (7.71) already beats Hans's BPA (8.36), so Hans can at best be #2")
                     assertEqual(hansPace.worstPos, 2)
                     assertEqual(hansPace.projectedPos, 2)
+
+                    // 5. Early projections with 1, 2, and 3 solves (plus 2-DNF locked DNF)
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(531, 0, 0, 0, 0), "a", "333"), 531, "1 solve projects at that solve's pace")
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(531, 704, 0, 0, 0), "a", "333"), 618, "2 solves project at mean of 2")
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(531, 704, 657, 0, 0), "a", "333"), 631, "3 solves project at mean of 3")
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(DNF_VALUE, DNF_VALUE, 0, 0, 0), "a", "333"), DNF_VALUE, "2 DNFs lock in DNF projection")
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(DNF_VALUE, 0, 0, 0, 0), "a", "333"), 0, "1 single DNF has no numeric projection yet")
+
+                    val oneSolveFast: LiveResultItem = makeTestResult(410, 4, 531, 0, listOf(LiveAttemptItem(1, 531)))
+                    val oneSolveSlow: LiveResultItem = makeTestResult(411, 5, 920, 0, listOf(LiveAttemptItem(1, 920)))
+                    val earlyPool: List<LiveResultItem> = listOf(done5, hansDone, oneSolveFast, oneSolveSlow)
+                    assertEqual(computeEarlyProjectedPos(531, earlyPool, 410, "a", "333", 5), 1, "5.31 single-solve pace projects #1 ahead of 7.30")
+                    assertEqual(computeEarlyProjectedPos(920, earlyPool, 411, "a", "333", 5), 4, "9.20 single-solve pace projects #4 behind 5.31, 7.30, 8.65")
+                    assertOk(compareLiveResultsWithProjection(oneSolveFast, done5, "a", "333", 5) < 0, "1-solve 5.31 pace sorts ahead of 7.30 finished average in BPA/WPA mode")
                 }
             }
         )

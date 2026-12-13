@@ -526,6 +526,95 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                     assertOk(cpvSrc.includes("event_singular"), "CompetitorPageView must pluralize '1 event' vs '2 events'")
                     assertOk(cpvSrc.includes("findTrimmedIndicesForAo5"), "CompetitorPageView must render Ao5 trimmed best/worst parentheses")
                 }
+            },
+            {
+                runner.testSync("All Modifier.<method>() calls across src/ exist on @jalvin/ui Modifier runtime") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+
+                    val modJs: String = "${fs.readFileSync(path.join(root, "node_modules", "@jalvin", "ui", "dist", "modifier.js"), "utf8")}"
+                    val validMap: Any = JSON.parse("{\"Default\":true}")
+                    val modLines: Any = modJs.split("\n")
+                    var mi: Int = 0
+                    while (mi < modLines.length) {
+                        val ln: String = "${modLines[mi]}"
+                        val trimmed: String = ln.trim()
+                        val parenIdx: Int = trimmed.indexOf("(")
+                        if (parenIdx > 0 && (ln.startsWith("  ") || ln.startsWith("    ")) && !trimmed.startsWith("//") && !trimmed.startsWith("*")) {
+                            val namePart: String = trimmed.substring(0, parenIdx).trim()
+                            if (namePart.length > 0 && !namePart.includes(" ") && !namePart.includes(".")) {
+                                validMap[namePart] = true
+                            }
+                        }
+                        mi = mi + 1
+                    }
+
+                    val compDir: String = path.join(root, "src", "components")
+                    val files: Any = fs.readdirSync(compDir)
+                    var invalidCalls: List<String> = listOf()
+                    var fi: Int = 0
+                    while (fi < files.length) {
+                        val fname: String = "${files[fi]}"
+                        if (fname.endsWith(".jalvin")) {
+                            val srcTxt: String = "${fs.readFileSync(path.join(compDir, fname), "utf8")}"
+                            val srcLines: Any = srcTxt.split("\n")
+                            var li: Int = 0
+                            while (li < srcLines.length) {
+                                val lineStr: String = "${srcLines[li]}"
+                                if (lineStr.includes("Modifier.")) {
+                                    var chain: String = lineStr.substring(lineStr.indexOf("Modifier."))
+                                    var lj: Int = li + 1
+                                    while (lj < srcLines.length && "${srcLines[lj]}".trim().startsWith(".")) {
+                                        chain = "${chain} ${"${srcLines[lj]}".trim()}"
+                                        lj = lj + 1
+                                    }
+                                    // Scan .methodName( tokens outside string literals
+                                    var inStr: Boolean = false
+                                    var escaped: Boolean = false
+                                    var ci: Int = 0
+                                    while (ci < chain.length) {
+                                        val ch: String = chain.substring(ci, ci + 1)
+                                        if (inStr) {
+                                            if (escaped) {
+                                                escaped = false
+                                            } else if (ch == "\\") {
+                                                escaped = true
+                                            } else if (ch == "\"") {
+                                                inStr = false
+                                            }
+                                        } else if (ch == "\"") {
+                                            inStr = true
+                                        } else if (ch == ".") {
+                                            var cj: Int = ci + 1
+                                            var ident: String = ""
+                                            while (cj < chain.length) {
+                                                val c2: String = chain.substring(cj, cj + 1)
+                                                val isIdent: Boolean = (c2 >= "a" && c2 <= "z") || (c2 >= "A" && c2 <= "Z") || (c2 >= "0" && c2 <= "9") || c2 == "_"
+                                                if (isIdent) {
+                                                    ident = "${ident}${c2}"
+                                                    cj = cj + 1
+                                                } else {
+                                                    break
+                                                }
+                                            }
+                                            if (ident.length > 0 && cj < chain.length && chain.substring(cj, cj + 1) == "(") {
+                                                if (validMap[ident] != true) {
+                                                    invalidCalls = invalidCalls.concat(listOf("${fname}:${li + 1} Modifier.${ident}()"))
+                                                }
+                                            }
+                                        }
+                                        ci = ci + 1
+                                    }
+                                }
+                                li = li + 1
+                            }
+                        }
+                        fi = fi + 1
+                    }
+                    assertEqual(invalidCalls.length, 0, "Invalid @jalvin/ui Modifier methods found: ${invalidCalls.join(", ")}")
+                }
             }
         )
     )
