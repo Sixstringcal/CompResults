@@ -11,6 +11,7 @@ import src.models.WcaModels.PersonLiveOverview
 import src.utils.WcaEvents.eventRank
 import src.utils.WcaEvents.formatTabRoundTitle
 import src.utils.WcaFormat.hydrateDualRoundPayload
+import src.utils.WcaFormat.countFinalizedResultsInPayload
 import src.utils.WcaSchedule.isWithinDateFetchWindow
 import src.utils.WcaSchedule.resolveInitialRoundId
 import src.services.WcaApiService.fetchCompetitionRounds
@@ -986,15 +987,21 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     }
 
     fun syncRoundProgressFromPayload(payload: RoundPayload) {
-        var enteredCnt: Int = payload.completedCompetitors
-        if (enteredCnt == 0) {
-            for (res in payload.results) {
-                if (res.attempts.length > 0 || res.best != 0) {
-                    enteredCnt = enteredCnt + 1
-                }
+        val totalCnt: Int = payload.competitors.length
+        val finalizedCnt: Int = countFinalizedResultsInPayload(payload)
+        var anyEnteredCnt: Int = 0
+        for (res in payload.results) {
+            if (res.attempts.length > 0 || res.best != 0 || res.average != 0) {
+                anyEnteredCnt = anyEnteredCnt + 1
             }
         }
-        val totalCnt: Int = payload.competitors.length
+        var enteredCnt: Int = finalizedCnt
+        if (enteredCnt == 0 && anyEnteredCnt > 0) {
+            // Keep >=1 so sidebar/header still knows the round is actively Live, without triggering Done!
+            enteredCnt = if (totalCnt > 1 && anyEnteredCnt >= totalCnt) totalCnt - 1 else anyEnteredCnt
+        } else if (enteredCnt == 0 && payload.completedCompetitors > 0) {
+            enteredCnt = if (totalCnt > 1 && payload.completedCompetitors >= totalCnt) totalCnt - 1 else payload.completedCompetitors
+        }
         var changed: Boolean = false
         var updated: List<RoundInfo> = listOf()
         for (ri in this.compRounds.value) {

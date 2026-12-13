@@ -37,6 +37,8 @@ import src.utils.WcaFormat.computeEarlyProjectedPos
 import src.utils.WcaFormat.computeProjectedPace
 import src.utils.WcaFormat.computeAdvancementStatuses
 import src.utils.WcaFormat.isResultFinalized
+import src.utils.WcaFormat.countFinalizedResultsInPayload
+import src.utils.WcaFormat.isRoundPayloadFinished
 import src.utils.WcaFormat.formatAdvancementCriteriaLabel
 import src.models.WcaModels.ProjectedPace
 import src.utils.I18n.tr
@@ -913,7 +915,8 @@ component fun RoundResultsView(
     val solveCount: Int = expectedSolveCount(payload.format)
     val showAvg: Boolean = formatShowsAverage(payload.format, payload.eventId)
     val ranksByAvg: Boolean = formatRanksByAverage(payload.format)
-    val isRoundFinished: Boolean = roundInfo != null && isRoundEffectivelyDone(roundInfo)
+    val finalizedCount: Int = countFinalizedResultsInPayload(payload)
+    val isRoundFinished: Boolean = isRoundPayloadFinished(payload, roundInfo)
     val canShowForecast: Boolean = payload.format == "a" && !isH2h && !isRoundFinished
     val effectiveShowForecast: Boolean = showForecast && canShowForecast
     val rdNum: Int = if (roundInfo != null && roundInfo.roundNumber > 0) roundInfo.roundNumber else parseRoundNumber(payload.id)
@@ -952,7 +955,7 @@ component fun RoundResultsView(
                             Text(text = "·  ${advCriteriaStr}", style = TextStyle.bodySmall, color = "#2E7D32", modifier = Modifier.Default.fontSize(13).fontWeight(500))
                         }
                         Text(
-                            text = "·  ${payload.completedCompetitors}/${payload.competitors.length} ${tr(locale, "completed")}",
+                            text = "·  ${finalizedCount}/${payload.competitors.length} ${tr(locale, "completed")}",
                             style = TextStyle.bodySmall,
                             color = "#616161",
                             modifier = Modifier.Default.fontSize(13)
@@ -1170,7 +1173,7 @@ component fun RoundResultsView(
                         }
                         if (showAvg) {
                             Text(
-                                text = if (effectiveShowForecast) tr(locale, "avg_projected") else if (payload.format == "m" || payload.format == "3") tr(locale, "mean") else tr(locale, "average"),
+                                text = if (payload.format == "m" || payload.format == "3") tr(locale, "mean") else tr(locale, "average"),
                                 style = TextStyle.labelSmall,
                                 color = "#616161",
                                 modifier = Modifier.Default

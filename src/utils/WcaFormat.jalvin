@@ -1225,6 +1225,27 @@ fun isResultFinalized(
     return false
 }
 
+fun countFinalizedResultsInPayload(payload: RoundPayload): Int {
+    var cnt: Int = 0
+    for (r in payload.results) {
+        if (isResultFinalized(r, payload.format, payload.cutoffAttempts, payload.cutoffResult)) {
+            cnt = cnt + 1
+        }
+    }
+    return cnt
+}
+
+fun isRoundPayloadFinished(payload: RoundPayload, roundInfo: Any): Boolean {
+    if (roundInfo != null && roundInfo.state == "locked") {
+        return true
+    }
+    if (payload == null || payload.competitors.length == 0) {
+        return false
+    }
+    val finalizedCnt: Int = countFinalizedResultsInPayload(payload)
+    return finalizedCnt >= payload.competitors.length
+}
+
 fun computeEarlySolveProjectedAvg(values: List<Int>, formatId: String, eventId: String): Int {
     if (eventId == "333mbf" || formatId != "a") {
         return SKIPPED_VALUE

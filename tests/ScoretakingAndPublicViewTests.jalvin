@@ -31,6 +31,7 @@ import src.utils.WcaFormat.maxSubsequentRoundsForCompetitors
 import src.utils.WcaFormat.auditRoundAdvancement
 import src.utils.WcaFormat.computeAdvancementStatuses
 import src.utils.WcaFormat.isResultFinalized
+import src.utils.WcaFormat.isRoundPayloadFinished
 import src.utils.WcaFormat.validateOpenNextRound
 import src.utils.WcaFormat.validateAddCompetitorToRound
 import src.utils.WcaFormat.formatTimedTypingInput
@@ -679,6 +680,23 @@ fun runScoretakingAndPublicViewTests(runner: TestSuiteRunner): Any {
                     assertEqual(computeEarlyProjectedPos(531, earlyPool, 410, "a", "333", 5), 1, "5.31 single-solve pace projects #1 ahead of 7.30")
                     assertEqual(computeEarlyProjectedPos(920, earlyPool, 411, "a", "333", 5), 4, "9.20 single-solve pace projects #4 behind 5.31, 7.30, 8.65")
                     assertOk(compareLiveResultsWithProjection(oneSolveFast, done5, "a", "333", 5) < 0, "1-solve 5.31 pace sorts ahead of 7.30 finished average in BPA/WPA mode")
+
+                    // 5b. Round is NOT finished when every competitor has >=1 solve entered but not all 5 solves finalized
+                    val allOneSolveComps: List<LiveCompetitor> = listOf(
+                        LiveCompetitor(501, 501, 1, "A", "AU", ""),
+                        LiveCompetitor(502, 502, 2, "B", "AU", "")
+                    )
+                    val allOneSolveRes: List<LiveResultItem> = listOf(
+                        makeTestResult(501, 1, 610, 0, listOf(LiveAttemptItem(1, 610))),
+                        makeTestResult(502, 2, 720, 0, listOf(LiveAttemptItem(1, 720)))
+                    )
+                    val openAllStartedInfo: RoundInfo = RoundInfo("333-r4", "333", 4, "a", "open", 2, 2, 12000, listOf(), 0, 0, listOf(), "round", "", 0, 0)
+                    val allOneSolvePayload: RoundPayload = RoundPayload("333-r4", 4, "a", "333", 12000, listOf(), 0, 0, listOf(), 2, "h", allOneSolveComps, allOneSolveRes)
+                    assertEqual(isRoundPayloadFinished(allOneSolvePayload, openAllStartedInfo), false, "2/2 competitors with only 1 solve each is NOT finished (projections must stay visible)")
+
+                    val allFiveDoneRes: List<LiveResultItem> = listOf(done5, hansDone)
+                    val allFiveDonePayload: RoundPayload = RoundPayload("333-r4", 4, "a", "333", 12000, listOf(), 0, 0, listOf(), 2, "h", allOneSolveComps, allFiveDoneRes)
+                    assertEqual(isRoundPayloadFinished(allFiveDonePayload, openAllStartedInfo), true, "2/2 competitors with finalized averages IS finished")
 
                     // 6. BPA/WPA toggle persists in localStorage across page reloads
                     val g: Any = globalThis

@@ -18,6 +18,7 @@ import src.utils.WcaEvents.parseRoundNumber
 import src.utils.WcaFormat.computeBest
 import src.utils.WcaFormat.computeAverage
 import src.utils.WcaFormat.compareLiveResults
+import src.utils.WcaFormat.isResultFinalized
 import src.services.WcaApiService.isTruthy
 import src.services.WcaApiService.isDef
 import src.services.WcaApiService.jsonObj
@@ -360,7 +361,10 @@ fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
                             val isFinished: Boolean = isTruthy(rd) && rd["finished"] == true
                             val numRes: Int = jsonInt(rd, "numResults", 0)
                             val numEntered: Int = jsonInt(rd, "numEnteredResults", 0)
-                            val effCompleted: Int = if (numEntered > 0) numEntered else if (isActive) 1 else 0
+                            var effCompleted: Int = if (numEntered > 0) numEntered else if (isActive) 1 else 0
+                            if (!isFinished && isOpen && numRes > 1 && effCompleted >= numRes) {
+                                effCompleted = numRes - 1
+                            }
                             val stateStr: String = if (isFinished) "locked" else if (isOpen) "open" else "pending"
 
                             var tlCs: Int = 0
@@ -550,34 +554,30 @@ fun fetchWcaLiveRoundResults(wcaLiveRoundId: String, wcifRoundId: String, eventI
                             ai = ai + 1
                         }
                     }
-                    if (atts.length > 0) {
+                    val rankVal: Int = jsonInt(rr, "ranking", 0)
+                    val builtRes: LiveResultItem = LiveResultItem(
+                        globalPos = rankVal,
+                        localPos = rankVal,
+                        registrationId = safeId,
+                        best = jsonInt(rr, "best", 0),
+                        average = jsonInt(rr, "average", 0),
+                        singleRecordTag = jsonStr(rr, "singleRecordTag", ""),
+                        averageRecordTag = jsonStr(rr, "averageRecordTag", ""),
+                        advancing = isTruthy(rr) && rr["advancing"] == true,
+                        advancingQuestionable = isTruthy(rr) && rr["advancingQuestionable"] == true,
+                        lastAttemptEnteredAt = jsonStr(rr, "enteredAt", ""),
+                        eventId = eventId,
+                        roundWcifId = wcifRoundId,
+                        attempts = atts,
+                        forecastBest = 0,
+                        forecastWorst = 0,
+                        forecastProjected = 0,
+                        hasForecast = false
+                    )
+                    if (isResultFinalized(builtRes, fmtId, cutAtt, cutRes)) {
                         completedCnt = completedCnt + 1
                     }
-
-                    val rankVal: Int = jsonInt(rr, "ranking", 0)
-                    results = results.concat(
-                        listOf(
-                            LiveResultItem(
-                                globalPos = rankVal,
-                                localPos = rankVal,
-                                registrationId = safeId,
-                                best = jsonInt(rr, "best", 0),
-                                average = jsonInt(rr, "average", 0),
-                                singleRecordTag = jsonStr(rr, "singleRecordTag", ""),
-                                averageRecordTag = jsonStr(rr, "averageRecordTag", ""),
-                                advancing = isTruthy(rr) && rr["advancing"] == true,
-                                advancingQuestionable = isTruthy(rr) && rr["advancingQuestionable"] == true,
-                                lastAttemptEnteredAt = jsonStr(rr, "enteredAt", ""),
-                                eventId = eventId,
-                                roundWcifId = wcifRoundId,
-                                attempts = atts,
-                                forecastBest = 0,
-                                forecastWorst = 0,
-                                forecastProjected = 0,
-                                hasForecast = false
-                            )
-                        )
-                    )
+                    results = results.concat(listOf(builtRes))
                     i = i + 1
                 }
             }
