@@ -1247,7 +1247,7 @@ fun isRoundPayloadFinished(payload: RoundPayload, roundInfo: Any): Boolean {
 }
 
 fun computeEarlySolveProjectedAvg(values: List<Int>, formatId: String, eventId: String): Int {
-    if (eventId == "333mbf" || formatId != "a") {
+    if (eventId == "333mbf" || (formatId != "a" && formatId != "m")) {
         return SKIPPED_VALUE
     }
     var enteredCount: Int = 0
@@ -1265,18 +1265,23 @@ fun computeEarlySolveProjectedAvg(values: List<Int>, formatId: String, eventId: 
             }
         }
     }
-    if (enteredCount == 0 || enteredCount >= 4) {
+    val maxEarlyCount: Int = if (formatId == "m") 3 else 4
+    if (enteredCount == 0 || enteredCount >= maxEarlyCount) {
         return SKIPPED_VALUE
     }
-    // 2+ DNFs in Ao5 already locks in a DNF average
-    if (dnfCount >= 2) {
+    // 1+ DNF in Mo3 or 2+ DNFs in Ao5 already locks in a DNF mean/average
+    val dnfLockThreshold: Int = if (formatId == "m") 1 else 2
+    if (dnfCount >= dnfLockThreshold) {
         return DNF_VALUE
     }
     if (validCount == 0) {
         return SKIPPED_VALUE
     }
+    if (eventId == "333fm") {
+        return Math.round((validSum * 100) / validCount)
+    }
     val meanVal: Int = Math.round(validSum / validCount)
-    if (eventId != "333fm" && meanVal > 60000) {
+    if (meanVal > 60000) {
         return Math.round(meanVal / 100) * 100
     }
     return meanVal

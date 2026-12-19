@@ -608,7 +608,7 @@ component fun ResultRowLine(
     onScoreCompetitor: (Int) -> Unit
 ) {
     val vals: List<Int> = extractAttemptValues(res, solveCount)
-    val bpaWpa: List<Int> = if (showForecast && !res.hasForecast) computeBpaAndWpa(vals, formatId, eventId) else listOf(res.forecastBest, res.forecastWorst)
+    val bpaWpa: List<Int> = if (showForecast && formatId == "a" && !res.hasForecast) computeBpaAndWpa(vals, formatId, eventId) else if (showForecast && formatId == "a") listOf(res.forecastBest, res.forecastWorst) else listOf(0, 0)
     val bpaVal: Int = if (bpaWpa.length > 0) bpaWpa[0] else 0
     val wpaVal: Int = if (bpaWpa.length > 1) bpaWpa[1] else 0
     val hasFourSolvePace: Boolean = showForecast && res.average == 0 && (bpaVal != 0 || wpaVal != 0)
@@ -1037,7 +1037,7 @@ component fun RoundResultsView(
     val ranksByAvg: Boolean = formatRanksByAverage(payload.format)
     val finalizedCount: Int = countFinalizedResultsInPayload(payload)
     val isRoundFinished: Boolean = isRoundPayloadFinished(payload, roundInfo)
-    val canShowForecast: Boolean = payload.format == "a" && !isH2h && !isRoundFinished
+    val canShowForecast: Boolean = (payload.format == "a" || payload.format == "m") && !isH2h && !isRoundFinished
     val effectiveShowForecast: Boolean = showForecast && canShowForecast
     val rdNum: Int = if (roundInfo != null && roundInfo.roundNumber > 0) roundInfo.roundNumber else parseRoundNumber(payload.id)
     val roundLabelPart: String = if (roundInfo != null && roundInfo.displayName != null && roundInfo.displayName.length > 0) roundInfo.displayName else if (isFinalRound && !isDual) tr(locale, "final_round") else "${tr(locale, "round")} ${rdNum}"

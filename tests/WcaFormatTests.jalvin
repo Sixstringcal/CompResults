@@ -21,6 +21,7 @@ import src.utils.WcaFormat.encodeMbld
 import src.utils.WcaFormat.decodeMbld
 import src.utils.WcaFormat.formatMbld
 import src.utils.WcaFormat.computeBpaAndWpa
+import src.utils.WcaFormat.computeEarlySolveProjectedAvg
 import src.utils.WcaFormat.meetsCutoff
 import src.utils.WcaFormat.validateAttemptsWarning
 import src.utils.WcaFormat.mergeDualRoundResults
@@ -180,6 +181,15 @@ fun runWcaFormatTests(runner: TestSuiteRunner): Any {
                     val earlyAo5Bpa: List<Int> = computeBpaAndWpa(listOf(500, 600, 700, 0, 0), "a", "333")
                     assertEqual(earlyAo5Bpa[0], 0)
                     assertEqual(earlyAo5Bpa[1], 0)
+
+                    // Mean of 3 early-solve projections work for FMC (hundredths of moves) and timed Mo3 (6x6/7x7)
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(23, 0, 0), "m", "333fm"), 2300)
+                    assertEqual(formatAttemptValue(2300, "333fm", true), "23.00")
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(23, 24, 0), "m", "333fm"), 2350)
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(23, -1, 0), "m", "333fm"), -1)
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(23, 24, 25), "m", "333fm"), 0)
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(12000, 13000, 0), "m", "666"), 12500)
+                    assertEqual(computeEarlySolveProjectedAvg(listOf(62000, 64050, 0), "m", "777"), 63000)
                 }
             },
             {
