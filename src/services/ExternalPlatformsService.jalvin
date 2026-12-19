@@ -163,8 +163,8 @@ fun parseWcaLiveHomeJson(json: Any, today: String): WcaLiveHomeBundle {
 
                 val bestVal: Int = jsonInt(resObj, "best", if (rType == "single") attRes else 0)
                 val avgVal: Int = jsonInt(resObj, "average", if (rType == "average") attRes else 0)
-                val sTag: String = if (rType == "single") tag else jsonStr(resObj, "singleRecordTag", "")
-                val aTag: String = if (rType == "average") tag else jsonStr(resObj, "averageRecordTag", "")
+                val sTag: String = if (rType == "single") tag else ""
+                val aTag: String = if (rType == "average") tag else ""
 
                 records = records.concat(
                     listOf(
@@ -1217,4 +1217,291 @@ fun fetchCubingChinaViaWebSocket(
         )
     )
     return wsPromise.then { bundle -> parseCubingChinaWsBundle(bundle, cubingChinaNumericId, eventId, roundCode) }
+}
+
+// =========================================================================
+// CubingChina Live Proxy (via Cloudflare Worker: /cubingchina endpoints)
+// =========================================================================
+
+data class CubingChinaProxyCompMeta(
+    val competitionId: Int,
+    val rounds: List<RoundInfo>,
+    val activeRoundId: String
+)
+
+fun mapCubingChinaRoundNum(roundCode: String, idx: Int, totalInEvent: Int): Int {
+    val c: String = roundCode.trim().toLowerCase()
+    if (c == "f" || c == "c") {
+        return if (totalInEvent > 0) totalInEvent else idx + 1
+    }
+    if (c == "1" || c == "d") {
+        return 1
+    }
+    if (c == "2" || c == "e") {
+        return 2
+    }
+    if (c == "3" || c == "g") {
+        return 3
+    }
+    val parsed: Int = parseInt(c, 10)
+    return if (!isNaN(parsed) && parsed > 0) parsed else idx + 1
+}
+
+fun parseCubingChinaProxyCompMeta(rawJson: Any): CubingChinaProxyCompMeta {
+    val compId: Int = jsonInt(rawJson, "competitionId", 0)
+    val rawEvents: Any = jsonArr(rawJson, "events")
+    val paramsObj: Any = jsonObj(rawJson, "params")
+    val activeEv: String = if (paramsObj != null) jsonStr(paramsObj, "e", "") else ""
+    val activeRdCode: String = if (paramsObj != null) jsonStr(paramsObj, "r", "") else ""
+    var activeRoundId: String = ""
+    var roundsOut: List<RoundInfo> = listOf()
+
+    if (rawEvents != null && compId > 0) {
+        var ei: Int = 0
+        while (ei < rawEvents.length) {
+            val evObj: Any = rawEvents[ei]
+            val evId: String = jsonStr(evObj, "i", "")
+            val rawRs: Any = jsonArr(evObj, "rs")
+            if (evId.length > 0 && rawRs != null) {
+                var ri: Int = 0
+                while (ri < rawRs.length) {
+                    val rObj: Any = rawRs[ri]
+                    val rCode: String = jsonStr(rObj, "i", "${ri + 1}")
+                    val fmtId: String = jsonStr(rObj, "f", "a")
+                    val rdNum: Int = mapCubingChinaRoundNum(rCode, ri, rawRs.length)
+                    val wcifId: String = "${evId}-r${rdNum}"
+                    val isClosed: Boolean = rObj["s"] == 1 || rObj["c"] == 1
+                    val isOpen: Boolean = !isClosed && (evId == activeEv && rCode == activeRdCode)
+                    val st: String = if (isClosed) "locked" else if (isOpen) "open" else "ready"
+                    if (evId == activeEv && rCode == activeRdCode) {
+                        activeRoundId = wcifId
+                    }
+                    roundsOut = roundsOut.concat(
+                        listOf(
+                            RoundInfo(
+                                id = wcifId,
+                                eventId = evId,
+                                roundNumber = rdNum,
+                                format = fmtId,
+                                state = st,
+                                totalCompetitors = jsonInt(rObj, "n", 0),
+                                completedCompetitors = if (isOpen || isClosed) 1 else 0,
+                                timeLimitCentiseconds = 0,
+                                cumulativeRoundIds = listOf(),
+                                cutoffAttempts = 0,
+                                cutoffResult = 0,
+                                linkedRounds = listOf(),
+                                participationSourceType = "registrations",
+                                advancementType = "",
+                                advancementLevel = 0,
+                                minCompetitorsToOpen = 0,
+                                externalRoundId = "ccws:${compId}:${evId}:${rCode}",
+                                displayName = ""
+                            )
+                        )
+                    )
+                    ri = ri + 1
+                }
+            }
+            ei = ei + 1
+        }
+    }
+
+    return CubingChinaProxyCompMeta(
+        competitionId = compId,
+        rounds = roundsOut,
+        activeRoundId = activeRoundId
+    )
+}
+
+fun parseCubingChinaProxyRecords(
+    rawJson: Any,
+    wcaCompId: String,
+    compName: String,
+    fallbackDate: String
+): List<NewResultHighlight> {
+    val usersObj: Any = jsonObj(rawJson, "users")
+    val usersMap: Any = if (usersObj != null) usersObj else JSON.parse("{}")
+    val rawRecs: Any = jsonArr(rawJson, "records")
+    var out: List<NewResultHighlight> = listOf()
+    val ts: String = if (fallbackDate.length > 0) fallbackDate else todayIsoDate()
+
+    if (rawRecs != null) {
+        var i: Int = 0
+        while (i < rawRecs.length) {
+            val r: Any = rawRecs[i]
+            val num: Int = jsonInt(r, "n", i + 1)
+            val u: Any = jsonObj(usersMap, "${num}")
+            val pName: String = jsonStr(u, "name", "Competitor #${num}")
+            val pWca: String = jsonStr(u, "wcaid", "")
+            val evId: String = jsonStr(r, "e", "333")
+            val rCode: String = jsonStr(r, "r", "1")
+            val fmtId: String = jsonStr(r, "f", "a")
+            val bestVal: Int = jsonInt(r, "b", 0)
+            val avgVal: Int = jsonInt(r, "a", 0)
+            val sTag: String = jsonStr(r, "sr", "")
+            val aTag: String = jsonStr(r, "ar", "")
+            val rdNum: Int = mapCubingChinaRoundNum(rCode, 0, 1)
+            val wcifId: String = "${evId}-r${rdNum}"
+
+            if (aTag.length > 0 && avgVal > 0) {
+                out = out.concat(
+                    listOf(
+                        NewResultHighlight(
+                            competitionId = "cc:${wcaCompId}",
+                            competitionName = compName,
+                            eventId = evId,
+                            roundId = wcifId,
+                            format = fmtId,
+                            competitorName = pName,
+                            countryIso2 = "CN",
+                            wcaId = pWca,
+                            registrationId = num,
+                            best = bestVal,
+                            average = avgVal,
+                            singleRecordTag = "",
+                            averageRecordTag = aTag,
+                            enteredAt = ts,
+                            kind = "record",
+                            source = "cubingchina",
+                            externalRoundId = wcifId,
+                            externalCompId = wcaCompId
+                        )
+                    )
+                )
+            }
+            if (sTag.length > 0 && bestVal > 0) {
+                out = out.concat(
+                    listOf(
+                        NewResultHighlight(
+                            competitionId = "cc:${wcaCompId}",
+                            competitionName = compName,
+                            eventId = evId,
+                            roundId = wcifId,
+                            format = fmtId,
+                            competitorName = pName,
+                            countryIso2 = "CN",
+                            wcaId = pWca,
+                            registrationId = num,
+                            best = bestVal,
+                            average = avgVal,
+                            singleRecordTag = sTag,
+                            averageRecordTag = "",
+                            enteredAt = ts,
+                            kind = "record",
+                            source = "cubingchina",
+                            externalRoundId = wcifId,
+                            externalCompId = wcaCompId
+                        )
+                    )
+                )
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
+fun trimTrailingSlash(url: String): String {
+    var s: String = url.trim()
+    while (s.length > 0 && s.endsWith("/")) {
+        s = s.substring(0, s.length - 1)
+    }
+    return s
+}
+
+fun fetchCubingChinaCompMetaViaProxy(proxyBaseUrl: String, alias: String): Any {
+    val base: String = trimTrailingSlash(proxyBaseUrl)
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val fetchFn: Any = g["fetch"]
+    if (base.length == 0 || alias.length == 0 || !isTruthy(fetchFn)) {
+        return PromiseCtor.resolve(null)
+    }
+    val encAlias: String = encodeURIComponent(alias)
+    val url: String = "${base}/cubingchina/comp/${encAlias}"
+    val req: Any = fetchFn(url)
+    val pJson: Any = req.then { res ->
+        if (!isTruthy(res) || res.ok != true) {
+            return null
+        }
+        return res.json()
+    }
+    val pParsed: Any = pJson.then { metaJson ->
+        if (!isTruthy(metaJson)) {
+            return null
+        }
+        return parseCubingChinaProxyCompMeta(metaJson)
+    }
+    return pParsed.catch { err -> null }
+}
+
+fun fetchCubingChinaLiveRecordsViaProxy(
+    proxyBaseUrl: String,
+    alias: String,
+    wcaCompId: String,
+    compName: String,
+    fallbackDate: String
+): Any {
+    val base: String = trimTrailingSlash(proxyBaseUrl)
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val fetchFn: Any = g["fetch"]
+    if (base.length == 0 || alias.length == 0 || !isTruthy(fetchFn)) {
+        return PromiseCtor.resolve(listOf<NewResultHighlight>())
+    }
+    val metaReq: Any = fetchCubingChinaCompMetaViaProxy(base, alias)
+    val pRecs: Any = metaReq.then { meta ->
+        if (!isTruthy(meta) || meta.competitionId <= 0) {
+            return listOf<NewResultHighlight>()
+        }
+        val recUrl: String = "${base}/cubingchina/records/${meta.competitionId}"
+        val recReq: Any = fetchFn(recUrl)
+        val pJson: Any = recReq.then { res ->
+            if (!isTruthy(res) || res.ok != true) {
+                return null
+            }
+            return res.json()
+        }
+        val pParsed: Any = pJson.then { recData ->
+            if (!isTruthy(recData)) {
+                return listOf<NewResultHighlight>()
+            }
+            return parseCubingChinaProxyRecords(recData, wcaCompId, compName, fallbackDate)
+        }
+        return pParsed.catch { err -> listOf<NewResultHighlight>() }
+    }
+    return pRecs.catch { err -> listOf<NewResultHighlight>() }
+}
+
+fun fetchCubingChinaLiveRoundViaProxy(
+    proxyBaseUrl: String,
+    cubingChinaNumericId: Int,
+    eventId: String,
+    roundCode: String
+): Any {
+    val base: String = trimTrailingSlash(proxyBaseUrl)
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val fetchFn: Any = g["fetch"]
+    if (base.length == 0 || cubingChinaNumericId <= 0 || eventId.length == 0 || roundCode.length == 0 || !isTruthy(fetchFn)) {
+        return PromiseCtor.resolve(null)
+    }
+    val encEv: String = encodeURIComponent(eventId)
+    val encRd: String = encodeURIComponent(roundCode)
+    val url: String = "${base}/cubingchina/round/${cubingChinaNumericId}/${encEv}/${encRd}"
+    val req: Any = fetchFn(url)
+    val pJson: Any = req.then { res ->
+        if (!isTruthy(res) || res.ok != true) {
+            return null
+        }
+        return res.json()
+    }
+    val pParsed: Any = pJson.then { bundle ->
+        if (!isTruthy(bundle)) {
+            return null
+        }
+        return parseCubingChinaWsBundle(bundle, cubingChinaNumericId, eventId, roundCode)
+    }
+    return pParsed.catch { err -> null }
 }

@@ -108,8 +108,55 @@ component fun EventIconBadge(eventId: String) {
     return jalvinCreateElement("img", props)
 }
 
+component fun CompetitorProjectedRankLine(metricRanks: Any, locale: String) {
+    if (metricRanks == null) {
+        return Box(modifier = Modifier.Default) {}
+    }
+    val wEntry: Any = metricRanks.world
+    val cEntry: Any = metricRanks.country
+    val iso2: String = if (metricRanks.countryIso2 != null) "${metricRanks.countryIso2}".toUpperCase() else ""
+    val hasWorld: Boolean = wEntry != null && wEntry.rank > 0
+    val hasCountry: Boolean = cEntry != null && cEntry.rank > 0 && iso2.length == 2
+    if (!hasWorld && !hasCountry) {
+        return Box(modifier = Modifier.Default) {}
+    }
+    val wDeltaText: String = if (hasWorld && wEntry.delta > 0) " ↑${wEntry.delta}" else ""
+    val wText: String = if (hasWorld) "${tr(locale, "world_rank_short")} #${wEntry.rank}${wDeltaText}" else ""
+    val cDeltaText: String = if (hasCountry && cEntry.delta > 0) " ↑${cEntry.delta}" else ""
+    val cText: String = if (hasCountry) "${iso2} #${cEntry.rank}${cDeltaText}" else ""
+    val showSep: Boolean = hasWorld && hasCountry
+
+    return Row(spacing = 4, verticalAlignment = "center", horizontalArrangement = "end", wrap = true) {
+        if (hasWorld) {
+            Text(
+                text = wText,
+                style = TextStyle.labelSmall,
+                color = "var(--accent, #1565C0)",
+                modifier = Modifier.Default.fontSize(11).fontWeight(600)
+            )
+        }
+        if (showSep) {
+            Text(
+                text = "·",
+                style = TextStyle.labelSmall,
+                color = "var(--text-faint, #9E9E9E)",
+                modifier = Modifier.Default.fontSize(11)
+            )
+        }
+        if (hasCountry) {
+            Text(
+                text = cText,
+                style = TextStyle.labelSmall,
+                color = "#059669",
+                modifier = Modifier.Default.fontSize(11).fontWeight(600)
+            )
+        }
+    }
+}
+
 component fun CompetitorRoundRow(
     res: LiveResultItem,
+    roundProjectedRanks: Any = null,
     rounds: List<RoundInfo>,
     isLastInCard: Boolean,
     locale: String,
@@ -145,6 +192,8 @@ component fun CompetitorRoundRow(
     val hasAvg: Boolean = res.average != 0
     val hasAvgTag: Boolean = res.averageRecordTag.length > 0
     val hasSingleTag: Boolean = res.singleRecordTag.length > 0
+    val avgMetricRanks: Any = if (roundProjectedRanks != null && roundProjectedRanks.hasAverage) roundProjectedRanks.average else null
+    val singleMetricRanks: Any = if (roundProjectedRanks != null && roundProjectedRanks.hasSingle) roundProjectedRanks.single else null
 
     return Row(
         modifier = Modifier
@@ -215,6 +264,9 @@ component fun CompetitorRoundRow(
                             modifier = Modifier.Default.fontWeight(700).fontSize(15)
                         )
                     }
+                    if (avgMetricRanks != null) {
+                        CompetitorProjectedRankLine(metricRanks = avgMetricRanks, locale = locale)
+                    }
                 }
             }
             Column(horizontalAlignment = "end", spacing = 1) {
@@ -237,6 +289,9 @@ component fun CompetitorRoundRow(
                         modifier = Modifier.Default.fontWeight(700).fontSize(15)
                     )
                 }
+                if (singleMetricRanks != null) {
+                    CompetitorProjectedRankLine(metricRanks = singleMetricRanks, locale = locale)
+                }
             }
         }
     }
@@ -244,6 +299,7 @@ component fun CompetitorRoundRow(
 
 component fun CompetitorEventCard(
     group: CompetitorEventResultGroup,
+    projectedRanksByRound: Any = null,
     rounds: List<RoundInfo>,
     locale: String,
     onJumpRound: (String) -> Unit
@@ -298,6 +354,7 @@ component fun CompetitorEventCard(
             for (idx in rowIndices) {
                 CompetitorRoundRow(
                     res = group.results[idx],
+                    roundProjectedRanks = if (projectedRanksByRound != null) projectedRanksByRound[group.results[idx].roundWcifId] else null,
                     rounds = rounds,
                     isLastInCard = idx == lastIdx,
                     locale = locale,
@@ -310,6 +367,7 @@ component fun CompetitorEventCard(
 
 component fun CompetitorPageView(
     person: Any,
+    projectedRanksByRound: Any = null,
     isLoading: Boolean,
     rounds: List<RoundInfo>,
     isMe: Boolean,
@@ -484,6 +542,7 @@ component fun CompetitorPageView(
                 for (grp in eventGroups) {
                     CompetitorEventCard(
                         group = grp,
+                        projectedRanksByRound = projectedRanksByRound,
                         rounds = rounds,
                         locale = locale,
                         onJumpRound = onJumpRound

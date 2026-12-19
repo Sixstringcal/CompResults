@@ -19,6 +19,7 @@ import src.utils.WcaEvents.formatDateRange
 import src.utils.WcaEvents.formatTimeAgo
 import src.utils.WcaEvents.roundStateLabel
 import src.utils.WcaEvents.recordTagBg
+import src.utils.WcaEvents.recordTagTier
 import src.utils.WcaEvents.isOfficialRecordTag
 import src.utils.WcaEvents.countLiveRounds
 import src.utils.WcaEvents.groupRoundsByEvent
@@ -33,14 +34,14 @@ fun runWcaEventsTests(runner: TestSuiteRunner): Any {
     return runSequential(
         listOf(
             {
-                runner.testSync("All 17 official WCA events have names, short labels, strict ordering, and accent colors") {
-                    val all17: List<String> = listOf(
+                runner.testSync("All 18 official WCA events (including FTO after sq1) have names, short labels, strict ordering, and accent colors") {
+                    val all18: List<String> = listOf(
                         "333", "222", "444", "555", "666", "777",
                         "333bf", "333fm", "333oh", "clock", "minx",
-                        "pyram", "skewb", "sq1", "444bf", "555bf", "333mbf"
+                        "pyram", "skewb", "sq1", "fto", "444bf", "555bf", "333mbf"
                     )
                     var prevRank: Int = 0
-                    for (id in all17) {
+                    for (id in all18) {
                         assertOk(eventName(id).length > 0, "Missing eventName for ${id}")
                         assertOk(eventShortName(id).length > 0, "Missing eventShortName for ${id}")
                         assertOk(eventAccentColor(id).startsWith("#"), "Invalid accent color for ${id}")
@@ -51,6 +52,15 @@ fun runWcaEventsTests(runner: TestSuiteRunner): Any {
                         assertOk(rank > prevRank, "Expected rank(${id})=${rank} > ${prevRank}")
                         prevRank = rank
                     }
+                    assertEqual(eventName("fto"), "Face Turning Octahedron")
+                    assertEqual(eventShortName("fto"), "FTO")
+                    assertEqual(eventRank("fto"), 15)
+                    assertOk(eventIconDataUri("fto", "#0284C7").includes("viewBox%3D'0%200%20500%20500'"), "FTO icon should use 500x500 official @cubing/icons SVG")
+                    assertEqual(recordTagTier("WR"), 0)
+                    assertEqual(recordTagTier("NAR"), 1)
+                    assertEqual(recordTagTier("OcR"), 1)
+                    assertEqual(recordTagTier("NR"), 2)
+                    assertEqual(recordTagTier("PR"), 3)
                 }
             },
             {

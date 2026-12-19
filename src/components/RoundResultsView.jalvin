@@ -191,8 +191,65 @@ component fun AttemptDetailChip(
     }
 }
 
+component fun ProjectedRankChipsRow(metricRanks: Any, locale: String) {
+    if (metricRanks == null) {
+        return Box(modifier = Modifier.Default) {}
+    }
+    val wEntry: Any = metricRanks.world
+    val cEntry: Any = metricRanks.country
+    val iso2: String = if (metricRanks.countryIso2 != null) "${metricRanks.countryIso2}".toUpperCase() else ""
+    val hasWorld: Boolean = wEntry != null && wEntry.rank > 0
+    val hasCountry: Boolean = cEntry != null && cEntry.rank > 0 && iso2.length == 2
+    if (!hasWorld && !hasCountry) {
+        return Box(modifier = Modifier.Default) {}
+    }
+    val wDeltaText: String = if (hasWorld && wEntry.delta > 0) " ↑${wEntry.delta}" else ""
+    val wLabel: String = if (hasWorld) "${tr(locale, "world_rank_short")} #${wEntry.rank}${wDeltaText}" else ""
+    val cDeltaText: String = if (hasCountry && cEntry.delta > 0) " ↑${cEntry.delta}" else ""
+    val cLabel: String = if (hasCountry) "${iso2} #${cEntry.rank}${cDeltaText}" else ""
+
+    return Row(spacing = 6, verticalAlignment = "center", wrap = true) {
+        if (hasWorld) {
+            Box(
+                modifier = Modifier
+                    .background("var(--accent-soft, #E3F2FD)")
+                    .border("1px solid var(--border, #BBDEFB)")
+                    .borderRadius(999)
+                    .padding("2px 7px")
+            ) {
+                Text(
+                    text = wLabel,
+                    style = TextStyle.labelSmall,
+                    color = "var(--accent, #1565C0)",
+                    modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                )
+            }
+        }
+        if (hasCountry) {
+            Box(
+                modifier = Modifier
+                    .background("rgba(5, 150, 105, 0.12)")
+                    .border("1px solid rgba(5, 150, 105, 0.35)")
+                    .borderRadius(999)
+                    .padding("2px 7px")
+            ) {
+                Row(spacing = 4, verticalAlignment = "center") {
+                    CountryFlag(iso2 = iso2, locale = locale, size = 12)
+                    Text(
+                        text = cLabel,
+                        style = TextStyle.labelSmall,
+                        color = "#059669",
+                        modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                    )
+                }
+            }
+        }
+    }
+}
+
 component fun ResultDetailModal(
     inspected: Any,
+    projectedRanks: Any = null,
     eventId: String,
     formatId: String,
     solveCount: Int,
@@ -236,6 +293,12 @@ component fun ResultDetailModal(
     val metaLine: String = if (competitor.wcaId.length > 0) "${competitor.wcaId} · #${competitor.registrantId}" else "${tr(locale, "newcomer")} · #${competitor.registrantId}"
     val hasRank: Boolean = rankNum > 0
     val hasIso: Boolean = competitor.countryIso2.length > 0
+    val avgMetricRanks: Any = if (projectedRanks != null && projectedRanks.hasAverage) projectedRanks.average else null
+    val singleMetricRanks: Any = if (projectedRanks != null && projectedRanks.hasSingle) projectedRanks.single else null
+    val hasAnyProjectedRank: Boolean = avgMetricRanks != null || singleMetricRanks != null
+    val isLiveOnlyRank: Boolean = (avgMetricRanks != null && (avgMetricRanks.world.isLiveOnly || avgMetricRanks.country.isLiveOnly)) ||
+        (singleMetricRanks != null && (singleMetricRanks.world.isLiveOnly || singleMetricRanks.country.isLiveOnly))
+    val rankNoteText: String = if (isLiveOnlyRank) tr(locale, "live_rank_note") else tr(locale, "projected_rank_note")
 
     val attemptIndices: Any = JSON.parse("[]")
     var idxI: Int = 0
@@ -346,6 +409,9 @@ component fun ResultDetailModal(
                                 modifier = Modifier.Default.fontSize(20).fontWeight(if (ranksByAvg) 700 else 600).className("result-detail-stat-value")
                             )
                         }
+                        if (avgMetricRanks != null) {
+                            ProjectedRankChipsRow(metricRanks = avgMetricRanks, locale = locale)
+                        }
                     }
                 }
             }
@@ -375,8 +441,20 @@ component fun ResultDetailModal(
                             modifier = Modifier.Default.fontSize(20).fontWeight(if (!ranksByAvg) 700 else 600).className("result-detail-stat-value")
                         )
                     }
+                    if (singleMetricRanks != null) {
+                        ProjectedRankChipsRow(metricRanks = singleMetricRanks, locale = locale)
+                    }
                 }
             }
+        }
+
+        if (hasAnyProjectedRank) {
+            Text(
+                text = rankNoteText,
+                style = TextStyle.bodySmall,
+                color = "var(--text-faint, #9E9E9E)",
+                modifier = Modifier.Default.fontSize(11)
+            )
         }
 
         // All Individual Solves
@@ -865,6 +943,7 @@ component fun RoundResultsView(
     selectedH2hMatchNumber: Int = 0,
     mobileH2hStage: String = "",
     inspectedResult: Any = null,
+    inspectedProjectedRanks: Any = null,
     showForecast: Boolean,
     autoRefresh: Boolean,
     lastUpdatedAt: String,
@@ -1239,6 +1318,7 @@ component fun RoundResultsView(
         if (inspectedResult != null) {
             ResultDetailModal(
                 inspected = inspectedResult,
+                projectedRanks = inspectedProjectedRanks,
                 eventId = payload.eventId,
                 formatId = payload.format,
                 solveCount = solveCount,

@@ -197,7 +197,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "Projections",
     "projections_on": "Projections: On (BPA/WPA)",
     "projections_off": "Projections: Off (BPA/WPA)",
-    "avg_projected": "Avg / Projected"
+    "avg_projected": "Avg / Projected",
+    "world_rank_short": "World",
+    "projected_rank_note": "Projected WCA rank (Top 1,000 + live)",
+    "live_rank_note": "Live rank across current results",
+    "single": "Single"
   },
   "es": {
     "competitions": "Competiciones",
@@ -335,7 +339,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "Proyecciones",
     "projections_on": "Proyecciones: Sí (BPA/WPA)",
     "projections_off": "Proyecciones: No (BPA/WPA)",
-    "avg_projected": "Prom / Proy."
+    "avg_projected": "Prom / Proy.",
+    "world_rank_short": "Mundo",
+    "projected_rank_note": "Ranking WCA proyectado (Top 1.000 + en vivo)",
+    "live_rank_note": "Ranking en vivo con resultados actuales",
+    "single": "Individual"
   },
   "zh": {
     "competitions": "比赛列表",
@@ -473,7 +481,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "预测排名",
     "projections_on": "预测排名：开启 (BPA/WPA)",
     "projections_off": "预测排名：关闭 (BPA/WPA)",
-    "avg_projected": "平均 / 预测"
+    "avg_projected": "平均 / 预测",
+    "world_rank_short": "世界",
+    "projected_rank_note": "预计WCA排名（前1000名 + 实时成绩）",
+    "live_rank_note": "当前实时成绩排名",
+    "single": "单次"
   },
   "fr": {
     "competitions": "Compétitions",
@@ -611,7 +623,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "Projections",
     "projections_on": "Projections : Activées (BPA/WPA)",
     "projections_off": "Projections : Désactivées (BPA/WPA)",
-    "avg_projected": "Moy / Proj."
+    "avg_projected": "Moy / Proj.",
+    "world_rank_short": "Monde",
+    "projected_rank_note": "Classement WCA projeté (Top 1 000 + direct)",
+    "live_rank_note": "Classement en direct sur les résultats actuels",
+    "single": "Simple"
   },
   "de": {
     "competitions": "Wettbewerbe",
@@ -749,7 +765,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "Prognosen",
     "projections_on": "Prognosen: Ein (BPA/WPA)",
     "projections_off": "Prognosen: Aus (BPA/WPA)",
-    "avg_projected": "Ø / Prognose"
+    "avg_projected": "Ø / Prognose",
+    "world_rank_short": "Welt",
+    "projected_rank_note": "Voraussichtlicher WCA-Rang (Top 1.000 + Live)",
+    "live_rank_note": "Live-Rang aus aktuellen Ergebnissen",
+    "single": "Einzel"
   },
   "pt": {
     "competitions": "Competições",
@@ -887,7 +907,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "Projeções",
     "projections_on": "Projeções: Ativadas (BPA/WPA)",
     "projections_off": "Projeções: Desativadas (BPA/WPA)",
-    "avg_projected": "Média / Proj."
+    "avg_projected": "Média / Proj.",
+    "world_rank_short": "Mundo",
+    "projected_rank_note": "Ranking WCA projetado (Top 1.000 + ao vivo)",
+    "live_rank_note": "Ranking ao vivo nos resultados atuais",
+    "single": "Simples"
   },
   "pl": {
     "competitions": "Zawody",
@@ -1025,7 +1049,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "Prognozy",
     "projections_on": "Prognozy: Włączone (BPA/WPA)",
     "projections_off": "Prognozy: Wyłączone (BPA/WPA)",
-    "avg_projected": "Śr. / Progn."
+    "avg_projected": "Śr. / Progn.",
+    "world_rank_short": "Świat",
+    "projected_rank_note": "Prognozowany ranking WCA (Top 1000 + na żywo)",
+    "live_rank_note": "Ranking na żywo z bieżących wyników",
+    "single": "Pojedynczy"
   },
   "ja": {
     "competitions": "大会一覧",
@@ -1163,7 +1191,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "予測順位",
     "projections_on": "予測順位: オン (BPA/WPA)",
     "projections_off": "予測順位: オフ (BPA/WPA)",
-    "avg_projected": "平均 / 予測"
+    "avg_projected": "平均 / 予測",
+    "world_rank_short": "世界",
+    "projected_rank_note": "WCA予想ランキング（上位1,000位 + ライブ）",
+    "live_rank_note": "現在のライブ結果に基づく順位",
+    "single": "単発"
   },
   "ko": {
     "competitions": "대회",
@@ -1301,7 +1333,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "예상 순위",
     "projections_on": "예상 순위: 켜짐 (BPA/WPA)",
     "projections_off": "예상 순위: 꺼짐 (BPA/WPA)",
-    "avg_projected": "평균 / 예상"
+    "avg_projected": "평균 / 예상",
+    "world_rank_short": "세계",
+    "projected_rank_note": "예상 WCA 순위 (상위 1,000 + 실시간)",
+    "live_rank_note": "현재 실시간 결과 기준 순위",
+    "single": "단일"
   },
   "ru": {
     "competitions": "Соревнования",
@@ -1439,7 +1475,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "Прогнозы",
     "projections_on": "Прогнозы: Вкл (BPA/WPA)",
     "projections_off": "Прогнозы: Выкл (BPA/WPA)",
-    "avg_projected": "Ср. / Прогноз"
+    "avg_projected": "Ср. / Прогноз",
+    "world_rank_short": "Мир",
+    "projected_rank_note": "Прогноз рейтинга WCA (Топ-1000 + онлайн)",
+    "live_rank_note": "Онлайн-рейтинг по текущим результатам",
+    "single": "Единичная"
   },
   "it": {
     "competitions": "Competizioni",
@@ -1577,7 +1617,11 @@ val TRANSLATIONS: Any = JSON.parse("""{
     "projections": "Proiezioni",
     "projections_on": "Proiezioni: Attive (BPA/WPA)",
     "projections_off": "Proiezioni: Disattive (BPA/WPA)",
-    "avg_projected": "Media / Proiez."
+    "avg_projected": "Media / Proiez.",
+    "world_rank_short": "Mondo",
+    "projected_rank_note": "Classifica WCA prevista (Top 1.000 + live)",
+    "live_rank_note": "Classifica live dai risultati attuali",
+    "single": "Singolo"
   }
 }""")
 

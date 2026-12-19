@@ -358,7 +358,7 @@ fun runScoretakingAndPublicViewTests(runner: TestSuiteRunner): Any {
             {
                 runner.testSync("Tab/Person hash routing, My Results detection, WCA profile URL, onsite link, and FTO uppercase work cleanly") {
                     assertEqual(eventShortName("fto"), "FTO")
-                    assertEqual(eventName("fto"), "FTO")
+                    assertEqual(eventName("fto"), "Face Turning Octahedron")
                     assertEqual(eventShortName("kilo"), "KILO")
                     assertEqual(wcaPersonProfileUrl("2014NIEL03"), "https://www.worldcubeassociation.org/persons/2014NIEL03")
                     assertEqual(wcaOnsiteRegistrationUrl("MyComp2026"), "https://www.worldcubeassociation.org/competitions/MyComp2026/registrations/add")

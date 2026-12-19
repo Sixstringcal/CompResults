@@ -1,0 +1,412 @@
+import @jalvin/runtime.listOf
+import src.models.WcaModels.NewResultHighlight
+import src.utils.WcaEvents.isOfficialRecordTag
+import src.utils.WcaEvents.recordTagTier
+import src.utils.WcaFormat.compareSingles
+
+fun extractRecordDayKey(enteredAt: String): String {
+    if (enteredAt == null) {
+        return ""
+    }
+    val s: String = "${enteredAt}".trim()
+    if (s.length >= 10 && s.charAt(4) == "-" && s.charAt(7) == "-") {
+        return s.substring(0, 10)
+    }
+    return ""
+}
+
+fun continentTagForId(continentId: String): String {
+    return when (continentId) {
+        "_Africa" -> "AfR"
+        "_Asia" -> "AsR"
+        "_Europe" -> "ER"
+        "_North America" -> "NAR"
+        "_Oceania" -> "OcR"
+        "_South America" -> "SAR"
+        else -> "CR"
+    }
+}
+
+fun continentIdFromTag(tag: String): String {
+    val u: String = if (tag != null) "${tag}".trim().toUpperCase() else ""
+    return when (u) {
+        "AFR" -> "_Africa"
+        "ASR" -> "_Asia"
+        "ER" -> "_Europe"
+        "NAR" -> "_North America"
+        "OCR" -> "_Oceania"
+        "SAR" -> "_South America"
+        else -> ""
+    }
+}
+
+fun hasObj(v: Any): Boolean {
+    val g: Any = globalThis
+    val toBool: Any = g["Boolean"]
+    return toBool(v) == true
+}
+
+fun lookupContinentId(iso2: String, existingTag: String, globalSnapshot: Any): String {
+    val fromTag: String = continentIdFromTag(existingTag)
+    if (fromTag.length > 0) {
+        return fromTag
+    }
+    val cleanIso: String = if (iso2 != null) "${iso2}".trim().toUpperCase() else ""
+    if (cleanIso.length == 2 && hasObj(globalSnapshot) && hasObj(globalSnapshot["isoMap"])) {
+        val info: Any = globalSnapshot["isoMap"][cleanIso]
+        if (hasObj(info) && hasObj(info["continentId"])) {
+            return "${info["continentId"]}"
+        }
+    }
+    return ""
+}
+
+fun lookupWcaCountryId(iso2: String, globalSnapshot: Any): String {
+    val cleanIso: String = if (iso2 != null) "${iso2}".trim().toUpperCase() else ""
+    if (cleanIso.length == 2 && hasObj(globalSnapshot) && hasObj(globalSnapshot["isoMap"])) {
+        val info: Any = globalSnapshot["isoMap"][cleanIso]
+        if (hasObj(info) && hasObj(info["id"])) {
+            return "${info["id"]}"
+        }
+    }
+    return ""
+}
+
+fun lookupSnapshotRecordVal(
+    globalSnapshot: Any,
+    scope: String,
+    scopeKey: String,
+    eventId: String,
+    isAverage: Boolean
+): Int {
+    if (!hasObj(globalSnapshot) || !hasObj(globalSnapshot["records"])) {
+        return 0
+    }
+    val recData: Any = globalSnapshot["records"]
+    val kindKey: String = if (isAverage) "average" else "single"
+    if (scope == "world") {
+        val wObj: Any = recData["world_records"]
+        if (hasObj(wObj) && hasObj(wObj[eventId]) && hasObj(wObj[eventId][kindKey])) {
+            return wObj[eventId][kindKey]
+        }
+        return 0
+    }
+    if (scope == "continent" && scopeKey.length > 0) {
+        val cObj: Any = recData["continental_records"]
+        if (hasObj(cObj) && hasObj(cObj[scopeKey]) && hasObj(cObj[scopeKey][eventId]) && hasObj(cObj[scopeKey][eventId][kindKey])) {
+            return cObj[scopeKey][eventId][kindKey]
+        }
+        return 0
+    }
+    if (scope == "country" && scopeKey.length > 0) {
+        val nObj: Any = recData["national_records"]
+        if (hasObj(nObj) && hasObj(nObj[scopeKey]) && hasObj(nObj[scopeKey][eventId]) && hasObj(nObj[scopeKey][eventId][kindKey])) {
+            return nObj[scopeKey][eventId][kindKey]
+        }
+        return 0
+    }
+    return 0
+}
+
+fun updateMinMap(mapObj: Any, key: String, valInt: Int) {
+    if (valInt <= 0 || key.length == 0) {
+        return
+    }
+    val cur: Any = mapObj[key]
+    if (!hasObj(cur) || compareSingles(valInt, cur) < 0) {
+        mapObj[key] = valInt
+    }
+}
+
+fun bestRecordTierForHighlight(h: NewResultHighlight): Int {
+    val tAvg: Int = recordTagTier(h.averageRecordTag)
+    val tBest: Int = recordTagTier(h.singleRecordTag)
+    return if (tAvg < tBest) tAvg else tBest
+}
+
+fun compareRecordHighlightsByTierAndTime(a: NewResultHighlight, b: NewResultHighlight): Int {
+    val aRec: Int = if (a.kind == "record") 0 else 1
+    val bRec: Int = if (b.kind == "record") 0 else 1
+    if (aRec != bRec) {
+        return aRec - bRec
+    }
+    if (a.kind == "record") {
+        val aTier: Int = bestRecordTierForHighlight(a)
+        val bTier: Int = bestRecordTierForHighlight(b)
+        if (aTier != bTier) {
+            return aTier - bTier
+        }
+    }
+    return b.enteredAt.localeCompare(a.enteredAt)
+}
+
+fun reconcileSingleMetricTag(
+    origTag: String,
+    value: Int,
+    eventId: String,
+    isAverage: Boolean,
+    countryIso2: String,
+    dayKey: String,
+    isLiveDay: Boolean,
+    dayBestWr: Any,
+    dayBestCr: Any,
+    dayBestNr: Any,
+    prevDaysWr: Any,
+    prevDaysCr: Any,
+    prevDaysNr: Any,
+    globalSnapshot: Any
+): String {
+    if (!isOfficialRecordTag(origTag) || value <= 0) {
+        return ""
+    }
+    val kindKey: String = if (isAverage) "avg" else "sgl"
+    val metricKey: String = "${eventId}|${kindKey}"
+    val origTier: Int = recordTagTier(origTag)
+    val cleanIso: String = if (countryIso2 != null) "${countryIso2}".trim().toUpperCase() else ""
+    val contId: String = lookupContinentId(cleanIso, origTag, globalSnapshot)
+    val contMetricKey: String = if (contId.length > 0) "${contId}|${metricKey}" else ""
+    val natMetricKey: String = if (cleanIso.length > 0) "${cleanIso}|${metricKey}" else ""
+
+    // 1. Check WR eligibility (if originally tagged WR)
+    if (origTier == 0) {
+        val dWr: Any = dayBestWr[metricKey]
+        val prevWr: Any = prevDaysWr[metricKey]
+        val dbWr: Int = if (isLiveDay) lookupSnapshotRecordVal(globalSnapshot, "world", "", eventId, isAverage) else 0
+        val beatsOrTiesDay: Boolean = !hasObj(dWr) || compareSingles(value, dWr) <= 0
+        val beatsOrTiesPrev: Boolean = !hasObj(prevWr) || compareSingles(value, prevWr) <= 0
+        val beatsOrTiesDb: Boolean = dbWr <= 0 || compareSingles(value, dbWr) <= 0
+        if (beatsOrTiesDay && beatsOrTiesPrev && beatsOrTiesDb) {
+            return "WR"
+        }
+    }
+
+    // 2. Check CR eligibility (originally WR downgraded, or originally CR)
+    if (origTier <= 1) {
+        if (contMetricKey.length > 0) {
+            val dCr: Any = dayBestCr[contMetricKey]
+            val prevCr: Any = prevDaysCr[contMetricKey]
+            val dbCr: Int = if (isLiveDay) lookupSnapshotRecordVal(globalSnapshot, "continent", contId, eventId, isAverage) else 0
+            val beatsOrTiesDayCr: Boolean = !hasObj(dCr) || compareSingles(value, dCr) <= 0
+            val beatsOrTiesPrevCr: Boolean = !hasObj(prevCr) || compareSingles(value, prevCr) <= 0
+            val beatsOrTiesDbCr: Boolean = dbCr <= 0 || compareSingles(value, dbCr) <= 0
+            if (beatsOrTiesDayCr && beatsOrTiesPrevCr && beatsOrTiesDbCr) {
+                return if (origTier == 1) origTag else continentTagForId(contId)
+            }
+        } else if (origTier == 1) {
+            // Unknown continent mapping — preserve existing CR tag unless beaten in same country/day
+            return origTag
+        }
+    }
+
+    // 3. Check NR eligibility (originally WR/CR downgraded, or originally NR)
+    if (origTier <= 2 && natMetricKey.length > 0) {
+        val dNr: Any = dayBestNr[natMetricKey]
+        val prevNr: Any = prevDaysNr[natMetricKey]
+        val wcaCountryId: String = lookupWcaCountryId(cleanIso, globalSnapshot)
+        val dbNr: Int = if (isLiveDay && wcaCountryId.length > 0) lookupSnapshotRecordVal(globalSnapshot, "country", wcaCountryId, eventId, isAverage) else 0
+        val beatsOrTiesDayNr: Boolean = !hasObj(dNr) || compareSingles(value, dNr) <= 0
+        val beatsOrTiesPrevNr: Boolean = !hasObj(prevNr) || compareSingles(value, prevNr) <= 0
+        val beatsOrTiesDbNr: Boolean = dbNr <= 0 || compareSingles(value, dbNr) <= 0
+        if (beatsOrTiesDayNr && beatsOrTiesPrevNr && beatsOrTiesDbNr) {
+            return "NR"
+        }
+    }
+
+    return ""
+}
+
+// Reconciles cross-platform records (WCA DB + WCA Live + ILR + CubingChina) respecting
+// official WCA end-of-day record rules (Reg 9i):
+// - Same calendar date: only the fastest holder(s) (including ties) keep WR/CR/NR; slower breaks
+//   on that same day are downgraded (WR -> CR -> NR -> dropped).
+// - Different calendar dates: a record that held at the end of an earlier day stays valid even if
+//   beaten on a later date, while a later date must beat or tie the earlier end-of-day record.
+fun reconcileCrossPlatformRecords(
+    highlights: List<NewResultHighlight>,
+    globalSnapshot: Any,
+    todayIsoDate: String
+): List<NewResultHighlight> {
+    var podiumsOut: List<NewResultHighlight> = listOf()
+    var recordItems: List<NewResultHighlight> = listOf()
+    val byDay: Any = JSON.parse("{}")
+    var dayKeys: List<String> = listOf()
+
+    for (h in highlights) {
+        if (h.kind == "podium") {
+            podiumsOut = podiumsOut.concat(listOf(h))
+        } else if (h.kind == "record") {
+            recordItems = recordItems.concat(listOf(h))
+            val dkRaw: String = extractRecordDayKey(h.enteredAt)
+            val dk: String = if (dkRaw.length > 0) dkRaw else if (todayIsoDate.length > 0) todayIsoDate else "9999-99-99"
+            if (!byDay.hasOwnProperty(dk)) {
+                byDay[dk] = listOf<NewResultHighlight>()
+                dayKeys = dayKeys.concat(listOf(dk))
+            }
+            val existingDayList: List<NewResultHighlight> = byDay[dk]
+            byDay[dk] = existingDayList.concat(listOf(h))
+        }
+    }
+
+    if (recordItems.length == 0) {
+        return podiumsOut
+    }
+
+    // Sort calendar dates chronologically (oldest -> newest)
+    val sortedDays: List<String> = dayKeys.slice().sort { a, b -> a.localeCompare(b) }
+    val prevDaysWr: Any = JSON.parse("{}")
+    val prevDaysCr: Any = JSON.parse("{}")
+    val prevDaysNr: Any = JSON.parse("{}")
+
+    var reconciledRecords: List<NewResultHighlight> = listOf()
+
+    for (dayKey in sortedDays) {
+        val dayItems: List<NewResultHighlight> = byDay[dayKey]
+        val isLiveDay: Boolean = todayIsoDate.length == 0 || dayKey >= todayIsoDate
+
+        // First pass on this day: find the fastest valid values across ALL platforms for WR, CR, NR
+        val dayBestWr: Any = JSON.parse("{}")
+        val dayBestCr: Any = JSON.parse("{}")
+        val dayBestNr: Any = JSON.parse("{}")
+
+        for (item in dayItems) {
+            val cleanIso: String = if (item.countryIso2 != null) "${item.countryIso2}".trim().toUpperCase() else ""
+            if (item.best > 0) {
+                val sKey: String = "${item.eventId}|sgl"
+                updateMinMap(dayBestWr, sKey, item.best)
+                val sCont: String = lookupContinentId(cleanIso, item.singleRecordTag, globalSnapshot)
+                if (sCont.length > 0) {
+                    updateMinMap(dayBestCr, "${sCont}|${sKey}", item.best)
+                }
+                if (cleanIso.length > 0) {
+                    updateMinMap(dayBestNr, "${cleanIso}|${sKey}", item.best)
+                }
+            }
+            if (item.average > 0 && item.format != "h" && item.eventId != "333mbf") {
+                val aKey: String = "${item.eventId}|avg"
+                updateMinMap(dayBestWr, aKey, item.average)
+                val aCont: String = lookupContinentId(cleanIso, item.averageRecordTag, globalSnapshot)
+                if (aCont.length > 0) {
+                    updateMinMap(dayBestCr, "${aCont}|${aKey}", item.average)
+                }
+                if (cleanIso.length > 0) {
+                    updateMinMap(dayBestNr, "${cleanIso}|${aKey}", item.average)
+                }
+            }
+        }
+
+        // Second pass on this day: reconcile each highlight's single & average tags
+        for (item in dayItems) {
+            val newSingleTag: String = reconcileSingleMetricTag(
+                origTag = item.singleRecordTag,
+                value = item.best,
+                eventId = item.eventId,
+                isAverage = false,
+                countryIso2 = item.countryIso2,
+                dayKey = dayKey,
+                isLiveDay = isLiveDay,
+                dayBestWr = dayBestWr,
+                dayBestCr = dayBestCr,
+                dayBestNr = dayBestNr,
+                prevDaysWr = prevDaysWr,
+                prevDaysCr = prevDaysCr,
+                prevDaysNr = prevDaysNr,
+                globalSnapshot = globalSnapshot
+            )
+            val newAvgTag: String = reconcileSingleMetricTag(
+                origTag = item.averageRecordTag,
+                value = item.average,
+                eventId = item.eventId,
+                isAverage = true,
+                countryIso2 = item.countryIso2,
+                dayKey = dayKey,
+                isLiveDay = isLiveDay,
+                dayBestWr = dayBestWr,
+                dayBestCr = dayBestCr,
+                dayBestNr = dayBestNr,
+                prevDaysWr = prevDaysWr,
+                prevDaysCr = prevDaysCr,
+                prevDaysNr = prevDaysNr,
+                globalSnapshot = globalSnapshot
+            )
+
+            if (newAvgTag.length > 0) {
+                reconciledRecords = reconciledRecords.concat(
+                    listOf(
+                        NewResultHighlight(
+                            competitionId = item.competitionId,
+                            competitionName = item.competitionName,
+                            eventId = item.eventId,
+                            roundId = item.roundId,
+                            format = item.format,
+                            competitorName = item.competitorName,
+                            countryIso2 = item.countryIso2,
+                            wcaId = item.wcaId,
+                            registrationId = item.registrationId,
+                            best = item.best,
+                            average = item.average,
+                            singleRecordTag = "",
+                            averageRecordTag = newAvgTag,
+                            enteredAt = item.enteredAt,
+                            kind = item.kind,
+                            source = item.source,
+                            externalRoundId = item.externalRoundId,
+                            externalCompId = item.externalCompId
+                        )
+                    )
+                )
+            }
+            if (newSingleTag.length > 0) {
+                reconciledRecords = reconciledRecords.concat(
+                    listOf(
+                        NewResultHighlight(
+                            competitionId = item.competitionId,
+                            competitionName = item.competitionName,
+                            eventId = item.eventId,
+                            roundId = item.roundId,
+                            format = item.format,
+                            competitorName = item.competitorName,
+                            countryIso2 = item.countryIso2,
+                            wcaId = item.wcaId,
+                            registrationId = item.registrationId,
+                            best = item.best,
+                            average = item.average,
+                            singleRecordTag = newSingleTag,
+                            averageRecordTag = "",
+                            enteredAt = item.enteredAt,
+                            kind = item.kind,
+                            source = item.source,
+                            externalRoundId = item.externalRoundId,
+                            externalCompId = item.externalCompId
+                        )
+                    )
+                )
+            }
+        }
+
+        // End of day D: fold day D's winning values into prevDays* so day D+1 must beat or tie them
+        val g: Any = globalThis
+        val wrKeys: Any = g["Object"].keys(dayBestWr)
+        var wi: Int = 0
+        while (wi < wrKeys.length) {
+            val k: String = "${wrKeys[wi]}"
+            updateMinMap(prevDaysWr, k, dayBestWr[k])
+            wi = wi + 1
+        }
+        val crKeys: Any = g["Object"].keys(dayBestCr)
+        var ci: Int = 0
+        while (ci < crKeys.length) {
+            val k: String = "${crKeys[ci]}"
+            updateMinMap(prevDaysCr, k, dayBestCr[k])
+            ci = ci + 1
+        }
+        val nrKeys: Any = g["Object"].keys(dayBestNr)
+        var ni: Int = 0
+        while (ni < nrKeys.length) {
+            val k: String = "${nrKeys[ni]}"
+            updateMinMap(prevDaysNr, k, dayBestNr[k])
+            ni = ni + 1
+        }
+    }
+
+    return reconciledRecords.concat(podiumsOut)
+}

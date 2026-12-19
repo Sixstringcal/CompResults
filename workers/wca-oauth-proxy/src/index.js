@@ -32,14 +32,134 @@ function corsHeadersFor(origin, allowedOrigins) {
   return { headers, isAllowed };
 }
 
-function jsonResponse(body, status, extraHeaders = {}) {
+function jsonResponse(body, status, extraHeaders = {}, cacheControl = "no-store") {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
+      "Cache-Control": cacheControl,
       ...extraHeaders,
     },
+  });
+}
+
+function decodeHtmlEntities(str) {
+  return String(str || "")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#34;/g, "\"")
+    .replace(/&#039;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+function extractHtmlAttr(tagHtml, attrName) {
+  const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i");
+  const m = tagHtml.match(re);
+  if (!m) return "";
+  return decodeHtmlEntities(m[1] !== undefined ? m[1] : m[2] || "");
+}
+
+export function parseCubingChinaLiveHtml(html) {
+  const raw = String(html || "");
+  const containerMatch = raw.match(/<[^>]*\bid\s*=\s*(?:"live-container"|'live-container')[^>]*>/i);
+  if (!containerMatch) {
+    return null;
+  }
+  const tag = containerMatch[0];
+  const compIdRaw = extractHtmlAttr(tag, "data-c");
+  const competitionId = Number.parseInt(compIdRaw, 10);
+  if (!Number.isFinite(competitionId) || competitionId <= 0) {
+    return null;
+  }
+  let events = [];
+  let params = null;
+  const eventsRaw = extractHtmlAttr(tag, "data-events");
+  if (eventsRaw) {
+    try {
+      events = JSON.parse(eventsRaw);
+    } catch {
+      events = [];
+    }
+  }
+  const paramsRaw = extractHtmlAttr(tag, "data-params");
+  if (paramsRaw) {
+    try {
+      params = JSON.parse(paramsRaw);
+    } catch {
+      params = null;
+    }
+  }
+  return { competitionId, events, params };
+}
+
+async function queryCubingChinaWs(fetchImpl, competitionId, actionMsg, expectedType, timeoutMs = 8000) {
+  const wsResp = await fetchImpl("https://cubing.com/ws", {
+    headers: {
+      Upgrade: "websocket",
+      "User-Agent": "CompResults-Proxy/1.0",
+    },
+  });
+  const ws = wsResp?.webSocket;
+  if (!ws) {
+    throw new Error(`CubingChina WebSocket upgrade failed (HTTP ${wsResp?.status || 0})`);
+  }
+  ws.accept();
+
+  return await new Promise((resolve, reject) => {
+    let done = false;
+    let users = {};
+    let payload = null;
+    const finish = (err, val) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try {
+        ws.close(1000, "done");
+      } catch {}
+      if (err) reject(err);
+      else resolve(val);
+    };
+
+    const timer = setTimeout(() => {
+      finish(new Error("Timed out waiting for CubingChina WebSocket response"));
+    }, timeoutMs);
+
+    ws.addEventListener("message", (ev) => {
+      try {
+        const msg = JSON.parse(String(ev?.data || ""));
+        if (msg?.type === "users" && msg?.result && typeof msg.result === "object") {
+          users = msg.result;
+        }
+        if (msg?.type === expectedType) {
+          payload = msg?.result ?? [];
+          finish(null, { users, payload });
+        }
+      } catch {}
+    });
+
+    ws.addEventListener("error", () => {
+      finish(new Error("CubingChina WebSocket error"));
+    });
+
+    ws.addEventListener("close", () => {
+      if (!done) {
+        if (payload !== null) {
+          finish(null, { users, payload });
+        } else {
+          finish(new Error("CubingChina WebSocket closed before response"));
+        }
+      }
+    });
+
+    try {
+      ws.send(JSON.stringify({ type: "competition", competitionId }));
+      ws.send(JSON.stringify(actionMsg));
+    } catch (err) {
+      finish(err);
+    }
   });
 }
 
@@ -119,10 +239,140 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch) {
         ok: true,
         service: "compresults-wca-oauth",
         configured: Boolean((env.WCA_CLIENT_ID || "").trim() && (env.WCA_CLIENT_SECRET || "").trim()),
+        cubingChinaProxy: true,
       },
       200,
       corsHeaders
     );
+  }
+
+  // CubingChina live competition metadata & WebSocket JSON proxy (GET)
+  if (request.method === "GET" && url.pathname.startsWith("/cubingchina/")) {
+    if (!isAllowed) {
+      return jsonResponse(
+        { error: "forbidden_origin", error_description: "Origin is missing or not in ALLOWED_ORIGINS." },
+        403,
+        corsHeaders
+      );
+    }
+
+    const compMatch = url.pathname.match(/^\/cubingchina\/comp\/([A-Za-z0-9_-]{2,80})$/);
+    if (compMatch) {
+      const alias = compMatch[1];
+      try {
+        const htmlRes = await fetchImpl(`https://cubing.com/live/${encodeURIComponent(alias)}`, {
+          method: "GET",
+          headers: {
+            Accept: "text/html,application/xhtml+xml",
+            "User-Agent": "CompResults-Proxy/1.0",
+          },
+        });
+        if (!htmlRes.ok) {
+          return jsonResponse(
+            { error: "cubingchina_upstream_error", error_description: `CubingChina returned HTTP ${htmlRes.status}` },
+            htmlRes.status === 404 ? 404 : 502,
+            corsHeaders
+          );
+        }
+        const html = await htmlRes.text();
+        const parsed = parseCubingChinaLiveHtml(html);
+        if (!parsed) {
+          return jsonResponse(
+            { error: "cubingchina_not_live", error_description: "Live container metadata not found on CubingChina page." },
+            404,
+            corsHeaders
+          );
+        }
+        return jsonResponse(
+          {
+            ok: true,
+            alias,
+            competitionId: parsed.competitionId,
+            events: parsed.events,
+            params: parsed.params,
+          },
+          200,
+          corsHeaders,
+          "public, max-age=30"
+        );
+      } catch (err) {
+        return jsonResponse(
+          { error: "cubingchina_network_error", error_description: String(err?.message || err) },
+          502,
+          corsHeaders
+        );
+      }
+    }
+
+    const recMatch = url.pathname.match(/^\/cubingchina\/records\/(\d{1,8})$/);
+    if (recMatch) {
+      const compId = Number.parseInt(recMatch[1], 10);
+      try {
+        const { users, payload } = await queryCubingChinaWs(
+          fetchImpl,
+          compId,
+          { type: "result", action: "record" },
+          "record.all"
+        );
+        return jsonResponse(
+          {
+            ok: true,
+            competitionId: compId,
+            users,
+            records: Array.isArray(payload) ? payload : [],
+          },
+          200,
+          corsHeaders,
+          "public, max-age=15"
+        );
+      } catch (err) {
+        return jsonResponse(
+          { error: "cubingchina_ws_error", error_description: String(err?.message || err) },
+          502,
+          corsHeaders
+        );
+      }
+    }
+
+    const roundMatch = url.pathname.match(/^\/cubingchina\/round\/(\d{1,8})\/([a-z0-9]{2,12})\/([a-z0-9]{1,8})$/);
+    if (roundMatch) {
+      const compId = Number.parseInt(roundMatch[1], 10);
+      const eventId = roundMatch[2];
+      const roundCode = roundMatch[3];
+      try {
+        const { users, payload } = await queryCubingChinaWs(
+          fetchImpl,
+          compId,
+          {
+            type: "result",
+            action: "fetch",
+            params: { event: eventId, round: roundCode, filter: "all" },
+          },
+          "result.all"
+        );
+        return jsonResponse(
+          {
+            ok: true,
+            competitionId: compId,
+            event: eventId,
+            round: roundCode,
+            users,
+            results: Array.isArray(payload) ? payload : [],
+          },
+          200,
+          corsHeaders,
+          "public, max-age=10"
+        );
+      } catch (err) {
+        return jsonResponse(
+          { error: "cubingchina_ws_error", error_description: String(err?.message || err) },
+          502,
+          corsHeaders
+        );
+      }
+    }
+
+    return jsonResponse({ error: "not_found" }, 404, corsHeaders);
   }
 
   if (request.method !== "POST") {

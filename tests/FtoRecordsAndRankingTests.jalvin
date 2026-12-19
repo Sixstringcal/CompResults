@@ -1,0 +1,271 @@
+import @jalvin/runtime.listOf
+import tests.TestHarness.TestSuiteRunner
+import tests.TestHarness.assertOk
+import tests.TestHarness.assertEqual
+import tests.TestHarness.runSequential
+import src.models.WcaModels.NewResultHighlight
+import src.services.WcaRankingService.LiveRankingSample
+import src.services.WcaRankingService.ProjectedRankEntry
+import src.services.WcaRankingService.computeProjectedRank
+import src.services.WcaRankingService.clearRankingCaches
+import src.services.WcaRankingService.recordLiveRankingSample
+import src.services.WcaRankingService.getLiveRankingSamples
+import src.utils.WcaRecordReconciler.reconcileCrossPlatformRecords
+import src.utils.WcaRecordReconciler.compareRecordHighlightsByTierAndTime
+import src.services.ExternalPlatformsService.parseCubingChinaProxyCompMeta
+import src.services.ExternalPlatformsService.parseCubingChinaProxyRecords
+import src.services.ExternalPlatformsService.CubingChinaProxyCompMeta
+
+fun mkRec(
+    source: String,
+    compId: String,
+    eventId: String,
+    name: String,
+    iso2: String,
+    best: Int,
+    avg: Int,
+    sTag: String,
+    aTag: String,
+    enteredAt: String
+): NewResultHighlight {
+    return NewResultHighlight(
+        competitionId = compId,
+        competitionName = compId,
+        eventId = eventId,
+        roundId = "${eventId}-r1",
+        format = "a",
+        competitorName = name,
+        countryIso2 = iso2,
+        wcaId = "",
+        registrationId = 1,
+        best = best,
+        average = avg,
+        singleRecordTag = sTag,
+        averageRecordTag = aTag,
+        enteredAt = enteredAt,
+        kind = "record",
+        source = source,
+        externalRoundId = "${eventId}-r1",
+        externalCompId = compId
+    )
+}
+
+fun runFtoRecordsAndRankingTests(runner: TestSuiteRunner): Any {
+    return runSequential(
+        listOf(
+            {
+                runner.testSync("PR ranking computes exact rank, delta, ties, live collision overlay, Top-1000 cutoff, and Day-1 FTO live-only rank") {
+                    val officialWorld: Any = JSON.parse("""{
+                      "pagination": {"page": 1, "size": 5},
+                      "total": 5000,
+                      "items": [
+                        {"personId": "2019WANY36", "best": 400, "rank": {"world": 1, "country": 1}},
+                        {"personId": "2023GENG02", "best": 450, "rank": {"world": 2, "country": 2}},
+                        {"personId": "2022TEST03", "best": 500, "rank": {"world": 3, "country": 1}},
+                        {"personId": "2022TEST04", "best": 550, "rank": {"world": 4, "country": 2}},
+                        {"personId": "2022TEST05", "best": 600, "rank": {"world": 5, "country": 3}}
+                      ]
+                    }""")
+
+                    // Competitor #5 improves from 6.00 -> 4.40 => becomes World #2 with delta +3
+                    val rImproved: ProjectedRankEntry = computeProjectedRank(
+                        rankData = officialWorld,
+                        liveSamples = listOf(),
+                        value = 440,
+                        wcaId = "2022TEST05",
+                        personName = "Cuber Five",
+                        countryIso2 = "US",
+                        filterCountryIso2 = ""
+                    )
+                    assertEqual(rImproved.rank, 2, "4.40 beats #2 (4.50) -> rank #2")
+                    assertEqual(rImproved.prevRank, 5)
+                    assertEqual(rImproved.delta, 3)
+                    assertEqual(rImproved.isLiveOnly, false)
+
+                    // Collision: another live competitor ALREADY got 4.30 today, so 4.40 becomes #3 instead of colliding at #2
+                    val liveCollision: List<LiveRankingSample> = listOf(
+                        LiveRankingSample(personKey = "2024FAST01", wcaId = "2024FAST01", countryIso2 = "CN", value = 430),
+                        LiveRankingSample(personKey = "2022TEST05", wcaId = "2022TEST05", countryIso2 = "US", value = 440)
+                    )
+                    val rWithCollision: ProjectedRankEntry = computeProjectedRank(
+                        rankData = officialWorld,
+                        liveSamples = liveCollision,
+                        value = 440,
+                        wcaId = "2022TEST05",
+                        personName = "Cuber Five",
+                        countryIso2 = "US",
+                        filterCountryIso2 = ""
+                    )
+                    assertEqual(rWithCollision.rank, 3, "Live 4.30 shifts 4.40 down from #2 to #3")
+
+                    // Exact tie with #2 (4.50)
+                    val rTie: ProjectedRankEntry = computeProjectedRank(
+                        rankData = officialWorld,
+                        liveSamples = listOf(),
+                        value = 450,
+                        wcaId = "2022TEST05",
+                        personName = "Cuber Five",
+                        countryIso2 = "US",
+                        filterCountryIso2 = ""
+                    )
+                    assertEqual(rTie.rank, 2, "Tying 4.50 yields rank #2")
+
+                    // Outside Top-N truncated cutoff (total 5000 > items 5, value 700 > cutoff 600) => rank 0 (hidden)
+                    val rOutside: ProjectedRankEntry = computeProjectedRank(
+                        rankData = officialWorld,
+                        liveSamples = listOf(),
+                        value = 700,
+                        wcaId = "2024SLOW01",
+                        personName = "Slow Cuber",
+                        countryIso2 = "US",
+                        filterCountryIso2 = ""
+                    )
+                    assertEqual(rOutside.rank, 0, "Result slower than truncated Top-N cutoff returns 0")
+
+                    // Small region (total == items.length): newcomer slower than everyone still gets exact rank total + 1
+                    val smallCountry: Any = JSON.parse("""{
+                      "pagination": {"page": 1, "size": 1000},
+                      "total": 2,
+                      "items": [
+                        {"personId": "2022NZ01", "best": 250, "rank": {"world": 10, "country": 1}},
+                        {"personId": "2022NZ02", "best": 310, "rank": {"world": 40, "country": 2}}
+                      ]
+                    }""")
+                    val rSmallNewcomer: ProjectedRankEntry = computeProjectedRank(
+                        rankData = smallCountry,
+                        liveSamples = listOf(),
+                        value = 490,
+                        wcaId = "",
+                        personName = "New Kiwi",
+                        countryIso2 = "NZ",
+                        filterCountryIso2 = "NZ"
+                    )
+                    assertEqual(rSmallNewcomer.rank, 3, "Small region with full population computes exact rank 3")
+
+                    // Day-1 FTO (no official WCA ranking file yet -> rankData = null): ranks purely from live overlay!
+                    clearRankingCaches()
+                    recordLiveRankingSample("fto", true, "2020FTO01", "Alice", "US", 1500)
+                    recordLiveRankingSample("fto", true, "2020FTO02", "Bob", "CN", 1380)
+                    recordLiveRankingSample("fto", true, "2020FTO03", "Cara", "US", 1620)
+                    val ftoLive: List<LiveRankingSample> = getLiveRankingSamples("fto", true)
+                    val rFtoWorld: ProjectedRankEntry = computeProjectedRank(null, ftoLive, 1500, "2020FTO01", "Alice", "US", "")
+                    val rFtoUs: ProjectedRankEntry = computeProjectedRank(null, ftoLive, 1500, "2020FTO01", "Alice", "US", "US")
+                    assertEqual(rFtoWorld.rank, 2, "Day-1 FTO World rank #2 behind 13.80")
+                    assertEqual(rFtoWorld.isLiveOnly, true)
+                    assertEqual(rFtoUs.rank, 1, "Day-1 FTO US rank #1 ahead of 16.20")
+                }
+            },
+            {
+                runner.testSync("Cross-platform WR reconciliation enforces WCA end-of-day rules: supersedes same-day breaks with CR/NR downgrade, keeps different-day WRs") {
+                    val snapshot: Any = JSON.parse("""{
+                      "records": {
+                        "world_records": {},
+                        "continental_records": {},
+                        "national_records": {}
+                      },
+                      "isoMap": {
+                        "US": {"id": "USA", "continentId": "_North America"},
+                        "CN": {"id": "China", "continentId": "_Asia"},
+                        "DE": {"id": "Germany", "continentId": "_Europe"}
+                      }
+                    }""")
+
+                    // Day 1 (2027-01-02): A (US, WCA Live 20.00), B (US, ILR 18.00), C (CN, CubingChina 15.00), D (DE, WCA Live 15.00 exact tie!)
+                    // Day 2 (2027-01-03): E (US, ILR 14.20 beats Day 1 WR), F (DE, WCA Live 16.00 stale WR slower than Day 1!)
+                    val input: List<NewResultHighlight> = listOf(
+                        mkRec("wca_live", "c1", "fto", "Person A", "US", 1900, 2000, "", "WR", "2027-01-02T10:00:00Z"),
+                        mkRec("ilr", "c2", "fto", "Person B", "US", 1700, 1800, "", "WR", "2027-01-02T12:00:00Z"),
+                        mkRec("cubingchina", "c3", "fto", "Person C", "CN", 1400, 1500, "", "WR", "2027-01-02T14:00:00Z"),
+                        mkRec("wca_live", "c4", "fto", "Person D", "DE", 1450, 1500, "", "WR", "2027-01-02T15:00:00Z"),
+                        mkRec("ilr", "c5", "fto", "Person E", "US", 1300, 1420, "", "WR", "2027-01-03T11:00:00Z"),
+                        mkRec("wca_live", "c6", "fto", "Person F", "DE", 1550, 1600, "", "WR", "2027-01-03T12:00:00Z")
+                    )
+
+                    val out: List<NewResultHighlight> = reconcileCrossPlatformRecords(input, snapshot, "2027-01-03")
+
+                    val byName: Any = JSON.parse("{}")
+                    for (h in out) {
+                        byName[h.competitorName] = h.averageRecordTag
+                    }
+                    assertEqual(byName["Person C"], "WR", "Day 1 fastest (15.00) keeps WR even after Day 2 beats it")
+                    assertEqual(byName["Person D"], "WR", "Day 1 exact tie (15.00) also keeps WR")
+                    assertEqual(byName["Person B"], "NAR", "Day 1 US 18.00 downgraded from WR -> NAR (fastest in North America on Day 1)")
+                    assertOk(!byName.hasOwnProperty("Person A"), "Day 1 US 20.00 beaten by US 18.00 on same day -> dropped")
+                    assertEqual(byName["Person E"], "WR", "Day 2 14.20 beats Day 1 15.00 -> keeps WR")
+                    assertOk(!byName.hasOwnProperty("Person F"), "Day 2 DE 16.00 slower than Day 1 DE 15.00 -> dropped")
+                }
+            },
+            {
+                runner.testSync("Records tab sorts WR always above CR and CR always above NR, preserving recency within each tier") {
+                    val items: List<NewResultHighlight> = listOf(
+                        mkRec("wca_live", "c1", "333", "NR Newest", "US", 500, 600, "", "NR", "2026-12-18T18:00:00Z"),
+                        mkRec("wca_live", "c2", "333", "CR Older", "DE", 480, 560, "", "ER", "2026-12-17T10:00:00Z"),
+                        mkRec("ilr", "c3", "fto", "WR Earlier", "CN", 1200, 1400, "NR", "WR", "2026-12-16T09:00:00Z"),
+                        mkRec("wca_live", "c4", "222", "CR Newer", "AU", 120, 160, "", "OcR", "2026-12-18T15:00:00Z"),
+                        mkRec("cubingchina", "c5", "333", "WR Latest", "CN", 340, 405, "", "WR", "2026-12-18T12:00:00Z"),
+                        mkRec("ilr", "c6", "444", "NR Older", "NZ", 2100, 2400, "", "NR", "2026-12-17T08:00:00Z")
+                    )
+                    val sorted: List<NewResultHighlight> = items.slice().sort { a, b -> compareRecordHighlightsByTierAndTime(a, b) }
+                    assertEqual(sorted[0].competitorName, "WR Latest")
+                    assertEqual(sorted[1].competitorName, "WR Earlier")
+                    assertEqual(sorted[2].competitorName, "CR Newer")
+                    assertEqual(sorted[3].competitorName, "CR Older")
+                    assertEqual(sorted[4].competitorName, "NR Newest")
+                    assertEqual(sorted[5].competitorName, "NR Older")
+                }
+            },
+            {
+                runner.testSync("Dual single + average records split into separate rows so WR average and NR single sort into their own tiers") {
+                    val dualInput: List<NewResultHighlight> = listOf(
+                        mkRec("ilr", "c1", "333", "Dual Breaker", "US", 345, 405, "NR", "WR", "2026-12-18T12:00:00Z"),
+                        mkRec("wca_live", "c2", "222", "Continent Star", "DE", 110, 145, "", "ER", "2026-12-18T11:00:00Z")
+                    )
+                    val reconciled: List<NewResultHighlight> = reconcileCrossPlatformRecords(dualInput, null, "2026-12-18")
+                    val sorted: List<NewResultHighlight> = reconciled.slice().sort { a, b -> compareRecordHighlightsByTierAndTime(a, b) }
+                    assertEqual(sorted.length, 3, "Dual WR avg + NR single splits into 2 rows + 1 ER row = 3 rows")
+                    assertEqual(sorted[0].competitorName, "Dual Breaker")
+                    assertEqual(sorted[0].averageRecordTag, "WR")
+                    assertEqual(sorted[0].singleRecordTag, "")
+                    assertEqual(sorted[1].competitorName, "Continent Star")
+                    assertEqual(sorted[1].averageRecordTag, "ER")
+                    assertEqual(sorted[2].competitorName, "Dual Breaker")
+                    assertEqual(sorted[2].singleRecordTag, "NR")
+                    assertEqual(sorted[2].averageRecordTag, "")
+                }
+            },
+            {
+                runner.testSync("CubingChina Worker proxy parsers extract live rounds and split record.all into separate single/average rows") {
+                    val metaJson: Any = JSON.parse("""{
+                      "ok": true,
+                      "competitionId": 1482,
+                      "events": [
+                        {"i": "333", "rs": [{"i": "1", "f": "a", "s": 1}, {"i": "f", "f": "a", "s": 0}]},
+                        {"i": "fto", "rs": [{"i": "1", "f": "a", "s": 0}]}
+                      ],
+                      "params": {"e": "fto", "r": "1"}
+                    }""")
+                    val meta: CubingChinaProxyCompMeta = parseCubingChinaProxyCompMeta(metaJson)
+                    assertEqual(meta.competitionId, 1482)
+                    assertEqual(meta.rounds.length, 3)
+                    assertEqual(meta.activeRoundId, "fto-r1")
+                    assertEqual(meta.rounds[2].externalRoundId, "ccws:1482:fto:1")
+                    assertEqual(meta.rounds[2].state, "open")
+
+                    val recsJson: Any = JSON.parse("""{
+                      "ok": true,
+                      "competitionId": 1482,
+                      "users": {"7": {"name": "Xuanyi Geng", "wcaid": "2023GENG02"}},
+                      "records": [{"n": 7, "e": "fto", "r": "1", "f": "a", "b": 1150, "a": 1320, "sr": "AsR", "ar": "WR"}]
+                    }""")
+                    val recs: List<NewResultHighlight> = parseCubingChinaProxyRecords(recsJson, "BeijingOpen2027", "Beijing Open 2027", "2027-01-02")
+                    assertEqual(recs.length, 2, "record.all entry with both ar & sr splits into 2 separate rows")
+                    assertEqual(recs[0].averageRecordTag, "WR")
+                    assertEqual(recs[0].singleRecordTag, "")
+                    assertEqual(recs[1].singleRecordTag, "AsR")
+                    assertEqual(recs[1].averageRecordTag, "")
+                    assertEqual(recs[0].source, "cubingchina")
+                }
+            }
+        )
+    )
+}

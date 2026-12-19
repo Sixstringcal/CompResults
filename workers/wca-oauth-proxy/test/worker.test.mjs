@@ -170,3 +170,129 @@ test("POST /oauth/refresh rotates refresh token and propagates invalid_grant err
   const failBody = await failRes.json();
   assert.equal(failBody.error, "invalid_grant");
 });
+
+function createMockWsFetch(replyType, replyPayload) {
+  const sent = [];
+  const mockFetch = async (url, init) => {
+    assert.equal(String(url), "https://cubing.com/ws");
+    assert.equal(init?.headers?.Upgrade, "websocket");
+    const listeners = { message: [], error: [], close: [] };
+    const ws = {
+      accept() {},
+      addEventListener(type, fn) {
+        if (listeners[type]) listeners[type].push(fn);
+      },
+      send(raw) {
+        const msg = JSON.parse(raw);
+        sent.push(msg);
+        if (msg.type === "competition") {
+          queueMicrotask(() => {
+            for (const fn of listeners.message) {
+              fn({
+                data: JSON.stringify({
+                  type: "users",
+                  result: { "7": { name: "Xuanyi Geng", wcaid: "2023GENG02" } },
+                }),
+              });
+            }
+          });
+        } else if (msg.type === "result") {
+          queueMicrotask(() => {
+            for (const fn of listeners.message) {
+              fn({
+                data: JSON.stringify({
+                  type: replyType,
+                  result: replyPayload,
+                }),
+              });
+            }
+          });
+        }
+      },
+      close() {},
+    };
+    return { status: 101, webSocket: ws };
+  };
+  return { mockFetch, sent };
+}
+
+test("GET /cubingchina/comp/:alias parses #live-container metadata and enforces Origin", async () => {
+  const blocked = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/comp/BeijingOpen2026", {
+      method: "GET",
+      headers: { Origin: "https://evil.example" },
+    }),
+    TEST_ENV
+  );
+  assert.equal(blocked.status, 403);
+
+  const sampleHtml = `<html><body><div id="live-container" data-c="1482" data-events="[{&quot;i&quot;:&quot;333&quot;,&quot;rs&quot;:[{&quot;i&quot;:&quot;1&quot;,&quot;f&quot;:&quot;a&quot;}]}]" data-params="{&quot;e&quot;:&quot;333&quot;,&quot;r&quot;:&quot;1&quot;}"></div></body></html>`;
+  const mockFetch = async (url) => {
+    assert.equal(String(url), "https://cubing.com/live/BeijingOpen2026");
+    return new Response(sampleHtml, { status: 200, headers: { "Content-Type": "text/html" } });
+  };
+  const res = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/comp/BeijingOpen2026", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    mockFetch
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Cache-Control"), "public, max-age=30");
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.competitionId, 1482);
+  assert.equal(body.events[0].i, "333");
+  assert.equal(body.params.e, "333");
+});
+
+test("GET /cubingchina/records/:id and /round/:id/:event/:round proxy CubingChina WebSocket messages", async () => {
+  const recMock = createMockWsFetch("record.all", [
+    { n: 7, e: "fto", r: "1", f: "a", b: 1200, a: 1380, sr: "WR", ar: "WR" },
+  ]);
+  const recRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/records/1482", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    recMock.mockFetch
+  );
+  assert.equal(recRes.status, 200);
+  assert.equal(recMock.sent[0].competitionId, 1482);
+  assert.equal(recMock.sent[1].action, "record");
+  const recBody = await recRes.json();
+  assert.equal(recBody.records.length, 1);
+  assert.equal(recBody.records[0].ar, "WR");
+  assert.equal(recBody.users["7"].wcaid, "2023GENG02");
+
+  const rdMock = createMockWsFetch("result.all", [
+    { n: 7, f: "a", b: 380, a: 410, v: [380, 410, 405, 415, 500], sr: "", ar: "WR" },
+  ]);
+  const rdRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/round/1482/333/f", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    rdMock.mockFetch
+  );
+  assert.equal(rdRes.status, 200);
+  assert.equal(rdMock.sent[1].action, "fetch");
+  assert.equal(rdMock.sent[1].params.event, "333");
+  assert.equal(rdMock.sent[1].params.round, "f");
+  const rdBody = await rdRes.json();
+  assert.equal(rdBody.results.length, 1);
+  assert.equal(rdBody.results[0].a, 410);
+
+  const badRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/records/notanumber", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV
+  );
+  assert.equal(badRes.status, 404);
+});

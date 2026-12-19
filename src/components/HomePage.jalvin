@@ -108,7 +108,22 @@ component fun HighlightFeedRow(
     val showAvg: Boolean = formatShowsAverage(item.format, item.eventId) && item.average != 0
     val bestText: String = formatAttemptValue(item.best, item.eventId, false)
     val avgText: String = if (showAvg) formatAttemptValue(item.average, item.eventId, true) else ""
-    val primaryTag: String = if (isOfficialRecordTag(item.averageRecordTag)) item.averageRecordTag else if (isOfficialRecordTag(item.singleRecordTag)) item.singleRecordTag else ""
+    val isAvgRecord: Boolean = item.kind == "record" && isOfficialRecordTag(item.averageRecordTag)
+    val isSingleRecord: Boolean = item.kind == "record" && !isAvgRecord && isOfficialRecordTag(item.singleRecordTag)
+    val primaryTag: String = if (isAvgRecord) item.averageRecordTag else if (isSingleRecord) item.singleRecordTag else ""
+    val headlineValText: String = if (isSingleRecord) bestText else if (isAvgRecord && avgText.length > 0) avgText else if (avgText.length > 0) avgText else bestText
+    val avgMetricLabel: String = if (item.format == "m" || item.format == "3") tr(locale, "mean") else tr(locale, "average")
+    val subValText: String = if (isSingleRecord) {
+        tr(locale, "single")
+    } else if (isAvgRecord) {
+        avgMetricLabel
+    } else if (avgText.length > 0 && bestText.length > 0) {
+        "${tr(locale, "best_lower")} ${bestText}"
+    } else if (bestText.length > 0) {
+        formatShortName(item.format)
+    } else {
+        ""
+    }
     val agoText: String = formatTimeAgo(item.enteredAt, locale)
     val isoText: String = if (item.countryIso2.length > 0) item.countryIso2.toUpperCase() else ""
     val iconColor: String = if (theme == "dark") "#B0BEC5" else "#616161"
@@ -172,7 +187,7 @@ component fun HighlightFeedRow(
                 }
 
                 Text(
-                    text = if (avgText.length > 0) avgText else bestText,
+                    text = headlineValText,
                     style = TextStyle.bodyMedium,
                     color = "#212121",
                     modifier = Modifier.Default.fontWeight(700).fontSize(14)
@@ -194,19 +209,12 @@ component fun HighlightFeedRow(
                         modifier = Modifier.Default.fontSize(12).textAlign("left")
                     )
                 }
-                if (avgText.length > 0 && bestText.length > 0) {
+                if (subValText.length > 0) {
                     Text(
-                        text = "${tr(locale, "best_lower")} ${bestText}",
+                        text = subValText,
                         style = TextStyle.bodySmall,
-                        color = "#757575",
+                        color = if (isSingleRecord || isAvgRecord) "#757575" else if (avgText.length > 0) "#757575" else "#9E9E9E",
                         modifier = Modifier.Default.fontSize(12)
-                    )
-                } else if (bestText.length > 0) {
-                    Text(
-                        text = formatShortName(item.format),
-                        style = TextStyle.bodySmall,
-                        color = "#9E9E9E",
-                        modifier = Modifier.Default.fontSize(11)
                     )
                 }
             }

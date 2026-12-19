@@ -32,6 +32,13 @@ import src.services.ExternalPlatformsService.fetchWcaLiveRoundResults
 import src.services.ExternalPlatformsService.fetchWcaLivePersonOverview
 import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
 import src.services.ExternalPlatformsService.fetchCubingChinaViaWebSocket
+import src.services.ExternalPlatformsService.extractCubingChinaAlias
+import src.services.ExternalPlatformsService.fetchCubingChinaCompMetaViaProxy
+import src.services.ExternalPlatformsService.fetchCubingChinaLiveRoundViaProxy
+import src.services.WcaRankingService.registerLiveRoundPayloadForRankings
+import src.services.WcaRankingService.fetchProjectedRanksForResult
+import src.services.WcaRankingService.shouldComputePrRank
+import src.utils.WcaEvents.parseRoundEventId
 import src.services.DemoDataService.DEMO_COMP_ID
 import src.services.DemoDataService.demoCompetitionSummary
 import src.services.DemoDataService.demoSandbox
@@ -47,6 +54,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     val selectedH2hMatchNumber = MutableStateFlow(0) // 0 = full bracket overview, >0 = drilled into match
     val mobileH2hStage = MutableStateFlow("") // "" = auto-select latest stage, stageName, or "__tree__"
     val inspectedResult: Any = MutableStateFlow(null) // { competitor, res, rankNum, advancing, advancingQuestionable, roundBadge }
+    val inspectedProjectedRanks: Any = MutableStateFlow(null)
     val showForecast = MutableStateFlow(false)
     val autoRefresh = MutableStateFlow(true)
     val lastUpdatedAt = MutableStateFlow("")
@@ -76,8 +84,11 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     // Individual Competitor Page & "My Results"
     val selectedPerson: Any = MutableStateFlow(null)
     val selectedPersonRegId = MutableStateFlow(0)
+    val personProjectedRanks: Any = MutableStateFlow(JSON.parse("{}"))
     val isLoadingPerson = MutableStateFlow(false)
     val myCompetitionRegId = MutableStateFlow(0)
+    private var inspectedRankSeq: Int = 0
+    private var personRankSeq: Int = 0
 
     // CubingChina Manual WebSocket Controls
     val cubingChinaManualId = MutableStateFlow("")
@@ -738,29 +749,54 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         }
 
         if (comp.source == "cubingchina") {
-            PromiseCtor.all(listOf(fetchCubingChinaResultsViaWcaV1(comp.externalId, comp.shortName), pSchedule))
-                .then { pair ->
+            val ccProxyUrl: String = this.auth.oauthProxyUrl.value.trim()
+            val ccAlias: String = extractCubingChinaAlias(comp.externalUrl)
+            val pCcMeta: Any = if (ccProxyUrl.length > 0 && ccAlias.length > 0 && comp.status == "in_progress") {
+                fetchCubingChinaCompMetaViaProxy(ccProxyUrl, ccAlias).catch { err -> null }
+            } else {
+                PromiseCtor.resolve(null)
+            }
+            PromiseCtor.all(listOf(fetchCubingChinaResultsViaWcaV1(comp.externalId, comp.shortName).catch { err -> null }, pSchedule, pCcMeta))
+                .then { triple ->
                     val activeComp: Any = this.selectedCompetition.value
                     if (activeComp == null || activeComp.id != comp.id) {
                         return null
                     }
-                    val ccRes: Any = pair[0]
-                    val schedule: Any = pair[1]
+                    val ccRes: Any = triple[0]
+                    val schedule: Any = triple[1]
+                    val liveMeta: Any = triple[2]
                     this.currentCompetitionSchedule.value = schedule
-                    this.ccPayloadsCache = ccRes.payloads
-                    if (ccRes.podiums != null) {
-                        this.compPodiums.value = ccRes.podiums
-                    }
-                    val sortedRounds: List<RoundInfo> = this.sortRoundsList(ccRes.rounds)
-                    this.compRounds.value = sortedRounds
-                    this.isLoadingComp.value = false
-                    if (sortedRounds.length == 0) {
-                        this.compError.value = "Results are not yet synced to WCA API for this CubingChina competition. You can stream directly via CubingChina WebSocket below or open on cubing.com."
-                    } else {
-                        val pick: String = this.pickInitialRoundWithSchedule(comp, sortedRounds, preferredRoundId, schedule)
-                        if (pick.length > 0) {
-                            this.selectRound(pick, true, true)
+
+                    if (liveMeta != null && liveMeta.rounds.length > 0) {
+                        val sortedLiveRounds: List<RoundInfo> = this.sortRoundsList(liveMeta.rounds)
+                        this.compRounds.value = sortedLiveRounds
+                        this.isLoadingComp.value = false
+                        val pickLive: String = if (preferredRoundId.length > 0) preferredRoundId else if (liveMeta.activeRoundId.length > 0) liveMeta.activeRoundId else this.pickInitialRoundWithSchedule(comp, sortedLiveRounds, preferredRoundId, schedule)
+                        if (pickLive.length > 0) {
+                            this.selectRound(pickLive, true, true)
                         }
+                        return null
+                    }
+
+                    if (ccRes != null) {
+                        this.ccPayloadsCache = ccRes.payloads
+                        if (ccRes.podiums != null) {
+                            this.compPodiums.value = ccRes.podiums
+                        }
+                        val sortedRounds: List<RoundInfo> = this.sortRoundsList(ccRes.rounds)
+                        this.compRounds.value = sortedRounds
+                        this.isLoadingComp.value = false
+                        if (sortedRounds.length == 0) {
+                            this.compError.value = "Results are not yet synced to WCA API for this CubingChina competition. You can stream directly via CubingChina WebSocket below or open on cubing.com."
+                        } else {
+                            val pick: String = this.pickInitialRoundWithSchedule(comp, sortedRounds, preferredRoundId, schedule)
+                            if (pick.length > 0) {
+                                this.selectRound(pick, true, true)
+                            }
+                        }
+                    } else {
+                        this.isLoadingComp.value = false
+                        this.compError.value = "CubingChina results not yet available via WCA API. Use the live WebSocket panel below or open on cubing.com."
                     }
                     return null
                 }
@@ -996,6 +1032,10 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     }
 
     fun syncRoundProgressFromPayload(payload: RoundPayload) {
+        val activeComp: Any = this.selectedCompetition.value
+        if (activeComp == null || !activeComp.isDemo) {
+            registerLiveRoundPayloadForRankings(payload)
+        }
         val totalCnt: Int = payload.competitors.length
         val finalizedCnt: Int = countFinalizedResultsInPayload(payload)
         var anyEnteredCnt: Int = 0
@@ -1115,6 +1155,46 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         }
 
         if (comp.source == "cubingchina") {
+            var liveCcExt: String = ""
+            for (ri in this.compRounds.value) {
+                if (ri.id == roundId && ri.externalRoundId.startsWith("ccws:")) {
+                    liveCcExt = ri.externalRoundId
+                }
+            }
+            val ccProxyUrl: String = this.auth.oauthProxyUrl.value.trim()
+            if (liveCcExt.length > 0 && ccProxyUrl.length > 0) {
+                val parts: Any = liveCcExt.split(":")
+                if (parts.length >= 4) {
+                    val numId: Int = parseInt("${parts[1]}", 10)
+                    val evCode: String = "${parts[2]}"
+                    val rdCode: String = "${parts[3]}"
+                    fetchCubingChinaLiveRoundViaProxy(ccProxyUrl, numId, evCode, rdCode)
+                        .then { livePayload ->
+                            val activeComp: Any = this.selectedCompetition.value
+                            if (reqSeq != this.roundRequestSeq || activeComp == null || activeComp.id != comp.id) {
+                                return null
+                            }
+                            if (livePayload != null) {
+                                this.ccPayloadsCache[roundId] = livePayload
+                                this.currentRoundPayload.value = livePayload
+                                this.linkedPayloads.value = listOf(livePayload)
+                                this.syncRoundProgressFromPayload(livePayload)
+                                this.refreshMyCompetitionRegId()
+                                this.onRoundPayloadLoaded(livePayload)
+                                this.lastUpdatedAt.value = Date().toISOString()
+                            }
+                            this.isLoadingRound.value = false
+                            return null
+                        }
+                        .catch { err ->
+                            if (reqSeq == this.roundRequestSeq) {
+                                this.isLoadingRound.value = false
+                            }
+                            return null
+                        }
+                    return
+                }
+            }
             val cached: Any = this.ccPayloadsCache[roundId]
             if (cached != null) {
                 var linkedList: List<RoundPayload> = listOf(cached)
@@ -1292,8 +1372,10 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             this.personReturnMobileH2hStage = this.mobileH2hStage.value
         }
         this.selectedPerson.value = null
+        this.personProjectedRanks.value = JSON.parse("{}")
         this.selectedPersonRegId.value = registrationId
         this.inspectedResult.value = null
+        this.inspectedProjectedRanks.value = null
         this.competitionTab.value = "person"
         this.isLoadingPerson.value = true
         if (updateHash) {
@@ -1315,13 +1397,14 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     }
                     if (person != null) {
                         this.selectedPerson.value = person
+                        this.loadProjectedRanksForPerson(person)
                     } else {
                         val pFallback: Any = this.currentRoundPayload.value
                         if (pFallback != null) {
                             val po: Any = this.findCompInPayload(pFallback, registrationId)
                             val pr: List<LiveResultItem> = pFallback.results.filter { r -> r.registrationId == registrationId }
                             if (po != null) {
-                                this.selectedPerson.value = PersonLiveOverview(
+                                val built: PersonLiveOverview = PersonLiveOverview(
                                     registrationId = po.id,
                                     registrantId = po.registrantId,
                                     name = po.name,
@@ -1329,6 +1412,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                                     countryIso2 = po.countryIso2,
                                     results = pr
                                 )
+                                this.selectedPerson.value = built
+                                this.loadProjectedRanksForPerson(built)
                             } else {
                                 this.selectedPerson.value = null
                             }
@@ -1377,6 +1462,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                         return null
                     }
                     this.selectedPerson.value = person
+                    this.loadProjectedRanksForPerson(person)
                     this.isLoadingPerson.value = false
                     this.syncDocumentTitle()
                     return null
@@ -1438,7 +1524,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             if (aggregated.length == 0 && p != null) {
                 aggregated = p.results.filter { r -> r.registrationId == registrationId }
             }
-            this.selectedPerson.value = PersonLiveOverview(
+            val ccPerson: PersonLiveOverview = PersonLiveOverview(
                 registrationId = personObj.id,
                 registrantId = personObj.registrantId,
                 name = personObj.name,
@@ -1446,14 +1532,123 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 countryIso2 = personObj.countryIso2,
                 results = aggregated
             )
+            this.selectedPerson.value = ccPerson
+            this.loadProjectedRanksForPerson(ccPerson)
         }
         this.isLoadingPerson.value = false
     }
 
+    fun inspectResult(item: Any) {
+        this.inspectedResult.value = item
+        this.inspectedProjectedRanks.value = null
+        this.inspectedRankSeq = this.inspectedRankSeq + 1
+        val seq: Int = this.inspectedRankSeq
+        val activeComp: Any = this.selectedCompetition.value
+        if (item == null || (activeComp != null && activeComp.isDemo)) {
+            return
+        }
+        val compObj: Any = item["competitor"]
+        val resObj: Any = item["res"]
+        val payload: Any = this.currentRoundPayload.value
+        if (compObj == null || resObj == null) {
+            return
+        }
+        val evId: String = if (resObj.eventId != null && resObj.eventId.length > 0) resObj.eventId else if (payload != null) payload.eventId else ""
+        val fmtId: String = if (payload != null && payload.format != null) payload.format else "a"
+        fetchProjectedRanksForResult(
+            eventId = evId,
+            formatId = fmtId,
+            wcaId = compObj.wcaId,
+            personName = compObj.name,
+            countryIso2 = compObj.countryIso2,
+            best = resObj.best,
+            average = resObj.average,
+            singleTag = resObj.singleRecordTag,
+            avgTag = resObj.averageRecordTag
+        ).then { ranks ->
+            if (seq == this.inspectedRankSeq && this.inspectedResult.value != null) {
+                this.inspectedProjectedRanks.value = ranks
+            }
+            return null
+        }.catch { err -> null }
+    }
+
+    fun clearInspectedResult() {
+        this.inspectedRankSeq = this.inspectedRankSeq + 1
+        this.inspectedResult.value = null
+        this.inspectedProjectedRanks.value = null
+    }
+
+    fun loadProjectedRanksForPerson(person: Any) {
+        this.personRankSeq = this.personRankSeq + 1
+        val seq: Int = this.personRankSeq
+        this.personProjectedRanks.value = JSON.parse("{}")
+        val activeComp: Any = this.selectedCompetition.value
+        if (person == null || person.results == null || person.results.length == 0 || (activeComp != null && activeComp.isDemo)) {
+            return
+        }
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        val roundsList: List<RoundInfo> = this.compRounds.value
+        var tasks: List<Any> = listOf()
+        for (res in person.results) {
+            val evId: String = if (res.eventId != null && res.eventId.length > 0) res.eventId else parseRoundEventId(res.roundWcifId)
+            var fmtId: String = "a"
+            for (rd in roundsList) {
+                if (rd.id == res.roundWcifId) {
+                    fmtId = rd.format
+                }
+            }
+            val wantS: Boolean = shouldComputePrRank(res.best, res.singleRecordTag, person.wcaId)
+            val wantA: Boolean = fmtId != "h" && evId != "333mbf" && shouldComputePrRank(res.average, res.averageRecordTag, person.wcaId)
+            if (wantS || wantA) {
+                val rKey: String = res.roundWcifId
+                val p: Any = fetchProjectedRanksForResult(
+                    eventId = evId,
+                    formatId = fmtId,
+                    wcaId = person.wcaId,
+                    personName = person.name,
+                    countryIso2 = person.countryIso2,
+                    best = res.best,
+                    average = res.average,
+                    singleTag = res.singleRecordTag,
+                    avgTag = res.averageRecordTag
+                ).then { ranks ->
+                    val entry: Any = JSON.parse("{}")
+                    entry["roundId"] = rKey
+                    entry["ranks"] = ranks
+                    return entry
+                }.catch { err -> null }
+                tasks = tasks.concat(listOf(p))
+            }
+        }
+        if (tasks.length == 0) {
+            return
+        }
+        PromiseCtor.all(tasks).then { entries ->
+            if (seq != this.personRankSeq) {
+                return null
+            }
+            val mapObj: Any = JSON.parse("{}")
+            var i: Int = 0
+            while (i < entries.length) {
+                val e: Any = entries[i]
+                if (e != null && e["ranks"] != null) {
+                    mapObj["${e["roundId"]}"] = e["ranks"]
+                }
+                i = i + 1
+            }
+            this.personProjectedRanks.value = mapObj
+            return null
+        }.catch { err -> null }
+    }
+
     fun closePersonModal() {
         this.selectedPerson.value = null
+        this.personProjectedRanks.value = JSON.parse("{}")
         this.selectedPersonRegId.value = 0
         this.inspectedResult.value = null
+        this.inspectedProjectedRanks.value = null
         if (this.competitionTab.value == "person") {
             val restoreTab: String = if (this.personReturnTab == "podiums" || (this.personReturnTab == "scoretake" && this.canEditSelectedComp.value)) this.personReturnTab else "results"
             this.competitionTab.value = restoreTab

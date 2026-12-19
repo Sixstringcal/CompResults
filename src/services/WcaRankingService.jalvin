@@ -1,0 +1,449 @@
+import @jalvin/runtime.listOf
+import src.models.WcaModels.NewResultHighlight
+import src.models.WcaModels.RoundPayload
+import src.utils.WcaEvents.isPrOrRecordTag
+import src.utils.WcaEvents.isMultiCountryCode
+import src.utils.WcaFormat.compareSingles
+
+const val WCA_RANK_API_BASE: String = "https://raw.githubusercontent.com/robiningelbrecht/wca-rest-api/v1/rank"
+
+data class ProjectedRankEntry(
+    val rank: Int,
+    val prevRank: Int,
+    val delta: Int,
+    val isLiveOnly: Boolean
+)
+
+data class MetricProjectedRanks(
+    val world: ProjectedRankEntry,
+    val country: ProjectedRankEntry,
+    val countryIso2: String
+)
+
+data class ResultProjectedRanks(
+    val hasSingle: Boolean,
+    val single: MetricProjectedRanks,
+    val hasAverage: Boolean,
+    val average: MetricProjectedRanks
+)
+
+data class LiveRankingSample(
+    val personKey: String,
+    val wcaId: String,
+    val countryIso2: String,
+    val value: Int
+)
+
+private val rankFetchCache: Any = JSON.parse("{}")
+private val liveSamplesByMetric: Any = JSON.parse("{}")
+
+fun hasVal(v: Any): Boolean {
+    val g: Any = globalThis
+    val toBool: Any = g["Boolean"]
+    return toBool(v) == true
+}
+
+fun clearRankingCaches() {
+    val g: Any = globalThis
+    val objKeys: Any = g["Object"].keys(rankFetchCache)
+    var i: Int = 0
+    while (i < objKeys.length) {
+        rankFetchCache[objKeys[i]] = null
+        i = i + 1
+    }
+    val liveKeys: Any = g["Object"].keys(liveSamplesByMetric)
+    var j: Int = 0
+    while (j < liveKeys.length) {
+        liveSamplesByMetric[liveKeys[j]] = null
+        j = j + 1
+    }
+}
+
+fun buildPersonRankingKey(wcaId: String, name: String, countryIso2: String): String {
+    val cleanWca: String = if (wcaId != null) "${wcaId}".trim().toUpperCase() else ""
+    if (cleanWca.length > 0) {
+        return cleanWca
+    }
+    val cleanName: String = if (name != null) "${name}".trim().toLowerCase() else ""
+    val cleanIso: String = if (countryIso2 != null) "${countryIso2}".trim().toUpperCase() else ""
+    return "live:${cleanName}|${cleanIso}"
+}
+
+fun recordLiveRankingSample(
+    eventId: String,
+    isAverage: Boolean,
+    wcaId: String,
+    name: String,
+    countryIso2: String,
+    value: Int
+) {
+    if (value <= 0 || eventId.length == 0) {
+        return
+    }
+    val kind: String = if (isAverage) "average" else "single"
+    val metricKey: String = "${eventId}:${kind}"
+    if (!hasVal(liveSamplesByMetric[metricKey])) {
+        liveSamplesByMetric[metricKey] = JSON.parse("{}")
+    }
+    val bucket: Any = liveSamplesByMetric[metricKey]
+    val pKey: String = buildPersonRankingKey(wcaId, name, countryIso2)
+    val cleanWca: String = if (wcaId != null) "${wcaId}".trim().toUpperCase() else ""
+    val cleanIso: String = if (countryIso2 != null) "${countryIso2}".trim().toUpperCase() else ""
+    val existing: Any = bucket[pKey]
+    if (!hasVal(existing) || compareSingles(value, existing["value"]) < 0) {
+        val entry: Any = JSON.parse("{}")
+        entry["personKey"] = pKey
+        entry["wcaId"] = cleanWca
+        entry["countryIso2"] = cleanIso
+        entry["value"] = value
+        bucket[pKey] = entry
+    }
+}
+
+fun getLiveRankingSamples(eventId: String, isAverage: Boolean): List<LiveRankingSample> {
+    val kind: String = if (isAverage) "average" else "single"
+    val metricKey: String = "${eventId}:${kind}"
+    val bucket: Any = liveSamplesByMetric[metricKey]
+    if (!hasVal(bucket)) {
+        return listOf()
+    }
+    val g: Any = globalThis
+    val keys: Any = g["Object"].keys(bucket)
+    var out: List<LiveRankingSample> = listOf()
+    var i: Int = 0
+    while (i < keys.length) {
+        val e: Any = bucket[keys[i]]
+        if (hasVal(e) && e["value"] > 0) {
+            out = out.concat(
+                listOf(
+                    LiveRankingSample(
+                        personKey = "${e["personKey"]}",
+                        wcaId = "${e["wcaId"]}",
+                        countryIso2 = "${e["countryIso2"]}",
+                        value = e["value"]
+                    )
+                )
+            )
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fun registerLiveRankingHighlights(highlights: List<NewResultHighlight>) {
+    for (h in highlights) {
+        if (h.best > 0) {
+            recordLiveRankingSample(h.eventId, false, h.wcaId, h.competitorName, h.countryIso2, h.best)
+        }
+        if (h.average > 0 && h.format != "h" && h.eventId != "333mbf") {
+            recordLiveRankingSample(h.eventId, true, h.wcaId, h.competitorName, h.countryIso2, h.average)
+        }
+    }
+}
+
+fun registerLiveRoundPayloadForRankings(payload: RoundPayload) {
+    if (payload == null || payload.eventId.length == 0) {
+        return
+    }
+    val compById: Any = JSON.parse("{}")
+    for (c in payload.competitors) {
+        compById["${c.id}"] = c
+    }
+    for (r in payload.results) {
+        val comp: Any = compById["${r.registrationId}"]
+        if (hasVal(comp)) {
+            if (r.best > 0) {
+                recordLiveRankingSample(payload.eventId, false, comp.wcaId, comp.name, comp.countryIso2, r.best)
+            }
+            if (r.average > 0 && payload.format != "h" && payload.eventId != "333mbf") {
+                recordLiveRankingSample(payload.eventId, true, comp.wcaId, comp.name, comp.countryIso2, r.average)
+            }
+        }
+    }
+}
+
+fun emptyProjectedRankEntry(): ProjectedRankEntry {
+    return ProjectedRankEntry(rank = 0, prevRank = 0, delta = 0, isLiveOnly = false)
+}
+
+fun emptyMetricProjectedRanks(countryIso2: String): MetricProjectedRanks {
+    return MetricProjectedRanks(
+        world = emptyProjectedRankEntry(),
+        country = emptyProjectedRankEntry(),
+        countryIso2 = countryIso2
+    )
+}
+
+// Pure calculation merging official WCA Top-1,000 ranking JSON + live results across platforms.
+// Handles exact ties, self-exclusion, Top-1,000 cutoff, small regions (< 1,000 total), and Day-1 new events (e.g. FTO).
+fun computeProjectedRank(
+    rankData: Any,
+    liveSamples: List<LiveRankingSample>,
+    value: Int,
+    wcaId: String,
+    personName: String,
+    countryIso2: String,
+    filterCountryIso2: String
+): ProjectedRankEntry {
+    if (value <= 0) {
+        return emptyProjectedRankEntry()
+    }
+    val cleanTargetWca: String = if (wcaId != null) "${wcaId}".trim().toUpperCase() else ""
+    val targetKey: String = buildPersonRankingKey(wcaId, personName, countryIso2)
+    val filterIso: String = if (filterCountryIso2 != null) "${filterCountryIso2}".trim().toUpperCase() else ""
+
+    val hasOfficial: Boolean = hasVal(rankData) && hasVal(rankData["items"]) && rankData["items"].length >= 0
+    val bestByPerson: Any = JSON.parse("{}")
+    var prevRank: Int = 0
+    var itemsLen: Int = 0
+    var totalOfficial: Int = 0
+    var officialCutoffVal: Int = 0
+
+    if (hasOfficial) {
+        val items: Any = rankData["items"]
+        itemsLen = items.length
+        totalOfficial = if (hasVal(rankData["total"])) rankData["total"] else itemsLen
+        var i: Int = 0
+        while (i < itemsLen) {
+            val item: Any = items[i]
+            val pId: String = if (hasVal(item["personId"])) "${item["personId"]}".trim().toUpperCase() else ""
+            val bestVal: Int = if (hasVal(item["best"])) item["best"] else 0
+            if (pId.length > 0 && bestVal > 0) {
+                bestByPerson[pId] = bestVal
+                if (cleanTargetWca.length > 0 && pId == cleanTargetWca) {
+                    val rankObj: Any = item["rank"]
+                    if (hasVal(rankObj)) {
+                        val rField: String = if (filterIso.length > 0) "country" else "world"
+                        if (hasVal(rankObj[rField]) && rankObj[rField] > 0) {
+                            prevRank = rankObj[rField]
+                        }
+                    }
+                    if (prevRank == 0) {
+                        prevRank = i + 1
+                    }
+                }
+            }
+            if (i == itemsLen - 1 && bestVal > 0) {
+                officialCutoffVal = bestVal
+            }
+            i = i + 1
+        }
+    }
+
+    // If the official list is truncated at Top 1,000 (itemsLen < totalOfficial) and this result is
+    // strictly slower than the #1,000 cutoff, we cannot determine exact rank without the full DB.
+    if (hasOfficial && itemsLen > 0 && itemsLen < totalOfficial && officialCutoffVal > 0) {
+        if (compareSingles(value, officialCutoffVal) > 0) {
+            return emptyProjectedRankEntry()
+        }
+    }
+
+    // Merge live samples (from current round + cross-platform live records) for real-time collision handling
+    var matchingLiveCount: Int = 0
+    for (s in liveSamples) {
+        if (s.value <= 0) {
+            continue
+        }
+        val sIso: String = s.countryIso2.trim().toUpperCase()
+        if (filterIso.length > 0 && sIso != filterIso) {
+            continue
+        }
+        matchingLiveCount = matchingLiveCount + 1
+        val key: String = if (s.wcaId.length > 0) s.wcaId.trim().toUpperCase() else s.personKey
+        val existing: Any = bestByPerson[key]
+        if (!hasVal(existing) || compareSingles(s.value, existing) < 0) {
+            bestByPerson[key] = s.value
+        }
+    }
+
+    if (!hasOfficial && matchingLiveCount == 0) {
+        return emptyProjectedRankEntry()
+    }
+
+    // Count distinct OTHER competitors strictly faster than `value`
+    val g: Any = globalThis
+    val allKeys: Any = g["Object"].keys(bestByPerson)
+    var strictlyBetter: Int = 0
+    var kIdx: Int = 0
+    while (kIdx < allKeys.length) {
+        val k: String = "${allKeys[kIdx]}"
+        val isSelf: Boolean = (cleanTargetWca.length > 0 && k == cleanTargetWca) || k == targetKey
+        if (!isSelf) {
+            val otherVal: Int = bestByPerson[k]
+            if (otherVal > 0 && compareSingles(otherVal, value) < 0) {
+                strictlyBetter = strictlyBetter + 1
+            }
+        }
+        kIdx = kIdx + 1
+    }
+
+    val projected: Int = strictlyBetter + 1
+    // Also guard if live entries pushed the competitor past #1,000 when official table was truncated
+    if (hasOfficial && itemsLen < totalOfficial && projected > itemsLen) {
+        return emptyProjectedRankEntry()
+    }
+
+    val deltaVal: Int = if (prevRank > 0 && prevRank > projected) prevRank - projected else 0
+    return ProjectedRankEntry(
+        rank = projected,
+        prevRank = prevRank,
+        delta = deltaVal,
+        isLiveOnly = !hasOfficial
+    )
+}
+
+fun fetchWcaRankFile(region: String, rankType: String, eventId: String): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val cleanRegion: String = region.trim()
+    val cleanType: String = rankType.trim().toLowerCase()
+    val cleanEvent: String = eventId.trim().toLowerCase()
+    if (cleanRegion.length == 0 || cleanEvent.length == 0) {
+        return PromiseCtor.resolve(null)
+    }
+    val cacheKey: String = "${cleanRegion}/${cleanType}/${cleanEvent}"
+    if (hasVal(rankFetchCache[cacheKey])) {
+        return rankFetchCache[cacheKey]
+    }
+    val fetchFn: Any = g["fetch"]
+    if (!hasVal(fetchFn)) {
+        return PromiseCtor.resolve(null)
+    }
+    val url: String = "${WCA_RANK_API_BASE}/${encodeURIComponent(cleanRegion)}/${encodeURIComponent(cleanType)}/${encodeURIComponent(cleanEvent)}.json"
+    val reqPromise: Any = fetchFn(url)
+        .then { res ->
+            if (res == null || !res.ok) {
+                return null
+            }
+            return res.text()
+        }
+        .then { rawText ->
+            if (rawText == null || "${rawText}".length == 0) {
+                return null
+            }
+            try {
+                return JSON.parse("${rawText}")
+            } catch (e: Error) {
+                return null
+            }
+        }
+        .catch { err -> null }
+    rankFetchCache[cacheKey] = reqPromise
+    return reqPromise
+}
+
+fun shouldComputePrRank(value: Int, recordTag: String, wcaId: String): Boolean {
+    if (value <= 0) {
+        return false
+    }
+    if (isPrOrRecordTag(recordTag)) {
+        return true
+    }
+    // Newcomers (no WCA ID yet) set a PR on every first successful solve/average
+    val cleanWca: String = if (wcaId != null) "${wcaId}".trim() else ""
+    return cleanWca.length == 0
+}
+
+fun fetchProjectedRanksForMetric(
+    eventId: String,
+    isAverage: Boolean,
+    value: Int,
+    wcaId: String,
+    personName: String,
+    countryIso2: String
+): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val cleanIso: String = if (countryIso2 != null) "${countryIso2}".trim().toUpperCase() else ""
+    if (value <= 0 || eventId.length == 0) {
+        return PromiseCtor.resolve(emptyMetricProjectedRanks(cleanIso))
+    }
+    val rankType: String = if (isAverage) "average" else "single"
+    val canFetchCountry: Boolean = cleanIso.length == 2 && !isMultiCountryCode(cleanIso)
+    val pWorld: Any = fetchWcaRankFile("world", rankType, eventId)
+    val pCountry: Any = if (canFetchCountry) fetchWcaRankFile(cleanIso, rankType, eventId) else PromiseCtor.resolve(null)
+    val liveSamples: List<LiveRankingSample> = getLiveRankingSamples(eventId, isAverage)
+
+    return PromiseCtor.all(listOf(pWorld, pCountry)).then { pair ->
+        val worldData: Any = pair[0]
+        val countryData: Any = pair[1]
+        val worldRank: ProjectedRankEntry = computeProjectedRank(
+            rankData = worldData,
+            liveSamples = liveSamples,
+            value = value,
+            wcaId = wcaId,
+            personName = personName,
+            countryIso2 = cleanIso,
+            filterCountryIso2 = ""
+        )
+        val countryRank: ProjectedRankEntry = if (canFetchCountry) {
+            computeProjectedRank(
+                rankData = countryData,
+                liveSamples = liveSamples,
+                value = value,
+                wcaId = wcaId,
+                personName = personName,
+                countryIso2 = cleanIso,
+                filterCountryIso2 = cleanIso
+            )
+        } else {
+            emptyProjectedRankEntry()
+        }
+        return MetricProjectedRanks(
+            world = worldRank,
+            country = countryRank,
+            countryIso2 = cleanIso
+        )
+    }
+}
+
+fun fetchProjectedRanksForResult(
+    eventId: String,
+    formatId: String,
+    wcaId: String,
+    personName: String,
+    countryIso2: String,
+    best: Int,
+    average: Int,
+    singleTag: String,
+    avgTag: String
+): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val cleanIso: String = if (countryIso2 != null) "${countryIso2}".trim().toUpperCase() else ""
+    val wantSingle: Boolean = shouldComputePrRank(best, singleTag, wcaId)
+    val wantAverage: Boolean = formatId != "h" && eventId != "333mbf" && shouldComputePrRank(average, avgTag, wcaId)
+
+    if (!wantSingle && !wantAverage) {
+        return PromiseCtor.resolve(
+            ResultProjectedRanks(
+                hasSingle = false,
+                single = emptyMetricProjectedRanks(cleanIso),
+                hasAverage = false,
+                average = emptyMetricProjectedRanks(cleanIso)
+            )
+        )
+    }
+
+    val pSingle: Any = if (wantSingle) {
+        fetchProjectedRanksForMetric(eventId, false, best, wcaId, personName, cleanIso)
+    } else {
+        PromiseCtor.resolve(emptyMetricProjectedRanks(cleanIso))
+    }
+    val pAvg: Any = if (wantAverage) {
+        fetchProjectedRanksForMetric(eventId, true, average, wcaId, personName, cleanIso)
+    } else {
+        PromiseCtor.resolve(emptyMetricProjectedRanks(cleanIso))
+    }
+
+    return PromiseCtor.all(listOf(pSingle, pAvg)).then { pair ->
+        val sRanks: MetricProjectedRanks = pair[0]
+        val aRanks: MetricProjectedRanks = pair[1]
+        return ResultProjectedRanks(
+            hasSingle = sRanks.world.rank > 0 || sRanks.country.rank > 0,
+            single = sRanks,
+            hasAverage = aRanks.world.rank > 0 || aRanks.country.rank > 0,
+            average = aRanks
+        )
+    }
+}

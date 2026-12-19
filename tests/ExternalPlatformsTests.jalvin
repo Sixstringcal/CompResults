@@ -39,7 +39,7 @@ fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
                     assertEqual(bundle.records.length, 1)
                     assertEqual(bundle.records[0].source, "wca_live")
                     assertEqual(bundle.records[0].singleRecordTag, "WR")
-                    assertEqual(bundle.records[0].averageRecordTag, "NR")
+                    assertEqual(bundle.records[0].averageRecordTag, "", "single recentRecord stays a single-only row so average records display separately")
                     assertEqual(bundle.records[0].best, 5661)
                     assertEqual(bundle.records[0].eventId, "666")
                     assertEqual(bundle.records[0].competitorName, "Tymon Kolasiński")

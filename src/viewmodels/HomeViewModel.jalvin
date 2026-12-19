@@ -10,13 +10,22 @@ import src.models.WcaModels.PodiumRoundSummary
 import src.models.WcaModels.NewResultHighlight
 import src.models.WcaModels.CompetitionActivityBadge
 import src.utils.WcaEvents.isOfficialRecordTag
+import src.utils.WcaRecordReconciler.reconcileCrossPlatformRecords
+import src.utils.WcaRecordReconciler.compareRecordHighlightsByTierAndTime
 import src.services.WcaApiService.fetchLiveCompetitions
 import src.services.WcaApiService.fetchCompetitionRounds
+import src.services.WcaApiService.fetchRoundResults
 import src.services.WcaApiService.fetchCompetitionPodiums
 import src.services.WcaApiService.fetchCompetitionOfficialRecords
+import src.services.WcaApiService.fetchGlobalRecordsSnapshot
+import src.services.WcaRankingService.registerLiveRankingHighlights
+import src.services.WcaRankingService.registerLiveRoundPayloadForRankings
+import src.services.ExternalPlatformsService.todayIsoDate
 import src.services.ExternalPlatformsService.fetchWcaLiveHomeBundle
 import src.services.ExternalPlatformsService.fetchCubingChinaCompetitions
 import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
+import src.services.ExternalPlatformsService.extractCubingChinaAlias
+import src.services.ExternalPlatformsService.fetchCubingChinaLiveRecordsViaProxy
 import src.viewmodels.AuthViewModel.AuthViewModel
 
 class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
@@ -44,6 +53,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
 
     var isHomeActive: () -> Boolean = { true }
     var onHomeCompetitionsLoaded: () -> Unit = {}
+    var globalRecordsSnapshot: Any = null
     private var homeLoadSeq: Int = 0
 
     fun findCompetitionById(compId: String): Any {
@@ -83,15 +93,24 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 errState["cc"] = "CubingChina unavailable (${err})."
                 return listOf<CompetitionSummary>()
             }
+        val pGlobalRecs: Any = if (this.globalRecordsSnapshot != null) {
+            PromiseCtor.resolve(this.globalRecordsSnapshot)
+        } else {
+            fetchGlobalRecordsSnapshot(this.auth.apiEnv.value)
+                .catch { err -> null }
+        }
 
-        return PromiseCtor.all(listOf(pIlr, pWcaLive, pCc))
-            .then { triple ->
+        return PromiseCtor.all(listOf(pIlr, pWcaLive, pCc, pGlobalRecs))
+            .then { quad ->
                 if (seq != this.homeLoadSeq) {
                     return null
                 }
-                val ilrResp: Any = triple[0]
-                val wcaLiveBundle: Any = triple[1]
-                val ccList: List<CompetitionSummary> = if (triple[2] != null) triple[2] else listOf()
+                val ilrResp: Any = quad[0]
+                val wcaLiveBundle: Any = quad[1]
+                val ccList: List<CompetitionSummary> = if (quad[2] != null) quad[2] else listOf()
+                if (quad[3] != null) {
+                    this.globalRecordsSnapshot = quad[3]
+                }
 
                 var ilrInProg: List<CompetitionSummary> = listOf()
                 var ilrPast: List<CompetitionSummary> = listOf()
@@ -223,22 +242,39 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
             if (h.kind != "record" && h.kind != "podium") {
                 continue
             }
-            val k: String = "${h.kind}:${h.source}:${h.competitionId}:${h.roundId}:${h.competitorName}:${h.best}:${h.average}"
+            val metricScope: String = if (h.kind == "podium") {
+                "podium"
+            } else if (isOfficialRecordTag(h.averageRecordTag) && isOfficialRecordTag(h.singleRecordTag)) {
+                "both"
+            } else if (isOfficialRecordTag(h.averageRecordTag)) {
+                "avg"
+            } else {
+                "sgl"
+            }
+            val k: String = "${h.kind}:${metricScope}:${h.source}:${h.competitionId}:${h.roundId}:${h.competitorName}:${h.best}:${h.average}"
             if (!seen[k]) {
                 seen[k] = true
                 unique = unique.concat(listOf(h))
             }
         }
-        return unique.slice().sort { a, b -> this.compareHighlights(a, b) }
+        registerLiveRankingHighlights(unique)
+        val reconciled: List<NewResultHighlight> = reconcileCrossPlatformRecords(unique, this.globalRecordsSnapshot, todayIsoDate())
+        // Final dedupe after splitting any dual-metric records into separate Average / Single rows
+        val seenOut: Any = JSON.parse("{}")
+        var finalList: List<NewResultHighlight> = listOf()
+        for (r in reconciled) {
+            val outScope: String = if (r.kind == "podium") "podium" else if (isOfficialRecordTag(r.averageRecordTag)) "avg" else "sgl"
+            val okKey: String = "${r.kind}:${outScope}:${r.source}:${r.competitionId}:${r.roundId}:${r.competitorName}:${r.best}:${r.average}"
+            if (!seenOut[okKey]) {
+                seenOut[okKey] = true
+                finalList = finalList.concat(listOf(r))
+            }
+        }
+        return finalList.slice().sort { a, b -> this.compareHighlights(a, b) }
     }
 
     fun compareHighlights(a: NewResultHighlight, b: NewResultHighlight): Int {
-        val aRec: Int = if (a.kind == "record") 0 else 1
-        val bRec: Int = if (b.kind == "record") 0 else 1
-        if (aRec != bRec) {
-            return aRec - bRec
-        }
-        return b.enteredAt.localeCompare(a.enteredAt)
+        return compareRecordHighlightsByTierAndTime(a, b)
     }
 
     fun findCompInPayload(payload: RoundPayload, regId: Int): Any {
@@ -416,13 +452,80 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
 
                 val curH: List<NewResultHighlight> = stateObj["highlights"]
                 stateObj["highlights"] = curH.concat(localHighlights)
+
+                // Also scan active/entered non-final ILR rounds so Round 1/2/Semi records and live ranking samples are captured
+                val podiumRoundIds: Any = JSON.parse("{}")
+                for (pod in podList) {
+                    podiumRoundIds[pod.roundId] = true
+                }
+                var nonFinalTasks: List<Any> = listOf()
+                if (cItem.status == "in_progress") {
+                    for (rd in rounds) {
+                        val hasActivity: Boolean = (rd.state == "open" || rd.state == "locked") && rd.completedCompetitors > 0
+                        if (hasActivity && !podiumRoundIds[rd.id] && nonFinalTasks.length < 8) {
+                            val targetRd: RoundInfo = rd
+                            val rTask: Any = fetchRoundResults(this.auth.apiEnv.value, cItem.id, targetRd.id)
+                                .then { payload ->
+                                    if (payload != null) {
+                                        registerLiveRoundPayloadForRankings(payload)
+                                        var rdRecs: List<NewResultHighlight> = listOf()
+                                        for (rr in payload.results) {
+                                            val sRecTag: String = if (isOfficialRecordTag(rr.singleRecordTag)) rr.singleRecordTag else ""
+                                            val aRecTag: String = if (isOfficialRecordTag(rr.averageRecordTag)) rr.averageRecordTag else ""
+                                            if (sRecTag.length > 0 || aRecTag.length > 0) {
+                                                val person: Any = this.findCompInPayload(payload, rr.registrationId)
+                                                if (person != null && (rr.best > 0 || rr.average > 0)) {
+                                                    rdRecs = rdRecs.concat(
+                                                        listOf(
+                                                            NewResultHighlight(
+                                                                competitionId = cItem.id,
+                                                                competitionName = cItem.shortName,
+                                                                eventId = payload.eventId,
+                                                                roundId = payload.id,
+                                                                format = payload.format,
+                                                                competitorName = person.name,
+                                                                countryIso2 = person.countryIso2,
+                                                                wcaId = person.wcaId,
+                                                                registrationId = rr.registrationId,
+                                                                best = rr.best,
+                                                                average = rr.average,
+                                                                singleRecordTag = sRecTag,
+                                                                averageRecordTag = aRecTag,
+                                                                enteredAt = rr.lastAttemptEnteredAt,
+                                                                kind = "record",
+                                                                source = "ilr",
+                                                                externalRoundId = payload.id,
+                                                                externalCompId = cItem.id
+                                                            )
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (rdRecs.length > 0) {
+                                            val existingH: List<NewResultHighlight> = stateObj["highlights"]
+                                            stateObj["highlights"] = existingH.concat(rdRecs)
+                                        }
+                                    }
+                                    return null
+                                }
+                                .catch { err -> null }
+                            nonFinalTasks = nonFinalTasks.concat(listOf(rTask))
+                        }
+                    }
+                }
+                if (nonFinalTasks.length > 0) {
+                    return PromiseCtor.all(nonFinalTasks).then { _ -> null }
+                }
+                return null
             }
             taskPromises = taskPromises.concat(listOf(task))
         }
 
         var ccChecked: Int = 0
+        val ccProxyUrl: String = this.auth.oauthProxyUrl.value.trim()
         for (cc in ccComps) {
-            if (cc.status != "upcoming" && ccChecked < 3) {
+            if (cc.status != "upcoming" && ccChecked < 8) {
                 ccChecked = ccChecked + 1
                 val ccItem: CompetitionSummary = cc
                 val ccTask: Any = fetchCubingChinaResultsViaWcaV1(ccItem.externalId, ccItem.shortName)
@@ -458,6 +561,25 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                     }
                     .catch { err -> null }
                 taskPromises = taskPromises.concat(listOf(ccTask))
+
+                // If Cloudflare Worker proxy is configured, also pull live CubingChina records directly via WS proxy
+                val ccAlias: String = extractCubingChinaAlias(ccItem.externalUrl)
+                if (ccProxyUrl.length > 0 && ccItem.status == "in_progress" && ccAlias.length > 0) {
+                    val liveCcTask: Any = fetchCubingChinaLiveRecordsViaProxy(
+                        proxyBaseUrl = ccProxyUrl,
+                        alias = ccAlias,
+                        wcaCompId = ccItem.externalId,
+                        compName = ccItem.shortName,
+                        fallbackDate = todayIsoDate()
+                    ).then { liveRecs ->
+                        if (liveRecs.length > 0) {
+                            val curH: List<NewResultHighlight> = stateObj["highlights"]
+                            stateObj["highlights"] = curH.concat(liveRecs)
+                        }
+                        return null
+                    }.catch { err -> null }
+                    taskPromises = taskPromises.concat(listOf(liveCcTask))
+                }
             }
         }
 
