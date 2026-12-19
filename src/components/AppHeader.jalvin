@@ -12,6 +12,7 @@ import @jalvin/ui.useIsHovered
 import src.utils.I18n.SUPPORTED_LOCALES
 import src.utils.I18n.localeNativeName
 import src.utils.I18n.tr
+import src.utils.WcaEvents.COMPRESULTS_LOGO_DATA_URI
 
 fun themeIconDataUri(isDark: Boolean): String {
     var svg: String = ""
@@ -136,14 +137,26 @@ component fun AppHeader(
                         .cursor("pointer")
                         .className("header-nowrap")
                 ) {
-                    Text(
-                        text = "CompResults",
-                        style = TextStyle.titleMedium,
-                        color = "#FFFFFF",
-                        modifier = Modifier.Default
-                            .fontWeight(500)
-                            .fontSize(18)
-                    )
+                    Row(spacing = 9, verticalAlignment = "center") {
+                        Image(
+                            src = COMPRESULTS_LOGO_DATA_URI,
+                            alt = "CompResults",
+                            modifier = Modifier
+                                .width(26)
+                                .height(26)
+                                .borderRadius(6)
+                                .border("1px solid rgba(255, 255, 255, 0.28)")
+                                .boxShadow("0 1px 2px rgba(0, 0, 0, 0.22)")
+                        )
+                        Text(
+                            text = "CompResults",
+                            style = TextStyle.titleMedium,
+                            color = "#FFFFFF",
+                            modifier = Modifier.Default
+                                .fontWeight(500)
+                                .fontSize(18)
+                        )
+                    }
                 }
 
                 if (currentView != "home") {
