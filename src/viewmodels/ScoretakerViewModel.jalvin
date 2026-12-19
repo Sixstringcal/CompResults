@@ -108,7 +108,35 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         this.adminActionStatus.value = ""
     }
 
+    private var pendingReloadTimerId: Any = null
+
+    fun schedulePostSubmitRoundReload(comp: CompetitionSummary, roundId: String, delayMs: Int = 1800) {
+        val g: Any = globalThis
+        try {
+            if (this.pendingReloadTimerId != null && g.clearTimeout != null) {
+                g.clearTimeout(this.pendingReloadTimerId)
+                this.pendingReloadTimerId = null
+            }
+            if (g.setTimeout != null) {
+                this.pendingReloadTimerId = g.setTimeout({
+                    this.pendingReloadTimerId = null
+                    val curC: Any = this.compVm.selectedCompetition.value
+                    if (curC != null && curC.id == comp.id && this.compVm.selectedRoundId.value == roundId && !this.compVm.isRateLimitBackedOff()) {
+                        this.compVm.loadRoundData(comp, roundId, true)
+                    }
+                }, delayMs)
+            }
+        } catch (e: Error) {}
+    }
+
     fun resetForRoundChange() {
+        val g: Any = globalThis
+        try {
+            if (this.pendingReloadTimerId != null && g.clearTimeout != null) {
+                g.clearTimeout(this.pendingReloadTimerId)
+                this.pendingReloadTimerId = null
+            }
+        } catch (e: Error) {}
         this.scoretakeRegId.value = 0
         this.scoretakeCompFilter.value = ""
         this.competitorDropdownOpen.value = false
@@ -1048,7 +1076,7 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
                     this.resetAttemptInputs()
                     this.focusElementById("scoretake-comp-search")
                 }
-                g.setTimeout({ this.compVm.loadRoundData(comp, payload.id, true) }, 900)
+                this.schedulePostSubmitRoundReload(comp, payload.id, 1800)
             }
             .catch { err ->
                 this.isSubmittingResult.value = false
@@ -1056,6 +1084,9 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
                     this.auth.handleExpiredToken()
                     this.auth.authModalOpen.value = true
                     this.scoretakeFeedback.value = "WCA session expired — please reconnect with WCA to submit."
+                } else if ("${err}".includes("429")) {
+                    this.compVm.noteWcaRateLimit()
+                    this.scoretakeFeedback.value = "WCA API rate limit reached (HTTP 429). Wait a few seconds and retry, or enable Batch Mode to submit multiple scorecards in one request."
                 } else {
                     this.scoretakeFeedback.value = "ILR API error: ${err}"
                 }
@@ -1181,7 +1212,7 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
                 this.scoretakeFeedback.value = "Batch submitted ${forRound.length} result(s) via /batch!"
                 this.scoretakeFeedbackIsError.value = false
                 this.isSubmittingResult.value = false
-                g.setTimeout({ this.compVm.loadRoundData(comp, payload.id, true) }, 1000)
+                this.schedulePostSubmitRoundReload(comp, payload.id, 1200)
             }
             .catch { err ->
                 this.isSubmittingResult.value = false
@@ -1189,6 +1220,9 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
                     this.auth.handleExpiredToken()
                     this.auth.authModalOpen.value = true
                     this.scoretakeFeedback.value = "WCA session expired — please reconnect with WCA to submit batch."
+                } else if ("${err}".includes("429")) {
+                    this.compVm.noteWcaRateLimit()
+                    this.scoretakeFeedback.value = "WCA API rate limit reached (HTTP 429). Wait a few seconds and retry flushing the batch."
                 } else {
                     this.scoretakeFeedback.value = "Batch submit error: ${err}"
                 }
@@ -1222,7 +1256,7 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
                 this.resetAttemptInputs()
                 this.scoretakeFeedback.value = "Cleared competitor via ILR API."
                 this.scoretakeFeedbackIsError.value = false
-                g.setTimeout({ this.compVm.loadRoundData(comp, payload.id, true) }, 700)
+                this.schedulePostSubmitRoundReload(comp, payload.id, 1200)
             }
             .catch { err ->
                 this.scoretakeFeedback.value = "Clear error: ${err}"

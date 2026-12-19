@@ -323,16 +323,21 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
         ccComps: List<CompetitionSummary>,
         seedHighlights: List<NewResultHighlight>
     ) {
+        if (!this.isHomeActive()) {
+            this.newResultHighlights.value = this.dedupeAndSortHighlights(seedHighlights)
+            this.isLoadingHighlights.value = false
+            return
+        }
         this.isLoadingHighlights.value = true
         val g: Any = globalThis
         val PromiseCtor: Any = g["Promise"]
 
         var targets: List<CompetitionSummary> = listOf()
         for (c in ilrInProgress) {
-            if (targets.length < 6) { targets = targets.concat(listOf(c)) }
+            if (targets.length < 3) { targets = targets.concat(listOf(c)) }
         }
         for (c in ilrPast) {
-            if (targets.length < 8) { targets = targets.concat(listOf(c)) }
+            if (targets.length < 5) { targets = targets.concat(listOf(c)) }
         }
 
         val stateObj: Any = JSON.parse("{}")
@@ -484,7 +489,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 if (cItem.status == "in_progress") {
                     for (rd in rounds) {
                         val hasActivity: Boolean = (rd.state == "open" || rd.state == "locked") && rd.completedCompetitors > 0
-                        if (hasActivity && !podiumRoundIds[rd.id] && nonFinalTasks.length < 8) {
+                        if (hasActivity && !podiumRoundIds[rd.id] && nonFinalTasks.length < 2) {
                             val targetRd: RoundInfo = rd
                             val rTask: Any = fetchRoundResults(this.auth.apiEnv.value, cItem.id, targetRd.id)
                                 .then { payload ->
@@ -559,7 +564,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
             taskPromises = taskPromises.concat(listOf(recentCcTask))
         }
         for (cc in ccComps) {
-            if (cc.status != "upcoming" && ccChecked < 8) {
+            if (cc.status != "upcoming" && ccChecked < 3) {
                 ccChecked = ccChecked + 1
                 val ccItem: CompetitionSummary = cc
                 val ccTask: Any = fetchCubingChinaResultsViaWcaV1(ccItem.externalId, ccItem.shortName)
@@ -656,7 +661,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
             this.newResultHighlights.value = this.dedupeAndSortHighlights(allH)
             this.activityBadges.value = allB
 
-            val maxRecComps: Int = if (ilrPast.length < 8) ilrPast.length else 8
+            val maxRecComps: Int = if (ilrPast.length < 4) ilrPast.length else 4
             this.scanOfficialRecordsBatches(ilrPast, 0, maxRecComps, stateObj)
             return null
         }

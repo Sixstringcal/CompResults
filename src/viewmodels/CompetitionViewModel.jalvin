@@ -123,6 +123,29 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     private var personReturnH2hMatch: Int = 0
     private var personReturnMobileH2hStage: String = ""
     private var lastRoundsRefreshAtMs: Double = 0.0
+    private var lastPodiumsRefreshAtMs: Double = 0.0
+    private var rateLimitBackoffUntilMs: Double = 0.0
+
+    fun isRateLimitBackedOff(): Boolean {
+        return this.rateLimitBackoffUntilMs > 0.0 && Date().getTime() < this.rateLimitBackoffUntilMs
+    }
+
+    fun noteWcaRateLimit() {
+        this.rateLimitBackoffUntilMs = Date().getTime() + 60000.0
+    }
+
+    fun hasAnyH2hRound(): Boolean {
+        for (ri in this.compRounds.value) {
+            if (ri.format == "h") {
+                return true
+            }
+        }
+        val curPl: Any = this.currentRoundPayload.value
+        if (curPl != null && curPl.format == "h") {
+            return true
+        }
+        return this.h2hRounds.value.length > 0
+    }
 
     fun scrollToTop() {
         try {
@@ -443,6 +466,9 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.roundListFilter.value = "all"
         this.setHash("/")
         this.syncDocumentTitle()
+        if (this.home.lastUpdatedAt.value.length == 0 && !this.home.isLoadingHome.value) {
+            this.home.loadHomeData()
+        }
         this.scrollToTop()
     }
 
@@ -558,6 +584,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.projectorCycleSeq.value = this.projectorCycleSeq.value + 1
         this.roundListFilter.value = "all"
         this.lastRoundsRefreshAtMs = Date().getTime()
+        this.lastPodiumsRefreshAtMs = 0.0
         this.liveClockTick.value = this.lastRoundsRefreshAtMs
         this.ccPayloadsCache = JSON.parse("{}")
         this.onCompetitionReset()
@@ -986,16 +1013,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
 
         this.fetchIlrRoundsWithRetry(comp, preferredRoundId, 0, pSchedule)
 
-        fetchCompetitionH2h(this.auth.apiEnv.value, comp.id)
-            .then { h2h ->
-                val curC: Any = this.selectedCompetition.value
-                if (curC != null && curC.id == comp.id) {
-                    this.h2hRounds.value = h2h
-                }
-                return null
-            }
-            .catch { err -> null }
-
+        this.lastPodiumsRefreshAtMs = Date().getTime()
         fetchCompetitionPodiums(this.auth.apiEnv.value, comp.id)
             .then { pods ->
                 val curC: Any = this.selectedCompetition.value
@@ -1113,7 +1131,10 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             return PromiseCtor.resolve(false)
         }
         val nowMs: Double = Date().getTime()
-        if (!force && this.lastRoundsRefreshAtMs > 0.0 && (nowMs - this.lastRoundsRefreshAtMs) < 30000.0) {
+        if (!force && (this.isRateLimitBackedOff() || comp.status == "past")) {
+            return PromiseCtor.resolve(false)
+        }
+        if (!force && this.lastRoundsRefreshAtMs > 0.0 && (nowMs - this.lastRoundsRefreshAtMs) < 60000.0) {
             return PromiseCtor.resolve(false)
         }
         this.lastRoundsRefreshAtMs = nowMs
@@ -1498,26 +1519,35 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
 
         val g: Any = globalThis
         val PromiseCtor: Any = g["Promise"]
-        // Also refresh live H2H brackets & podiums for ILR comps on manual/auto refresh
-        fetchCompetitionH2h(this.auth.apiEnv.value, comp.id)
-            .then { h2h ->
-                val curC: Any = this.selectedCompetition.value
-                if (curC != null && curC.id == comp.id) {
-                    this.h2hRounds.value = h2h
+        val nowRefreshMs: Double = Date().getTime()
+        val isScoretakeTab: Boolean = this.competitionTab.value == "scoretake"
+        // Refresh H2H brackets ONLY when this competition actually has an H2H round
+        if (this.hasAnyH2hRound()) {
+            fetchCompetitionH2h(this.auth.apiEnv.value, comp.id)
+                .then { h2h ->
+                    val curC: Any = this.selectedCompetition.value
+                    if (curC != null && curC.id == comp.id) {
+                        this.h2hRounds.value = h2h
+                    }
+                    return null
                 }
-                return null
-            }
-            .catch { err -> null }
-        fetchCompetitionPodiums(this.auth.apiEnv.value, comp.id)
-            .then { pods ->
-                val curC: Any = this.selectedCompetition.value
-                if (curC != null && curC.id == comp.id) {
-                    this.compPodiums.value = pods
-                    this.refreshMyCompetitionRegId()
+                .catch { err -> null }
+        }
+        // Avoid burning WCA rate-limit quota on /podiums during rapid scoretaking reloads
+        val shouldRefreshPodiums: Boolean = !isScoretakeTab && (!silent || this.lastPodiumsRefreshAtMs == 0.0 || (nowRefreshMs - this.lastPodiumsRefreshAtMs) >= 45000.0)
+        if (shouldRefreshPodiums) {
+            this.lastPodiumsRefreshAtMs = nowRefreshMs
+            fetchCompetitionPodiums(this.auth.apiEnv.value, comp.id)
+                .then { pods ->
+                    val curC: Any = this.selectedCompetition.value
+                    if (curC != null && curC.id == comp.id) {
+                        this.compPodiums.value = pods
+                        this.refreshMyCompetitionRegId()
+                    }
+                    return null
                 }
-                return null
-            }
-            .catch { err -> null }
+                .catch { err -> null }
+        }
 
         fetchRoundResults(this.auth.apiEnv.value, comp.id, roundId)
             .then { payload ->
@@ -1578,7 +1608,12 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     return null
                 }
                 this.isLoadingRound.value = false
-                if (!silent) {
+                if ("${err}".includes("429")) {
+                    this.noteWcaRateLimit()
+                    if (!silent) {
+                        this.compError.value = "WCA API rate limit reached (HTTP 429). Auto-refresh paused briefly — please try again in a few seconds."
+                    }
+                } else if (!silent) {
                     this.compError.value = "Could not load round ${roundId} (${err})."
                 }
                 return null

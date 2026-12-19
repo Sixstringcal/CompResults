@@ -134,7 +134,7 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
 
                     var h2hCalls: Int = 0
                     var podiumCalls: Int = 0
-                    val roundsJson: Any = JSON.parse("[{\"id\":\"333-r3\",\"format\":\"h\",\"state\":\"open\",\"total_competitors\":8,\"completed_competitors\":4}]")
+                    val roundsJson: Any = JSON.parse("{\"rounds\":[{\"id\":\"333-r3\",\"format\":\"h\",\"state\":\"open\",\"total_competitors\":8,\"completed_competitors\":4}]}")
                     val roundPayloadJson: Any = JSON.parse("{\"id\":\"333-r3\",\"round_id\":3,\"format\":\"h\",\"event_id\":\"333\",\"competitors\":[],\"results\":[]}")
                     val h2hJson: Any = JSON.parse("[{\"id\":\"333-r3\",\"round_id\":3,\"event_id\":\"333\",\"matches\":[]}]")
                     val podiumJson: Any = JSON.parse("[]")
@@ -954,6 +954,80 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                         g["window"] = origWin
                     } catch (err: Error) {
                         g["window"] = origWin
+                        throw err
+                    }
+                }
+            },
+            {
+                runner.testAsync("WCA rate-limit protections: scoretaking reloads skip H2H/podiums on non-H2H comps, 429 triggers backoff, and Projector Mode projects by default") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+
+                    val compPageSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "CompetitionPage.jalvin"), "utf8")}"
+                    assertOk(compPageSrc.includes("showForecast = true,"), "CompetitionPage must pass showForecast = true to ResultsProjectorView")
+                    val projSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "ResultsProjectorView.jalvin"), "utf8")}"
+                    assertOk(projSrc.includes("effectiveShowForecast"), "ResultsProjectorView must enable projections for active Ao5/Mo3 rounds")
+
+                    var h2hCalls: Int = 0
+                    var podiumCalls: Int = 0
+                    var roundCalls: Int = 0
+                    val fmcRoundJson: Any = JSON.parse("{\"id\":\"333fm-r1\",\"round_id\":1,\"format\":\"m\",\"event_id\":\"333fm\",\"competitors\":[],\"results\":[]}")
+
+                    g["fetch"] = { url, opts ->
+                        val u: String = "${url}"
+                        if (u.includes("/head-to-head")) {
+                            h2hCalls = h2hCalls + 1
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                        }
+                        if (u.includes("/live/podiums")) {
+                            podiumCalls = podiumCalls + 1
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                        }
+                        if (u.includes("/live/rounds/333fm-r1")) {
+                            roundCalls = roundCalls + 1
+                            return PromiseCtor.resolve(makeJsonResponse(fmcRoundJson, 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    val fmcComp: CompetitionSummary = CompetitionSummary(
+                        id = "FMC2026",
+                        name = "FMC 2026",
+                        shortName = "FMC 2026",
+                        startDate = "2026-12-19",
+                        endDate = "2026-12-20",
+                        city = "Multiple Cities",
+                        countryIso2 = "XW",
+                        eventIds = listOf("333fm"),
+                        mainEventId = "333fm",
+                        status = "in_progress",
+                        source = "ilr",
+                        externalId = "FMC2026",
+                        externalUrl = "https://www.worldcubeassociation.org/competitions/FMC2026",
+                        isDemo = false
+                    )
+                    vm.competition.selectedCompetition.value = fmcComp
+                    vm.competition.selectedRoundId.value = "333fm-r1"
+                    vm.competition.competitionTab.value = "scoretake"
+                    vm.competition.compRounds.value = listOf()
+                    vm.competition.loadRoundData(fmcComp, "333fm-r1", true)
+
+                    return sleepMs(60).then { _ ->
+                        assertEqual(roundCalls, 1, "Scoretaking reload fetches round results")
+                        assertEqual(h2hCalls, 0, "Non-H2H comp must not waste WCA quota on /head-to-head")
+                        assertEqual(podiumCalls, 0, "Scoretaking tab silent reload must not waste WCA quota on /live/podiums")
+                        assertEqual(vm.competition.isRateLimitBackedOff(), false)
+                        vm.competition.noteWcaRateLimit()
+                        assertEqual(vm.competition.isRateLimitBackedOff(), true, "HTTP 429 activates rate-limit backoff")
+                        g["fetch"] = origFetch
+                        return null
+                    }.catch { err ->
+                        g["fetch"] = origFetch
                         throw err
                     }
                 }

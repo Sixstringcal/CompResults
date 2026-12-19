@@ -1273,7 +1273,7 @@ component fun CompetitionPage() {
                 isFinalRound = isFinalRound,
                 linkedPayloads = linkedPayloads,
                 dualViewMode = dualViewMode,
-                showForecast = showForecast,
+                showForecast = true,
                 lastUpdatedAt = lastUpdatedAt,
                 page = projectorPage,
                 prevPage = projectorPrevPage,

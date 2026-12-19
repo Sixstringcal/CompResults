@@ -38,6 +38,7 @@ import src.utils.WcaFormat.computeProjectedPace
 import src.utils.WcaFormat.computeEarlySolveProjectedAvg
 import src.utils.WcaFormat.computeEarlyProjectedPos
 import src.utils.WcaFormat.isResultFinalized
+import src.utils.WcaFormat.isRoundPayloadFinished
 import src.utils.WcaFormat.countFinalizedResultsInPayload
 import src.utils.I18n.tr
 import src.components.CountryFlag.CountryFlag
@@ -147,7 +148,7 @@ component fun ProjectorResultRow(
     val bestDropIdx: Int = trimmed["bestIdx"]
     val worstDropIdx: Int = trimmed["worstIdx"]
 
-    val bpaWpa: List<Int> = if (showForecast && !res.hasForecast) computeBpaAndWpa(vals, formatId, eventId) else listOf(res.forecastBest, res.forecastWorst)
+    val bpaWpa: List<Int> = if (showForecast && formatId == "a" && !res.hasForecast) computeBpaAndWpa(vals, formatId, eventId) else if (showForecast && formatId == "a") listOf(res.forecastBest, res.forecastWorst) else listOf(0, 0)
     val bpaVal: Int = if (bpaWpa.length > 0) bpaWpa[0] else 0
     val wpaVal: Int = if (bpaWpa.length > 1) bpaWpa[1] else 0
     val hasFourSolvePace: Boolean = showForecast && !isRoundFinished && res.average == 0 && (bpaVal != 0 || wpaVal != 0)
@@ -343,7 +344,8 @@ component fun ResultsProjectorView(
     val ranksByAvg: Boolean = formatRanksByAverage(payload.format)
     val isDual: Boolean = payload.linkedRounds.length > 1
     val useDualCombined: Boolean = isDual && dualViewMode == "combined" && linkedPayloads.length > 1
-    val isRoundFinished: Boolean = roundInfo != null && roundInfo.state == "locked"
+    val isRoundFinished: Boolean = isRoundPayloadFinished(payload, roundInfo)
+    val effectiveShowForecast: Boolean = showForecast && (payload.format == "a" || payload.format == "m") && !isRoundFinished
 
     var displayItems: List<Any> = listOf()
     var pacePool: List<LiveResultItem> = payload.results
@@ -392,7 +394,7 @@ component fun ResultsProjectorView(
         displayItems = if (enteredOnly.length > 0) enteredOnly else allMerged
     } else {
         var sortedRes: List<LiveResultItem> = listOf()
-        if (showForecast && !isRoundFinished) {
+        if (effectiveShowForecast) {
             sortedRes = payload.results.slice().sort { a, b -> compareLiveResultsWithProjection(a, b, payload.format, payload.eventId, solveCount) }
         } else {
             sortedRes = payload.results.slice().sort { a, b -> projCompareSingleRound(a, b, payload.format) }
@@ -498,7 +500,7 @@ component fun ResultsProjectorView(
             showAvg = showAvg,
             ranksByAvg = ranksByAvg,
             solveCount = solveCount,
-            showForecast = showForecast,
+            showForecast = effectiveShowForecast,
             cutoffAttempts = payload.cutoffAttempts,
             cutoffResult = payload.cutoffResult,
             isRoundFinished = isRoundFinished,
@@ -533,7 +535,7 @@ component fun ResultsProjectorView(
             showAvg = showAvg,
             ranksByAvg = ranksByAvg,
             solveCount = solveCount,
-            showForecast = showForecast,
+            showForecast = effectiveShowForecast,
             cutoffAttempts = payload.cutoffAttempts,
             cutoffResult = payload.cutoffResult,
             isRoundFinished = isRoundFinished,

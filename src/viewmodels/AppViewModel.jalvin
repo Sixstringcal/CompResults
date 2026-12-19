@@ -151,8 +151,10 @@ class AppViewModel : ViewModel() {
         if (!this.auth.isExchangingCode && (this.auth.accessToken.value.length > 0 || this.auth.hasRefreshCapability())) {
             this.auth.refreshCurrentUser()
         }
-        this.home.loadHomeData()
         this.comp.applyCurrentHashRoute()
+        if (this.comp.currentView.value == "home") {
+            this.home.loadHomeData()
+        }
     }
 
     fun setupHashListener() {
@@ -265,7 +267,7 @@ class AppViewModel : ViewModel() {
             doc.addEventListener("visibilitychange", {
                 if (doc.visibilityState == "visible" && this.comp.currentView.value == "competition") {
                     this.comp.tickLiveClock()
-                    if (this.comp.autoRefresh.value) {
+                    if (this.comp.autoRefresh.value && this.comp.competitionTab.value != "scoretake" && !this.comp.isRateLimitBackedOff()) {
                         this.comp.refreshCompetitionRoundsSilently(false)
                     }
                 }
@@ -276,26 +278,29 @@ class AppViewModel : ViewModel() {
     fun startAutoRefreshLoop() {
         try {
             val w: Any = window
+            val doc: Any = document
             this.refreshTimerId = w.setInterval({
                 if (this.auth.isTokenExpiringSoon() && this.auth.hasRefreshCapability()) {
                     this.auth.refreshAccessToken()
                 } else if (this.auth.isTokenExpiredNow()) {
                     this.auth.handleExpiredToken()
                 }
-                if (this.comp.currentView.value == "competition") {
+                val isHidden: Boolean = doc != null && doc.hidden == true
+                if (!isHidden && this.comp.currentView.value == "competition") {
                     this.comp.tickLiveClock()
-                    if (this.comp.autoRefresh.value) {
+                    if (this.comp.autoRefresh.value && !this.comp.isRateLimitBackedOff()) {
                         val c: Any = this.comp.selectedCompetition.value
                         val rId: String = this.comp.selectedRoundId.value
-                        if (c != null && !c.isDemo) {
-                            if (rId.length > 0 && this.comp.competitionTab.value == "results") {
+                        val tab: String = this.comp.competitionTab.value
+                        if (c != null && !c.isDemo && c.status != "past" && tab != "scoretake") {
+                            if (rId.length > 0 && tab == "results") {
                                 this.comp.loadRoundData(c, rId, true)
                             }
                             this.comp.refreshCompetitionRoundsSilently(false)
                         }
                     }
                 }
-            }, 15000)
+            }, 30000)
             w.setInterval({
                 if (this.comp.projectorMode.value) {
                     this.comp.advanceProjectorTick(250)
