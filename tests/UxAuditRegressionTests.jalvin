@@ -9,6 +9,10 @@ import src.models.WcaModels.CompetitionSummary
 import src.models.WcaModels.LiveCompetitor
 import src.models.WcaModels.RoundInfo
 import src.utils.WcaEvents.filterCompetitorsDirectory
+import src.utils.WcaEvents.projectorTotalPages
+import src.utils.WcaEvents.projectorClampPage
+import src.utils.WcaEvents.projectorNextPage
+import src.utils.WcaEvents.projectorSliceIndices
 import src.services.WcaApiService.parseCompetitorsFromPublicWcif
 import src.services.ExternalPlatformsService.parseWcaLiveCompetitors
 import src.viewmodels.AppViewModel.AppViewModel
@@ -618,6 +622,45 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                         fi = fi + 1
                     }
                     assertEqual(invalidCalls.length, 0, "Invalid @jalvin/ui Modifier methods found: ${invalidCalls.join(", ")}")
+
+                    // Also ensure the FIRST method directly after `Modifier.` is a real static method (or `Default`)
+                    val staticMap: Any = JSON.parse("{\"Default\":true}")
+                    val RegExpCtorS: Any = g["RegExp"]
+                    val reStaticDecl: Any = RegExpCtorS("static\\s+([a-zA-Z0-9_]+)\\s*\\(", "g")
+                    val staticMatches: Any = modJs.match(reStaticDecl)
+                    if (staticMatches != null) {
+                        var smi: Int = 0
+                        while (smi < staticMatches.length) {
+                            val rawS: String = "${staticMatches[smi]}"
+                            val cleanS: String = rawS.replace("static", "").replace("(", "").trim()
+                            staticMap[cleanS] = true
+                            smi = smi + 1
+                        }
+                    }
+                    val reFirstMod: Any = RegExpCtorS("Modifier\\s*\\.\\s*([a-zA-Z0-9_]+)", "g")
+                    var nonStaticOffenders: List<String> = listOf()
+                    var sfi: Int = 0
+                    while (sfi < files.length) {
+                        val sf: String = "${files[sfi]}"
+                        if (sf.endsWith(".jalvin")) {
+                            val sTxt: String = "${fs.readFileSync(path.join(compDir, sf), "utf8")}"
+                            val fm: Any = sTxt.match(reFirstMod)
+                            if (fm != null) {
+                                var fmi: Int = 0
+                                while (fmi < fm.length) {
+                                    val tok: String = "${fm[fmi]}"
+                                    val dotIdx: Int = tok.indexOf(".")
+                                    val firstName: String = if (dotIdx >= 0) tok.substring(dotIdx + 1).trim() else ""
+                                    if (firstName.length > 0 && !staticMap.hasOwnProperty(firstName)) {
+                                        nonStaticOffenders = nonStaticOffenders.concat(listOf("${sf}: Modifier.${firstName}()"))
+                                    }
+                                    fmi = fmi + 1
+                                }
+                            }
+                        }
+                        sfi = sfi + 1
+                    }
+                    assertEqual(nonStaticOffenders.length, 0, "Non-static Modifier.<method>() calls (use Modifier.Default.<method>()): ${nonStaticOffenders.join(", ")}")
                 }
             },
             {
@@ -846,6 +889,73 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                     vm.competition.closePersonModal()
                     assertEqual(vm.competition.competitionTab.value, "competitors", "closing person profile returns to Competitors tab")
                     assertEqual(vm.competition.competitorsTabSearch.value, "max", "Competitors search query is preserved on return")
+                }
+            },
+            {
+                runner.testSync("Projector / TV mode: pagination math, hash routing, auto-paging tick, pause, and cycle controls") {
+                    assertEqual(projectorTotalPages(0, 12), 1)
+                    assertEqual(projectorTotalPages(12, 12), 1)
+                    assertEqual(projectorTotalPages(13, 12), 2)
+                    assertEqual(projectorTotalPages(25, 10), 3)
+                    assertEqual(projectorClampPage(-2, 3), 0)
+                    assertEqual(projectorClampPage(9, 3), 2)
+                    assertEqual(projectorNextPage(0, 1, 3), 1)
+                    assertEqual(projectorNextPage(2, 1, 3), 0, "wraps forward to first page")
+                    assertEqual(projectorNextPage(0, -1, 3), 2, "wraps backward to last page")
+                    val slice2: List<Int> = projectorSliceIndices(25, 2, 10)
+                    assertEqual(slice2.length, 5)
+                    assertEqual(slice2[0], 20)
+                    assertEqual(slice2[4], 24)
+
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "333-r1", "results")
+                    vm.competition.enterProjectorMode(false)
+                    assertEqual(vm.competition.projectorMode.value, true)
+                    assertEqual(vm.competition.buildCompetitionHash("ShowcaseDualH2H2026", "results", "333-r1", 0), "/comp/ShowcaseDualH2H2026/round/333-r1/projector")
+
+                    val parsedProj: Any = vm.competition.parseHashRoute("#/comp/ShowcaseDualH2H2026/round/333-r1/projector")
+                    assertEqual("${parsedProj["tab"]}", "results")
+                    assertEqual("${parsedProj["roundId"]}", "333-r1")
+                    assertEqual(parsedProj["projector"], true)
+
+                    // Cycle page size & interval
+                    assertEqual(vm.competition.projectorPageSize.value, 12)
+                    vm.competition.cycleProjectorPageSize()
+                    assertEqual(vm.competition.projectorPageSize.value, 16)
+                    assertEqual(vm.competition.projectorIntervalSec.value, 10)
+                    vm.competition.cycleProjectorInterval()
+                    assertEqual(vm.competition.projectorIntervalSec.value, 15)
+
+                    // Pause / resume and exit
+                    vm.competition.toggleProjectorPause()
+                    assertEqual(vm.competition.projectorPaused.value, true)
+                    vm.competition.toggleProjectorPause()
+                    assertEqual(vm.competition.projectorPaused.value, false)
+
+                    vm.competition.exitProjectorMode(false)
+                    assertEqual(vm.competition.projectorMode.value, false)
+                    assertEqual(vm.competition.buildCompetitionHash("ShowcaseDualH2H2026", "results", "333-r1", 0), "/comp/ShowcaseDualH2H2026/round/333-r1")
+
+                    // First-click hashchange race: applyCurrentHashRoute() with /projector must KEEP projectorMode = true
+                    val g: Any = globalThis
+                    val origWin: Any = g["window"]
+                    val mockWin: Any = JSON.parse("{\"location\":{\"hash\":\"#/comp/ShowcaseDualH2H2026/round/333-r1/projector\"}}")
+                    mockWin["scrollTo"] = { x, y -> null }
+                    g["window"] = mockWin
+                    try {
+                        vm.competition.enterProjectorMode(false)
+                        vm.competition.applyCurrentHashRoute()
+                        assertEqual(vm.competition.projectorMode.value, true, "hashchange on first click must not clear projectorMode")
+
+                        // Direct reload onto /projector URL also mounts with projectorMode = true
+                        val vmReload: AppViewModel = AppViewModel()
+                        vmReload.competition.applyCurrentHashRoute()
+                        assertEqual(vmReload.competition.projectorMode.value, true, "direct reload on /projector keeps projectorMode active")
+                        g["window"] = origWin
+                    } catch (err: Error) {
+                        g["window"] = origWin
+                        throw err
+                    }
                 }
             }
         )

@@ -28,6 +28,7 @@ import src.utils.WcaSchedule.shouldShowLiveJumpControl
 import src.utils.WcaSchedule.isRoundEffectivelyDone
 import src.components.HomePage.UnderlineTab
 import src.components.RoundResultsView.RoundResultsView
+import src.components.ResultsProjectorView.ResultsProjectorView
 import src.components.PodiumsView.PodiumsView
 import src.components.CompetitorsListView.CompetitorsListView
 import src.components.ScoretakerPanel.ScoretakerPanel
@@ -884,6 +885,7 @@ component fun CompetitionPage() {
     }
 
     val locale: String = collectAsState(authVm.locale)
+    val theme: String = collectAsState(authVm.theme)
     val isLoadingComp: Boolean = collectAsState(compVm.isLoadingComp)
     val compError: String = collectAsState(compVm.compError)
     val rounds: List<RoundInfo> = collectAsState(compVm.compRounds)
@@ -917,6 +919,13 @@ component fun CompetitionPage() {
     val roundListFilter: String = collectAsState(compVm.roundListFilter)
     val liveClockTick: Double = collectAsState(compVm.liveClockTick)
     val liveJumpMenuOpen: Boolean = collectAsState(compVm.liveJumpMenuOpen)
+    val projectorMode: Boolean = collectAsState(compVm.projectorMode)
+    val projectorPaused: Boolean = collectAsState(compVm.projectorPaused)
+    val projectorPage: Int = collectAsState(compVm.projectorPage)
+    val projectorPrevPage: Int = collectAsState(compVm.projectorPrevPage)
+    val projectorPageSize: Int = collectAsState(compVm.projectorPageSize)
+    val projectorIntervalSec: Int = collectAsState(compVm.projectorIntervalSec)
+    val projectorCycleSeq: Int = collectAsState(compVm.projectorCycleSeq)
     val ccManualId: String = collectAsState(compVm.cubingChinaManualId)
     val ccManualEvent: String = collectAsState(compVm.cubingChinaManualEvent)
     val ccManualRound: String = collectAsState(compVm.cubingChinaManualRound)
@@ -1228,6 +1237,7 @@ component fun CompetitionPage() {
                             onInspectResult = { item -> compVm.inspectResult(item) },
                             onCloseInspectResult = { compVm.clearInspectedResult() },
                             onToggleForecast = { compVm.toggleShowForecast() },
+                            onOpenProjector = { compVm.enterProjectorMode(true) },
                             onToggleAutoRefresh = { compVm.autoRefresh.value = !compVm.autoRefresh.value },
                             onManualRefresh = { compVm.loadRoundData(comp, selectedRoundId, false) },
                             onSelectPerson = { regId -> compVm.openPersonPage(regId, true) },
@@ -1254,5 +1264,33 @@ component fun CompetitionPage() {
             onFilterChange = { f -> compVm.roundListFilter.value = f },
             onClose = { compVm.mobileRoundDrawerOpen.value = false }
         )
+
+        if (projectorMode) {
+            ResultsProjectorView(
+                comp = comp,
+                payload = currentRoundPayload,
+                roundInfo = activeRoundInfo,
+                isFinalRound = isFinalRound,
+                linkedPayloads = linkedPayloads,
+                dualViewMode = dualViewMode,
+                showForecast = showForecast,
+                lastUpdatedAt = lastUpdatedAt,
+                page = projectorPage,
+                prevPage = projectorPrevPage,
+                pageSize = projectorPageSize,
+                intervalSec = projectorIntervalSec,
+                paused = projectorPaused,
+                cycleSeq = projectorCycleSeq,
+                theme = theme,
+                locale = locale,
+                onTogglePause = { compVm.toggleProjectorPause() },
+                onStepPage = { delta, total -> compVm.stepProjectorPage(delta, total) },
+                onCyclePageSize = { compVm.cycleProjectorPageSize() },
+                onCycleInterval = { compVm.cycleProjectorInterval() },
+                onToggleTheme = { authVm.toggleTheme() },
+                onToggleFullscreen = { compVm.toggleBrowserFullscreen() },
+                onExit = { compVm.exitProjectorMode(true) }
+            )
+        }
     }
 }

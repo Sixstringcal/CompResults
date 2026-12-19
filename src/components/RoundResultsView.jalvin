@@ -151,6 +151,45 @@ component fun ProjectionToggleButton(
     return jalvinCreateElement("button", props, jalvinCreateElement("img", imgProps))
 }
 
+fun projectorIconDataUri(): String {
+    val svg: String = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='#78909C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='13' rx='2'/><line x1='8' y1='21' x2='16' y2='21'/><line x1='12' y1='17' x2='12' y2='21'/></svg>"
+    return "data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"
+}
+
+component fun ProjectorLaunchButton(
+    locale: String,
+    onClick: () -> Unit
+) {
+    val tooltip: String = tr(locale, "projector_mode")
+    val props: Any = JSON.parse("{}")
+    props["type"] = "button"
+    props["aria-label"] = tooltip
+    props["title"] = tooltip
+    props["onClick"] = { _ -> onClick() }
+    val st: Any = JSON.parse("{}")
+    st["padding"] = "5px 8px"
+    st["borderRadius"] = "4px"
+    st["backgroundColor"] = "transparent"
+    st["border"] = "1px solid var(--border, #E0E0E0)"
+    st["cursor"] = "pointer"
+    st["display"] = "inline-flex"
+    st["alignItems"] = "center"
+    st["justifyContent"] = "center"
+    st["flexShrink"] = "0"
+    props["style"] = st
+
+    val imgProps: Any = JSON.parse("{}")
+    imgProps["src"] = projectorIconDataUri()
+    imgProps["alt"] = ""
+    imgProps["aria-hidden"] = "true"
+    val imgSt: Any = JSON.parse("{}")
+    imgSt["width"] = "17px"
+    imgSt["height"] = "17px"
+    imgSt["display"] = "block"
+    imgProps["style"] = imgSt
+    return jalvinCreateElement("button", props, jalvinCreateElement("img", imgProps))
+}
+
 component fun AttemptDetailChip(
     attemptNum: Int,
     value: Int,
@@ -959,6 +998,7 @@ component fun RoundResultsView(
     onInspectResult: (Any) -> Unit = { _ -> },
     onCloseInspectResult: () -> Unit = {},
     onToggleForecast: () -> Unit,
+    onOpenProjector: () -> Unit = {},
     onToggleAutoRefresh: () -> Unit,
     onManualRefresh: () -> Unit,
     onSelectPerson: (Int) -> Unit,
@@ -1057,6 +1097,12 @@ component fun RoundResultsView(
                             active = showForecast,
                             locale = locale,
                             onClick = onToggleForecast
+                        )
+                    }
+                    if (!isH2h) {
+                        ProjectorLaunchButton(
+                            locale = locale,
+                            onClick = onOpenProjector
                         )
                     }
                     Button(

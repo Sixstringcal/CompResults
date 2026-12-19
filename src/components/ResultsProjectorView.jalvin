@@ -1,0 +1,755 @@
+import @jalvin/runtime.listOf
+import @jalvin/runtime.jalvinCreateElement
+import @jalvin/ui.Box
+import @jalvin/ui.Row
+import @jalvin/ui.Column
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Image
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.LiveCompetitor
+import src.models.WcaModels.LiveResultItem
+import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.RoundPayload
+import src.models.WcaModels.MergedDualRow
+import src.models.WcaModels.ProjectedPace
+import src.utils.WcaEvents.COMPRESULTS_LOGO_DATA_URI
+import src.utils.WcaEvents.eventName
+import src.utils.WcaEvents.eventIconDataUri
+import src.utils.WcaEvents.parseRoundNumber
+import src.utils.WcaEvents.recordTagBg
+import src.utils.WcaEvents.formatTimeAgo
+import src.utils.WcaEvents.projectorTotalPages
+import src.utils.WcaEvents.projectorClampPage
+import src.utils.WcaEvents.projectorSliceIndices
+import src.utils.WcaFormat.expectedSolveCount
+import src.utils.WcaFormat.formatShowsAverage
+import src.utils.WcaFormat.formatRanksByAverage
+import src.utils.WcaFormat.formatAttemptValue
+import src.utils.WcaFormat.findTrimmedIndicesForAo5
+import src.utils.WcaFormat.mergeDualRoundResults
+import src.utils.WcaFormat.compareLiveResults
+import src.utils.WcaFormat.compareLiveResultsWithProjection
+import src.utils.WcaFormat.computeAdvancementStatuses
+import src.utils.WcaFormat.computeBpaAndWpa
+import src.utils.WcaFormat.computeProjectedPace
+import src.utils.WcaFormat.computeEarlySolveProjectedAvg
+import src.utils.WcaFormat.computeEarlyProjectedPos
+import src.utils.WcaFormat.isResultFinalized
+import src.utils.WcaFormat.countFinalizedResultsInPayload
+import src.utils.I18n.tr
+import src.components.CountryFlag.CountryFlag
+
+fun findProjComp(comps: List<LiveCompetitor>, regId: Int): Any {
+    for (c in comps) {
+        if (c.id == regId) {
+            return c
+        }
+    }
+    return null
+}
+
+fun projAttemptValueAt(res: LiveResultItem, attemptNum: Int): Int {
+    for (a in res.attempts) {
+        if (a.attemptNumber == attemptNum) {
+            return a.value
+        }
+    }
+    return 0
+}
+
+fun projExtractAttemptValues(res: LiveResultItem, count: Int): List<Int> {
+    var vals: List<Int> = listOf()
+    var i: Int = 1
+    while (i <= count) {
+        vals = vals.concat(listOf(projAttemptValueAt(res, i)))
+        i = i + 1
+    }
+    return vals
+}
+
+fun projCompareSingleRound(a: LiveResultItem, b: LiveResultItem, formatId: String): Int {
+    if (a.localPos > 0 && b.localPos > 0 && a.localPos != b.localPos) {
+        return a.localPos - b.localPos
+    }
+    return compareLiveResults(a, b, formatId)
+}
+
+component fun ProjectorToolbarButton(
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    return Button(
+        onClick = onClick,
+        variant = "text",
+        modifier = Modifier
+            .padding("6px 11px")
+            .borderRadius(6)
+            .background(if (active) "rgba(255, 255, 255, 0.28)" else "rgba(255, 255, 255, 0.14)")
+            .border("1px solid rgba(255, 255, 255, 0.22)")
+            .whiteSpace("nowrap")
+            .cursor("pointer")
+    ) {
+        Text(
+            text = label,
+            style = TextStyle.labelSmall,
+            color = "#FFFFFF",
+            modifier = Modifier.Default.fontSize(13).fontWeight(600)
+        )
+    }
+}
+
+component fun ProjectorAttemptCell(
+    value: Int,
+    eventId: String,
+    isTrimmed: Boolean
+) {
+    val rawStr: String = if (value != 0) formatAttemptValue(value, eventId, false) else ""
+    val attStr: String = if (isTrimmed && rawStr.length > 0) "(${rawStr})" else if (rawStr.length > 0) rawStr else " "
+    val attColor: String = if (value == -1) "#EF5350" else if (value == -2 || isTrimmed) "var(--text-faint, #9E9E9E)" else "var(--text-secondary, #616161)"
+
+    return Box(modifier = Modifier.width(88).className("projector-attempt-col"), contentAlignment = "centerEnd") {
+        Text(
+            text = attStr,
+            style = TextStyle.bodyMedium,
+            color = attColor,
+            modifier = Modifier.Default.fontSize(16).fontWeight(400)
+        )
+    }
+}
+
+component fun ProjectorResultRow(
+    rowData: Any,
+    allResultsForPace: List<LiveResultItem>,
+    eventId: String,
+    formatId: String,
+    showAvg: Boolean,
+    ranksByAvg: Boolean,
+    solveCount: Int,
+    showForecast: Boolean,
+    cutoffAttempts: Int,
+    cutoffResult: Int,
+    isRoundFinished: Boolean,
+    isLast: Boolean,
+    locale: String
+) {
+    val rankNum: Int = rowData["rankNum"]
+    val advancing: Boolean = rowData["advancing"] == true
+    val advancingQuestionable: Boolean = rowData["advancingQuestionable"] == true
+    val competitor: LiveCompetitor = rowData["competitor"]
+    val res: LiveResultItem = rowData["res"]
+
+    val vals: List<Int> = projExtractAttemptValues(res, solveCount)
+    val trimmed: Any = findTrimmedIndicesForAo5(vals, formatId)
+    val bestDropIdx: Int = trimmed["bestIdx"]
+    val worstDropIdx: Int = trimmed["worstIdx"]
+
+    val bpaWpa: List<Int> = if (showForecast && !res.hasForecast) computeBpaAndWpa(vals, formatId, eventId) else listOf(res.forecastBest, res.forecastWorst)
+    val bpaVal: Int = if (bpaWpa.length > 0) bpaWpa[0] else 0
+    val wpaVal: Int = if (bpaWpa.length > 1) bpaWpa[1] else 0
+    val hasFourSolvePace: Boolean = showForecast && !isRoundFinished && res.average == 0 && (bpaVal != 0 || wpaVal != 0)
+    val earlyProjAvg: Int = if (showForecast && !isRoundFinished && res.average == 0 && !hasFourSolvePace) computeEarlySolveProjectedAvg(vals, formatId, eventId) else 0
+    val hasEarlyPace: Boolean = showForecast && !isRoundFinished && res.average == 0 && !hasFourSolvePace && earlyProjAvg != 0
+    val hasLivePace: Boolean = hasFourSolvePace || hasEarlyPace
+    val pace: ProjectedPace = if (hasFourSolvePace) computeProjectedPace(bpaVal, wpaVal, allResultsForPace, res.registrationId, formatId, eventId) else ProjectedPace(bestPos = 0, worstPos = 0, projectedAvg = 0, projectedPos = 0)
+    val earlyProjPos: Int = if (hasEarlyPace) computeEarlyProjectedPos(earlyProjAvg, allResultsForPace, res.registrationId, formatId, eventId, solveCount) else 0
+    val projectedPosValue: Int = if (hasFourSolvePace) pace.projectedPos else earlyProjPos
+
+    val hasAnyAttempt: Boolean = res.attempts.length > 0 || res.best != 0 || res.average != 0
+    val isFinalized: Boolean = isRoundFinished || isResultFinalized(res, formatId, cutoffAttempts, cutoffResult)
+    val isProvisional: Boolean = hasAnyAttempt && !isFinalized
+    val showBlueTilde: Boolean = hasLivePace || isProvisional
+    val displayRankText: String = if (hasLivePace && projectedPosValue > 0) "~${projectedPosValue}" else if (isProvisional && rankNum > 0) "~${rankNum}" else if (isProvisional) "~" else if (rankNum > 0) "${rankNum}" else "—"
+
+    val hasPositiveResult: Boolean = res.best > 0
+    val isGreen: Boolean = hasPositiveResult && advancing && !advancingQuestionable
+    val isYellow: Boolean = hasPositiveResult && advancing && advancingQuestionable
+    val rankBg: String = if (showBlueTilde) "var(--accent-soft, #E3F2FD)" else if (isGreen) "#4CAF50" else if (isYellow) "#FBC02D" else "transparent"
+    val rankFg: String = if (showBlueTilde) "var(--accent, #1565C0)" else if (isGreen) "#FFFFFF" else if (isYellow) "#1A1A1A" else "var(--text-secondary, #616161)"
+
+    val isoText: String = if (competitor.countryIso2.length > 0) competitor.countryIso2.toUpperCase() else ""
+    val avgText: String = if (res.average != 0) formatAttemptValue(res.average, eventId, true) else ""
+    val bestText: String = if (res.best != 0) formatAttemptValue(res.best, eventId, false) else ""
+    val hasAvgTag: Boolean = res.averageRecordTag.length > 0
+    val hasSingleTag: Boolean = res.singleRecordTag.length > 0
+    val forecastText: String = if (hasFourSolvePace) "${formatAttemptValue(bpaVal, eventId, true)} / ${formatAttemptValue(wpaVal, eventId, true)}" else if (hasEarlyPace) (if (earlyProjAvg == -1) "DNF" else "~${formatAttemptValue(earlyProjAvg, eventId, true)}") else ""
+    val showBpaLine: Boolean = showAvg && avgText.length == 0 && forecastText.length > 0
+
+    val attIndices: Any = JSON.parse("[]")
+    var ai: Int = 0
+    while (ai < solveCount) {
+        attIndices.push(ai)
+        ai = ai + 1
+    }
+
+    return Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("11px 18px")
+            .background("var(--surface, #FFFFFF)")
+            .boxShadow(if (isLast) "none" else "0 1px 0 var(--divider, #EEEEEE)"),
+        verticalAlignment = "center",
+        spacing = 12
+    ) {
+        Box(
+            modifier = Modifier
+                .width(48)
+                .height(32)
+                .borderRadius(6)
+                .background(rankBg),
+            contentAlignment = "center"
+        ) {
+            Text(
+                text = displayRankText,
+                style = TextStyle.bodyMedium,
+                color = rankFg,
+                modifier = Modifier.Default.fontSize(16).fontWeight(700)
+            )
+        }
+
+        Row(modifier = Modifier.flex(1).minWidth("180px"), spacing = 10, verticalAlignment = "center") {
+            Text(
+                text = competitor.name,
+                style = TextStyle.bodyMedium,
+                color = "var(--text, #212121)",
+                modifier = Modifier.Default.fontSize(18).fontWeight(600).textAlign("left")
+            )
+            if (isoText.length > 0) {
+                CountryFlag(iso2 = isoText, locale = locale, size = 20)
+            }
+        }
+
+        for (idx in attIndices) {
+            ProjectorAttemptCell(
+                value = vals[idx],
+                eventId = eventId,
+                isTrimmed = idx == bestDropIdx || idx == worstDropIdx
+            )
+        }
+
+        if (showAvg) {
+            Row(modifier = Modifier.width(152), horizontalArrangement = "end", verticalAlignment = "center", spacing = 6) {
+                if (hasAvgTag) {
+                    Box(modifier = Modifier.background(recordTagBg(res.averageRecordTag)).borderRadius(4).padding("2px 6px")) {
+                        Text(
+                            text = res.averageRecordTag,
+                            style = TextStyle.labelSmall,
+                            color = "#FFFFFF",
+                            modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                        )
+                    }
+                }
+                if (showBpaLine) {
+                    Text(
+                        text = forecastText,
+                        style = TextStyle.bodyMedium,
+                        color = "var(--accent, #1565C0)",
+                        modifier = Modifier.Default.fontSize(15).fontWeight(600)
+                    )
+                } else {
+                    Text(
+                        text = if (avgText.length > 0) avgText else " ",
+                        style = TextStyle.bodyMedium,
+                        color = if (res.average == -1) "#EF5350" else "var(--text, #212121)",
+                        modifier = Modifier.Default.fontSize(19).fontWeight(if (ranksByAvg) 700 else 500)
+                    )
+                }
+            }
+        }
+
+        Row(modifier = Modifier.width(116), horizontalArrangement = "end", verticalAlignment = "center", spacing = 6) {
+            if (hasSingleTag) {
+                Box(modifier = Modifier.background(recordTagBg(res.singleRecordTag)).borderRadius(4).padding("2px 6px")) {
+                    Text(
+                        text = res.singleRecordTag,
+                        style = TextStyle.labelSmall,
+                        color = "#FFFFFF",
+                        modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                    )
+                }
+            }
+            Text(
+                text = if (bestText.length > 0) bestText else " ",
+                style = TextStyle.bodyMedium,
+                color = if (res.best == -1) "#EF5350" else "var(--text, #212121)",
+                modifier = Modifier.Default.fontSize(if (!ranksByAvg) 19 else 17).fontWeight(if (!ranksByAvg) 700 else 500)
+            )
+        }
+    }
+}
+
+component fun ResultsProjectorView(
+    comp: CompetitionSummary,
+    payload: Any,
+    roundInfo: Any,
+    isFinalRound: Boolean,
+    linkedPayloads: List<RoundPayload>,
+    dualViewMode: String,
+    showForecast: Boolean,
+    lastUpdatedAt: String,
+    page: Int,
+    prevPage: Int = -1,
+    pageSize: Int,
+    intervalSec: Int,
+    paused: Boolean,
+    cycleSeq: Int,
+    theme: String,
+    locale: String,
+    onTogglePause: () -> Unit,
+    onStepPage: (Int, Int) -> Unit,
+    onCyclePageSize: () -> Unit,
+    onCycleInterval: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onExit: () -> Unit
+) {
+    if (payload == null) {
+        return Box(
+            modifier = Modifier.Default
+                .position("fixed")
+                .top(0)
+                .left(0)
+                .right(0)
+                .bottom(0)
+                .zIndex(200)
+                .background("var(--bg, #FAFAFA)")
+                .padding(32),
+            contentAlignment = "center"
+        ) {
+            Column(spacing = 16, horizontalAlignment = "center") {
+                Text(
+                    text = tr(locale, "loading_round_results"),
+                    style = TextStyle.headlineSmall,
+                    color = "var(--text, #212121)"
+                )
+                Button(
+                    onClick = onExit,
+                    variant = "text",
+                    modifier = Modifier.padding("8px 16px").borderRadius(6).background("var(--accent, #1565C0)").cursor("pointer")
+                ) {
+                    Text(text = tr(locale, "exit_projector"), style = TextStyle.labelMedium, color = "#FFFFFF")
+                }
+            }
+        }
+    }
+
+    val solveCount: Int = expectedSolveCount(payload.format)
+    val showAvg: Boolean = formatShowsAverage(payload.format, payload.eventId)
+    val ranksByAvg: Boolean = formatRanksByAverage(payload.format)
+    val isDual: Boolean = payload.linkedRounds.length > 1
+    val useDualCombined: Boolean = isDual && dualViewMode == "combined" && linkedPayloads.length > 1
+    val isRoundFinished: Boolean = roundInfo != null && roundInfo.state == "locked"
+
+    var displayItems: List<Any> = listOf()
+    var pacePool: List<LiveResultItem> = payload.results
+    var totalEntered: Int = 0
+    var totalPool: Int = payload.results.length
+
+    if (useDualCombined) {
+        var combinedRes: List<LiveResultItem> = listOf()
+        var combinedComps: List<LiveCompetitor> = listOf()
+        val seenComps: Any = JSON.parse("{}")
+        for (lp in linkedPayloads) {
+            combinedRes = combinedRes.concat(lp.results)
+            for (c in lp.competitors) {
+                val ck: String = "${c.id}"
+                if (!seenComps.hasOwnProperty(ck)) {
+                    seenComps[ck] = true
+                    combinedComps = combinedComps.concat(listOf(c))
+                }
+            }
+        }
+        val mergedRows: List<MergedDualRow> = mergeDualRoundResults(combinedRes, combinedComps, payload.format)
+        var mergedBestList: List<LiveResultItem> = listOf()
+        for (mr in mergedRows) {
+            mergedBestList = mergedBestList.concat(listOf(mr.bestResult))
+        }
+        pacePool = mergedBestList
+        totalPool = mergedRows.length
+        val dualAdvMap: Any = computeAdvancementStatuses(mergedBestList, combinedComps.length, roundInfo, isFinalRound, payload.format)
+        var enteredOnly: List<Any> = listOf()
+        var allMerged: List<Any> = listOf()
+        for (mr in mergedRows) {
+            val k: String = "${mr.competitor.id}"
+            val hasAdvEntry: Boolean = dualAdvMap != null && dualAdvMap.hasOwnProperty(k) && dualAdvMap[k] != null
+            val entryObj: Any = JSON.parse("{}")
+            entryObj["rankNum"] = mr.globalPos
+            entryObj["advancing"] = if (hasAdvEntry) dualAdvMap[k].advancing else mr.advancing
+            entryObj["advancingQuestionable"] = if (hasAdvEntry) dualAdvMap[k].likely else mr.advancingQuestionable
+            entryObj["competitor"] = mr.competitor
+            entryObj["res"] = mr.bestResult
+            allMerged = allMerged.concat(listOf(entryObj))
+            if (mr.bestResult.best != 0 || mr.bestResult.average != 0) {
+                enteredOnly = enteredOnly.concat(listOf(entryObj))
+            }
+        }
+        totalEntered = enteredOnly.length
+        displayItems = if (enteredOnly.length > 0) enteredOnly else allMerged
+    } else {
+        var sortedRes: List<LiveResultItem> = listOf()
+        if (showForecast && !isRoundFinished) {
+            sortedRes = payload.results.slice().sort { a, b -> compareLiveResultsWithProjection(a, b, payload.format, payload.eventId, solveCount) }
+        } else {
+            sortedRes = payload.results.slice().sort { a, b -> projCompareSingleRound(a, b, payload.format) }
+        }
+        val advMap: Any = computeAdvancementStatuses(sortedRes, payload.competitors.length, roundInfo, isFinalRound, payload.format)
+        var enteredOnly: List<Any> = listOf()
+        var allRows: List<Any> = listOf()
+        for (r in sortedRes) {
+            val cObj: Any = findProjComp(payload.competitors, r.registrationId)
+            if (cObj != null) {
+                val k: String = "${r.registrationId}"
+                val hasAdvEntry: Boolean = advMap != null && advMap.hasOwnProperty(k) && advMap[k] != null
+                val entryObj: Any = JSON.parse("{}")
+                entryObj["rankNum"] = if (isDual) r.localPos else (if (r.globalPos > 0) r.globalPos else r.localPos)
+                entryObj["advancing"] = if (hasAdvEntry) advMap[k].advancing else r.advancing
+                entryObj["advancingQuestionable"] = if (hasAdvEntry) advMap[k].likely else r.advancingQuestionable
+                entryObj["competitor"] = cObj
+                entryObj["res"] = r
+                allRows = allRows.concat(listOf(entryObj))
+                if (r.best != 0 || r.average != 0) {
+                    enteredOnly = enteredOnly.concat(listOf(entryObj))
+                }
+            }
+        }
+        totalEntered = enteredOnly.length
+        displayItems = if (enteredOnly.length > 0) enteredOnly else allRows
+    }
+
+    val totalPages: Int = projectorTotalPages(displayItems.length, pageSize)
+    val activePage: Int = projectorClampPage(page, totalPages)
+    val visibleIndices: List<Int> = projectorSliceIndices(displayItems.length, activePage, pageSize)
+    val lastVisiblePos: Int = visibleIndices.length - 1
+
+    val rdNum: Int = if (roundInfo != null && roundInfo.roundNumber > 0) roundInfo.roundNumber else parseRoundNumber(payload.id)
+    val roundLabel: String = if (roundInfo != null && roundInfo.displayName != null && roundInfo.displayName.length > 0) roundInfo.displayName else if (isFinalRound && !isDual) tr(locale, "final_round") else "${tr(locale, "round")} ${rdNum}"
+    val titleText: String = "${eventName(payload.eventId)} · ${roundLabel}"
+    val finalizedCnt: Int = if (useDualCombined) totalEntered else countFinalizedResultsInPayload(payload)
+    val progressLabel: String = if (isRoundFinished) "${tr(locale, "done")} · ${finalizedCnt}/${totalPool}" else "${tr(locale, "live")} · ${finalizedCnt}/${totalPool}"
+    val updatedText: String = if (lastUpdatedAt.length > 0) "${tr(locale, "updated")} ${formatTimeAgo(lastUpdatedAt, locale)}" else ""
+    val avgColTitle: String = if (payload.format == "m" || payload.format == "3") tr(locale, "mean") else tr(locale, "average")
+    val pageText: String = "${tr(locale, "page_label")} ${activePage + 1} / ${totalPages}"
+
+    val sweepAnimName: String = if (cycleSeq % 2 == 0) "projectorSweepA" else "projectorSweepB"
+    val trackProps: Any = JSON.parse("{}")
+    val trackSt: Any = JSON.parse("{}")
+    trackSt["width"] = "100%"
+    trackSt["height"] = "2px"
+    trackSt["backgroundColor"] = "rgba(255, 255, 255, 0.04)"
+    trackSt["overflow"] = "hidden"
+    trackProps["style"] = trackSt
+
+    val fillProps: Any = JSON.parse("{}")
+    val fillSt: Any = JSON.parse("{}")
+    fillSt["width"] = "100%"
+    fillSt["height"] = "100%"
+    fillSt["transformOrigin"] = "left center"
+    fillSt["background"] = if (paused) "linear-gradient(90deg, rgba(255, 183, 77, 0.05), rgba(255, 183, 77, 0.35))" else "linear-gradient(90deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.45))"
+    if (totalPages > 1) {
+        fillSt["animation"] = "${sweepAnimName} ${intervalSec}s linear forwards"
+        fillSt["animationPlayState"] = if (paused) "paused" else "running"
+    } else {
+        fillSt["transform"] = "scaleX(0)"
+    }
+    fillProps["style"] = fillSt
+    val ambientProgressBar: Any = jalvinCreateElement("div", trackProps, jalvinCreateElement("div", fillProps))
+
+    val colIndices: Any = JSON.parse("[]")
+    var ci: Int = 0
+    while (ci < solveCount) {
+        colIndices.push(ci + 1)
+        ci = ci + 1
+    }
+
+    val rowInAnimName: String = if (cycleSeq % 2 == 0) "projectorRowInA" else "projectorRowInB"
+    val crossOutAnimName: String = if (cycleSeq % 2 == 0) "projectorCrossOutA" else "projectorCrossOutB"
+    val hasPrevOverlay: Boolean = totalPages > 1 && prevPage >= 0 && prevPage != activePage
+    val prevVisibleIndices: List<Int> = if (hasPrevOverlay) projectorSliceIndices(displayItems.length, prevPage, pageSize) else listOf()
+    val lastPrevPos: Int = prevVisibleIndices.length - 1
+
+    val stageWrapProps: Any = JSON.parse("{}")
+    stageWrapProps["className"] = "projector-stage-wrap"
+    val stageWrapSt: Any = JSON.parse("{}")
+    if (totalPages > 1) {
+        stageWrapSt["minHeight"] = "${pageSize * 55}px"
+    }
+    stageWrapProps["style"] = stageWrapSt
+
+    val outLayerProps: Any = JSON.parse("{}")
+    outLayerProps["className"] = "projector-layer-out"
+    outLayerProps["aria-hidden"] = "true"
+    val outLayerSt: Any = JSON.parse("{}")
+    outLayerSt["animation"] = "${crossOutAnimName} 1.15s cubic-bezier(0.4, 0, 0.2, 1) forwards"
+    outLayerProps["style"] = outLayerSt
+
+    val prevRowNodes: Any = JSON.parse("[]")
+    var pri: Int = 0
+    while (pri < prevVisibleIndices.length) {
+        val pNode: Any = ProjectorResultRow(
+            rowData = displayItems[prevVisibleIndices[pri]],
+            allResultsForPace = pacePool,
+            eventId = payload.eventId,
+            formatId = payload.format,
+            showAvg = showAvg,
+            ranksByAvg = ranksByAvg,
+            solveCount = solveCount,
+            showForecast = showForecast,
+            cutoffAttempts = payload.cutoffAttempts,
+            cutoffResult = payload.cutoffResult,
+            isRoundFinished = isRoundFinished,
+            isLast = pri == lastPrevPos,
+            locale = locale
+        )
+        prevRowNodes.push(pNode)
+        pri = pri + 1
+    }
+
+    val inLayerProps: Any = JSON.parse("{}")
+    inLayerProps["className"] = "projector-layer-in"
+    val inRowNodes: Any = JSON.parse("[]")
+    if (visibleIndices.length == 0) {
+        val emptyNode: Any = Box(modifier = Modifier.fillMaxWidth().padding(36), contentAlignment = "center") {
+            Text(
+                text = tr(locale, "no_results_yet"),
+                style = TextStyle.bodyMedium,
+                color = "var(--text-muted, #757575)",
+                modifier = Modifier.Default.fontSize(16)
+            )
+        }
+        inRowNodes.push(emptyNode)
+    }
+    var rpi: Int = 0
+    while (rpi < visibleIndices.length) {
+        val rowEl: Any = ProjectorResultRow(
+            rowData = displayItems[visibleIndices[rpi]],
+            allResultsForPace = pacePool,
+            eventId = payload.eventId,
+            formatId = payload.format,
+            showAvg = showAvg,
+            ranksByAvg = ranksByAvg,
+            solveCount = solveCount,
+            showForecast = showForecast,
+            cutoffAttempts = payload.cutoffAttempts,
+            cutoffResult = payload.cutoffResult,
+            isRoundFinished = isRoundFinished,
+            isLast = rpi == lastVisiblePos,
+            locale = locale
+        )
+        val rWrapProps: Any = JSON.parse("{}")
+        rWrapProps["className"] = "projector-row-anim"
+        val rWrapSt: Any = JSON.parse("{}")
+        val delayMs: Int = if (hasPrevOverlay) (140 + rpi * 34) else (rpi * 24)
+        rWrapSt["animation"] = "${rowInAnimName} 1.05s cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms both"
+        rWrapProps["style"] = rWrapSt
+        inRowNodes.push(jalvinCreateElement("div", rWrapProps, rowEl))
+        rpi = rpi + 1
+    }
+
+    val stageChildren: Any = JSON.parse("[]")
+    if (hasPrevOverlay && prevRowNodes.length > 0) {
+        stageChildren.push(jalvinCreateElement("div", outLayerProps, prevRowNodes))
+    }
+    stageChildren.push(jalvinCreateElement("div", inLayerProps, inRowNodes))
+    val animatedRowsStage: Any = jalvinCreateElement("div", stageWrapProps, stageChildren)
+
+    return Box(
+        modifier = Modifier.Default
+            .position("fixed")
+            .top(0)
+            .left(0)
+            .right(0)
+            .bottom(0)
+            .zIndex(200)
+            .background("var(--bg, #FAFAFA)")
+            .overflowY("auto")
+            .className("projector-overlay")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background("var(--header-bg, #1565C0)")
+                    .boxShadow("0 2px 6px rgba(0, 0, 0, 0.24)")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .maxWidth(1440)
+                            .margin("0 auto")
+                            .padding("12px 24px"),
+                        horizontalArrangement = "spaceBetween",
+                        verticalAlignment = "center",
+                        wrap = true,
+                        spacing = 12
+                    ) {
+                        Row(spacing = 12, verticalAlignment = "center", wrap = true) {
+                            Image(
+                                src = COMPRESULTS_LOGO_DATA_URI,
+                                alt = "CompResults",
+                                modifier = Modifier
+                                    .width(30)
+                                    .height(30)
+                                    .borderRadius(6)
+                                    .border("1px solid rgba(255, 255, 255, 0.28)")
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(34)
+                                    .height(34)
+                                    .borderRadius(8)
+                                    .background("rgba(255, 255, 255, 0.14)"),
+                                contentAlignment = "center"
+                            ) {
+                                Image(
+                                    src = eventIconDataUri(payload.eventId, "#FFFFFF"),
+                                    alt = eventName(payload.eventId),
+                                    modifier = Modifier.width(22).height(22)
+                                )
+                            }
+                            Column(spacing = 1) {
+                                Text(
+                                    text = titleText,
+                                    style = TextStyle.titleMedium,
+                                    color = "#FFFFFF",
+                                    modifier = Modifier.Default.fontSize(20).fontWeight(700)
+                                )
+                                Text(
+                                    text = comp.name,
+                                    style = TextStyle.bodySmall,
+                                    color = "#E3F2FD",
+                                    modifier = Modifier.Default.fontSize(13).fontWeight(400)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding("4px 10px")
+                                    .borderRadius(999)
+                                    .background(if (isRoundFinished) "rgba(255, 255, 255, 0.18)" else "rgba(76, 175, 80, 0.28)")
+                                    .border(if (isRoundFinished) "1px solid rgba(255, 255, 255, 0.28)" else "1px solid rgba(129, 199, 132, 0.7)")
+                            ) {
+                                Text(
+                                    text = progressLabel,
+                                    style = TextStyle.labelSmall,
+                                    color = "#FFFFFF",
+                                    modifier = Modifier.Default.fontSize(12).fontWeight(700)
+                                )
+                            }
+                        }
+
+                        Row(spacing = 8, verticalAlignment = "center") {
+                            ProjectorToolbarButton(label = "✕ ${tr(locale, "exit_projector")}", active = false, onClick = onExit)
+                        }
+                    }
+
+                    ambientProgressBar
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .maxWidth(1440)
+                    .margin("0 auto")
+                    .padding("18px 24px 28px 24px"),
+                spacing = 12
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background("var(--surface, #FFFFFF)")
+                        .border("1px solid var(--border, #E0E0E0)")
+                        .borderRadius(8)
+                        .overflow("hidden")
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding("10px 18px")
+                                .background("var(--surface-alt, #F5F5F5)")
+                                .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
+                            verticalAlignment = "center",
+                            spacing = 12
+                        ) {
+                            Box(modifier = Modifier.width(48), contentAlignment = "center") {
+                                Text(text = "#", style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(13).fontWeight(700))
+                            }
+                            Box(modifier = Modifier.flex(1).minWidth("180px")) {
+                                Text(text = tr(locale, "competitor"), style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(13).fontWeight(700))
+                            }
+                            for (cNum in colIndices) {
+                                Box(modifier = Modifier.width(88).className("projector-attempt-col"), contentAlignment = "centerEnd") {
+                                    Text(text = "${cNum}", style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(13).fontWeight(700))
+                                }
+                            }
+                            if (showAvg) {
+                                Box(modifier = Modifier.width(152), contentAlignment = "centerEnd") {
+                                    Text(text = avgColTitle, style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(13).fontWeight(700))
+                                }
+                            }
+                            Box(modifier = Modifier.width(116), contentAlignment = "centerEnd") {
+                                Text(text = tr(locale, "best"), style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(13).fontWeight(700))
+                            }
+                        }
+
+                        animatedRowsStage
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = "spaceBetween",
+                    verticalAlignment = "center",
+                    wrap = true,
+                    spacing = 12
+                ) {
+                    Row(spacing = 16, verticalAlignment = "center", wrap = true) {
+                        Row(spacing = 6, verticalAlignment = "center") {
+                            Box(modifier = Modifier.width(11).height(11).borderRadius(3).background("#4CAF50")) {}
+                            Text(
+                                text = if (isFinalRound) tr(locale, "podium") else tr(locale, "guaranteed_advancing"),
+                                style = TextStyle.bodySmall,
+                                color = "var(--text-muted, #757575)",
+                                modifier = Modifier.Default.fontSize(13)
+                            )
+                        }
+                        if (!isFinalRound || !isRoundFinished) {
+                            Row(spacing = 6, verticalAlignment = "center") {
+                                Box(modifier = Modifier.width(11).height(11).borderRadius(3).background("#FBC02D")) {}
+                                Text(
+                                    text = if (isFinalRound) tr(locale, "provisional_podium") else tr(locale, "likely_advancing"),
+                                    style = TextStyle.bodySmall,
+                                    color = "var(--text-muted, #757575)",
+                                    modifier = Modifier.Default.fontSize(13)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(spacing = 14, verticalAlignment = "center", wrap = true) {
+                        if (updatedText.length > 0) {
+                            Text(
+                                text = updatedText,
+                                style = TextStyle.bodySmall,
+                                color = "var(--text-muted, #757575)",
+                                modifier = Modifier.Default.fontSize(13)
+                            )
+                        }
+                        if (totalPages > 1) {
+                            Text(
+                                text = pageText,
+                                style = TextStyle.bodySmall,
+                                color = "var(--text-muted, #757575)",
+                                modifier = Modifier.Default.fontSize(13).fontWeight(600)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

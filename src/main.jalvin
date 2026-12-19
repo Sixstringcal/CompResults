@@ -448,7 +448,69 @@ fun injectGlobalStyles() {
                     display: none !important;
                 }
                 /* Unfolded foldables, tablets, and landscape phones: hide left sidebar so results & horizontal bracket get full width */
+                @keyframes projectorSweepA {
+                    0% { transform: scaleX(0); opacity: 0; }
+                    10% { opacity: 0.85; }
+                    88% { opacity: 0.85; }
+                    100% { transform: scaleX(1); opacity: 0; }
+                }
+
+                @keyframes projectorSweepB {
+                    0% { transform: scaleX(0); opacity: 0; }
+                    10% { opacity: 0.85; }
+                    88% { opacity: 0.85; }
+                    100% { transform: scaleX(1); opacity: 0; }
+                }
+
+                @keyframes projectorCrossOutA {
+                    0% { opacity: 1; transform: translateY(0); filter: blur(0px); }
+                    100% { opacity: 0; transform: translateY(-10px); filter: blur(2px); }
+                }
+
+                @keyframes projectorCrossOutB {
+                    0% { opacity: 1; transform: translateY(0); filter: blur(0px); }
+                    100% { opacity: 0; transform: translateY(-10px); filter: blur(2px); }
+                }
+
+                @keyframes projectorRowInA {
+                    0% { opacity: 0; transform: translateY(10px); filter: blur(1.5px); }
+                    100% { opacity: 1; transform: translateY(0); filter: blur(0px); }
+                }
+
+                @keyframes projectorRowInB {
+                    0% { opacity: 0; transform: translateY(10px); filter: blur(1.5px); }
+                    100% { opacity: 1; transform: translateY(0); filter: blur(0px); }
+                }
+
+                .projector-stage-wrap {
+                    position: relative;
+                    width: 100%;
+                    overflow: hidden;
+                }
+
+                .projector-layer-out {
+                    position: absolute;
+                    top: 0;
+                    left: 0;
+                    right: 0;
+                    pointer-events: none;
+                    will-change: opacity, transform, filter;
+                }
+
+                .projector-layer-in {
+                    position: relative;
+                    width: 100%;
+                }
+
+                .projector-row-anim {
+                    width: 100%;
+                    will-change: opacity, transform, filter;
+                }
+
                 @media (max-width: 959px), (max-height: 500px) and (orientation: landscape) {
+                    .projector-attempt-col {
+                        display: none !important;
+                    }
                     .comp-mobile-picker-only {
                         display: block !important;
                     }

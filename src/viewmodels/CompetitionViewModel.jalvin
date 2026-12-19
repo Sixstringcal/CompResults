@@ -11,7 +11,10 @@ import src.models.WcaModels.PodiumRoundSummary
 import src.models.WcaModels.PersonLiveOverview
 import src.utils.WcaEvents.eventRank
 import src.utils.WcaEvents.formatTabRoundTitle
+import src.utils.WcaEvents.projectorTotalPages
+import src.utils.WcaEvents.projectorNextPage
 import src.utils.WcaFormat.hydrateDualRoundPayload
+import src.utils.WcaFormat.mergeDualRoundResults
 import src.utils.WcaFormat.countFinalizedResultsInPayload
 import src.utils.WcaSchedule.isWithinDateFetchWindow
 import src.utils.WcaSchedule.resolveInitialRoundId
@@ -82,6 +85,14 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     val roundListFilter = MutableStateFlow("all") // "all" | "live"
     val liveClockTick = MutableStateFlow(Date().getTime())
     val liveJumpMenuOpen = MutableStateFlow(false)
+    val projectorMode = MutableStateFlow(false)
+    val projectorPaused = MutableStateFlow(false)
+    val projectorPage = MutableStateFlow(0)
+    val projectorPrevPage = MutableStateFlow(-1)
+    val projectorPageSize = MutableStateFlow(12)
+    val projectorIntervalSec = MutableStateFlow(10)
+    val projectorCycleSeq = MutableStateFlow(0)
+    private var projectorElapsedMs: Int = 0
 
     // Staff Edit Permissions
     val userCompetitionRoles = MutableStateFlow(listOf<String>())
@@ -239,6 +250,9 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             return "/comp/${encComp}/scoretake"
         }
         if (roundId.length > 0) {
+            if (this.projectorMode.value && tab == "results") {
+                return "/comp/${encComp}/round/${encodeURIComponent(roundId)}/projector"
+            }
             return "/comp/${encComp}/round/${encodeURIComponent(roundId)}"
         }
         return "/comp/${encComp}"
@@ -300,6 +314,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         out["roundId"] = ""
         out["tab"] = "results"
         out["personRegId"] = 0
+        out["projector"] = false
         if (hash.length == 0 || hash == "#" || hash == "#/") {
             return out
         }
@@ -312,7 +327,10 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 out["roundId"] = decodeURIComponent("${parts[2]}")
                 if (parts.length >= 4) {
                     val sub4: String = "${parts[3]}"
-                    if (sub4 == "scoretake" || sub4 == "podiums" || sub4 == "competitors" || sub4 == "results") {
+                    if (sub4 == "projector") {
+                        out["tab"] = "results"
+                        out["projector"] = true
+                    } else if (sub4 == "scoretake" || sub4 == "podiums" || sub4 == "competitors" || sub4 == "results") {
                         out["tab"] = sub4
                     }
                 }
@@ -339,6 +357,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             val parsed: Any = this.parseHashRoute(hash)
             if ("${parsed["view"]}" == "home") {
                 this.currentView.value = "home"
+                this.projectorMode.value = false
                 this.selectedPerson.value = null
                 this.selectedPersonRegId.value = 0
                 this.selectedH2hMatchNumber.value = 0
@@ -352,20 +371,23 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             val targetRound: String = "${parsed["roundId"]}"
             val targetTab: String = "${parsed["tab"]}"
             val targetPersonId: Int = parsed["personRegId"]
+            val targetProjector: Boolean = parsed["projector"] == true
             val cur: Any = this.selectedCompetition.value
             if (cur == null || cur.id != compId) {
-                this.openCompetitionById(compId, targetRound, targetTab)
+                this.openCompetitionById(compId, targetRound, targetTab, targetProjector)
                 if (targetTab == "person" && targetPersonId > 0) {
                     this.openPersonPage(targetPersonId, false)
                 }
             } else {
                 this.currentView.value = "competition"
                 if (targetTab == "person" && targetPersonId > 0) {
+                    this.projectorMode.value = false
                     if (this.selectedPersonRegId.value != targetPersonId || this.competitionTab.value != "person") {
                         this.openPersonPage(targetPersonId, false)
                     }
                 } else {
                     this.setCompetitionTab(targetTab, false)
+                    this.projectorMode.value = targetProjector
                     if (targetRound.length > 0 && targetRound != this.selectedRoundId.value) {
                         this.selectRound(targetRound, false, true)
                     }
@@ -382,6 +404,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         }
         this.pendingDesiredTab = ""
         this.liveJumpMenuOpen.value = false
+        this.projectorMode.value = false
         this.competitionTab.value = tab
         if (tab != "person") {
             this.selectedPerson.value = null
@@ -398,6 +421,9 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
 
     fun navigateHome() {
         this.currentView.value = "home"
+        this.projectorMode.value = false
+        this.projectorPaused.value = false
+        this.projectorPage.value = 0
         this.selectedPerson.value = null
         this.selectedPersonRegId.value = 0
         this.selectedH2hMatchNumber.value = 0
@@ -407,6 +433,9 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.currentCompetitionSchedule.value = null
         this.mobileRoundDrawerOpen.value = false
         this.liveJumpMenuOpen.value = false
+        this.projectorMode.value = false
+        this.projectorPaused.value = false
+        this.projectorPage.value = 0
         this.roundListFilter.value = "all"
         this.setHash("/")
         this.syncDocumentTitle()
@@ -495,7 +524,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             }
     }
 
-    fun openCompetition(comp: CompetitionSummary, initialRoundId: String = "", initialTab: String = "results") {
+    fun openCompetition(comp: CompetitionSummary, initialRoundId: String = "", initialTab: String = "results", initialProjector: Boolean = false) {
         this.selectedCompetition.value = comp
         this.currentView.value = "competition"
         this.userCompetitionRoles.value = listOf()
@@ -518,6 +547,11 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.isLoadingCompetitors.value = false
         this.mobileRoundDrawerOpen.value = false
         this.liveJumpMenuOpen.value = false
+        this.projectorMode.value = initialProjector
+        this.projectorPaused.value = false
+        this.projectorPage.value = 0
+        this.projectorElapsedMs = 0
+        this.projectorCycleSeq.value = this.projectorCycleSeq.value + 1
         this.roundListFilter.value = "all"
         this.lastRoundsRefreshAtMs = Date().getTime()
         this.liveClockTick.value = this.lastRoundsRefreshAtMs
@@ -531,14 +565,14 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.loadCompetitionDetails(comp, initialRoundId)
     }
 
-    fun openCompetitionById(compId: String, initialRoundId: String = "", initialTab: String = "results") {
+    fun openCompetitionById(compId: String, initialRoundId: String = "", initialTab: String = "results", initialProjector: Boolean = false) {
         if (compId == DEMO_COMP_ID) {
-            this.openCompetition(demoCompetitionSummary(), initialRoundId, initialTab)
+            this.openCompetition(demoCompetitionSummary(), initialRoundId, initialTab, initialProjector)
             return
         }
         val found: Any = this.home.findCompetitionById(compId)
         if (found != null) {
-            this.openCompetition(found, initialRoundId, initialTab)
+            this.openCompetition(found, initialRoundId, initialTab, initialProjector)
             return
         }
 
@@ -571,7 +605,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             externalUrl = extUrl,
             isDemo = false
         )
-        this.openCompetition(summary, initialRoundId, initialTab)
+        this.openCompetition(summary, initialRoundId, initialTab, initialProjector)
     }
 
     fun sortRoundsList(rounds: List<RoundInfo>): List<RoundInfo> {
@@ -1801,5 +1835,175 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         if (myRegId > 0) {
             this.openPersonPage(myRegId, true)
         }
+    }
+
+    fun currentProjectorRowCount(): Int {
+        val p: Any = this.currentRoundPayload.value
+        if (p == null) {
+            return 0
+        }
+        val isDual: Boolean = p.linkedRounds.length > 1
+        if (isDual && this.dualViewMode.value == "combined" && this.linkedPayloads.value.length > 1) {
+            var combinedRes: List<LiveResultItem> = listOf()
+            var combinedComps: List<LiveCompetitor> = listOf()
+            val seenComps: Any = JSON.parse("{}")
+            for (lp in this.linkedPayloads.value) {
+                combinedRes = combinedRes.concat(lp.results)
+                for (c in lp.competitors) {
+                    val ck: String = "${c.id}"
+                    if (!seenComps.hasOwnProperty(ck)) {
+                        seenComps[ck] = true
+                        combinedComps = combinedComps.concat(listOf(c))
+                    }
+                }
+            }
+            val merged: Any = mergeDualRoundResults(combinedRes, combinedComps, p.format)
+            var enteredMerged: Int = 0
+            for (mr in merged) {
+                if (mr.bestResult.best != 0 || mr.bestResult.average != 0) {
+                    enteredMerged = enteredMerged + 1
+                }
+            }
+            return if (enteredMerged > 0) enteredMerged else merged.length
+        }
+        var enteredCnt: Int = 0
+        for (r in p.results) {
+            if (r.best != 0 || r.average != 0) {
+                enteredCnt = enteredCnt + 1
+            }
+        }
+        return if (enteredCnt > 0) enteredCnt else p.results.length
+    }
+
+    fun currentProjectorTotalPages(): Int {
+        return projectorTotalPages(this.currentProjectorRowCount(), this.projectorPageSize.value)
+    }
+
+    fun enterProjectorMode(updateHash: Boolean = true) {
+        if (this.selectedCompetition.value == null || this.selectedRoundId.value.length == 0) {
+            return
+        }
+        this.competitionTab.value = "results"
+        this.inspectedResult.value = null
+        this.inspectedProjectedRanks.value = null
+        this.liveJumpMenuOpen.value = false
+        this.mobileRoundDrawerOpen.value = false
+        this.projectorPage.value = 0
+        this.projectorPrevPage.value = -1
+        this.projectorElapsedMs = 0
+        this.projectorCycleSeq.value = this.projectorCycleSeq.value + 1
+        this.projectorPaused.value = false
+        this.projectorMode.value = true
+        if (updateHash) {
+            this.syncCompetitionHash()
+        }
+    }
+
+    fun exitProjectorMode(updateHash: Boolean = true) {
+        this.projectorMode.value = false
+        this.projectorPaused.value = false
+        this.projectorPage.value = 0
+        this.projectorPrevPage.value = -1
+        this.projectorElapsedMs = 0
+        try {
+            val doc: Any = document
+            if (doc != null && doc.fullscreenElement != null && doc.exitFullscreen != null) {
+                doc.exitFullscreen().catch { _ -> null }
+            }
+        } catch (e: Error) {}
+        if (updateHash) {
+            this.syncCompetitionHash()
+        }
+    }
+
+    fun toggleProjectorPause() {
+        this.projectorPaused.value = !this.projectorPaused.value
+    }
+
+    fun stepProjectorPage(delta: Int, totalPages: Int) {
+        val oldPage: Int = this.projectorPage.value
+        val nextPage: Int = projectorNextPage(oldPage, delta, totalPages)
+        if (nextPage != oldPage) {
+            this.projectorPrevPage.value = oldPage
+        }
+        this.projectorPage.value = nextPage
+        this.projectorElapsedMs = 0
+        this.projectorCycleSeq.value = this.projectorCycleSeq.value + 1
+    }
+
+    fun advanceProjectorTick(deltaMs: Int) {
+        if (!this.projectorMode.value || this.projectorPaused.value) {
+            return
+        }
+        val totalPages: Int = this.currentProjectorTotalPages()
+        if (totalPages <= 1) {
+            this.projectorElapsedMs = 0
+            return
+        }
+        val intervalMs: Int = if (this.projectorIntervalSec.value > 0) this.projectorIntervalSec.value * 1000 else 10000
+        this.projectorElapsedMs = this.projectorElapsedMs + deltaMs
+        if (this.projectorElapsedMs >= intervalMs) {
+            this.projectorElapsedMs = 0
+            val oldPage: Int = this.projectorPage.value
+            val nextPage: Int = projectorNextPage(oldPage, 1, totalPages)
+            this.projectorPrevPage.value = oldPage
+            this.projectorPage.value = nextPage
+            this.projectorCycleSeq.value = this.projectorCycleSeq.value + 1
+        }
+    }
+
+    fun cycleProjectorPageSize() {
+        val cur: Int = this.projectorPageSize.value
+        var next: Int = 12
+        if (cur == 10) {
+            next = 12
+        } else if (cur == 12) {
+            next = 16
+        } else if (cur == 16) {
+            next = 20
+        } else {
+            next = 10
+        }
+        this.projectorPageSize.value = next
+        this.projectorPage.value = 0
+        this.projectorPrevPage.value = -1
+        this.projectorElapsedMs = 0
+        this.projectorCycleSeq.value = this.projectorCycleSeq.value + 1
+    }
+
+    fun cycleProjectorInterval() {
+        val cur: Int = this.projectorIntervalSec.value
+        var next: Int = 10
+        if (cur == 6) {
+            next = 10
+        } else if (cur == 10) {
+            next = 15
+        } else if (cur == 15) {
+            next = 20
+        } else {
+            next = 6
+        }
+        this.projectorIntervalSec.value = next
+        this.projectorElapsedMs = 0
+        this.projectorCycleSeq.value = this.projectorCycleSeq.value + 1
+    }
+
+    fun toggleBrowserFullscreen() {
+        try {
+            val doc: Any = document
+            if (doc == null) {
+                return
+            }
+            if (doc.fullscreenElement != null) {
+                if (doc.exitFullscreen != null) {
+                    doc.exitFullscreen().catch { _ -> null }
+                }
+            } else {
+                val rootEl: Any = doc.documentElement
+                if (rootEl != null && rootEl.requestFullscreen != null) {
+                    rootEl.requestFullscreen().catch { _ -> null }
+                }
+            }
+        } catch (e: Error) {}
     }
 }

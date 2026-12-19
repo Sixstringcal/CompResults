@@ -186,6 +186,9 @@ class AppViewModel : ViewModel() {
                     } else if (this.auth.legalModalOpen.value) {
                         this.auth.legalModalOpen.value = false
                         e.preventDefault()
+                    } else if (this.comp.projectorMode.value) {
+                        this.comp.exitProjectorMode()
+                        e.preventDefault()
                     } else if (this.comp.inspectedResult.value != null) {
                         this.comp.inspectedResult.value = null
                         e.preventDefault()
@@ -204,6 +207,24 @@ class AppViewModel : ViewModel() {
                     } else if (this.scoretaker.doubleCheckActive.value) {
                         this.scoretaker.exitDoubleCheck()
                         e.preventDefault()
+                    }
+                } else if (this.comp.projectorMode.value) {
+                    val activeElP: Any = doc.activeElement
+                    val tagP: String = if (activeElP != null && activeElP.tagName != null) "${activeElP.tagName}" else ""
+                    if (tagP != "INPUT" && tagP != "TEXTAREA") {
+                        if (k == " " || k == "Spacebar") {
+                            this.comp.toggleProjectorPause()
+                            e.preventDefault()
+                        } else if (k == "ArrowRight" || k == "PageDown") {
+                            this.comp.stepProjectorPage(1, this.comp.currentProjectorTotalPages())
+                            e.preventDefault()
+                        } else if (k == "ArrowLeft" || k == "PageUp") {
+                            this.comp.stepProjectorPage(-1, this.comp.currentProjectorTotalPages())
+                            e.preventDefault()
+                        } else if (k == "f" || k == "F") {
+                            this.comp.toggleBrowserFullscreen()
+                            e.preventDefault()
+                        }
                     }
                 } else if (this.scoretaker.doubleCheckActive.value && (k == "ArrowLeft" || k == "ArrowRight")) {
                     val activeEl: Any = doc.activeElement
@@ -275,6 +296,11 @@ class AppViewModel : ViewModel() {
                     }
                 }
             }, 15000)
+            w.setInterval({
+                if (this.comp.projectorMode.value) {
+                    this.comp.advanceProjectorTick(250)
+                }
+            }, 250)
         } catch (e: Error) {}
     }
 
