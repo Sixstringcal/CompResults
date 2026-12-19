@@ -190,7 +190,8 @@ component fun ProjectorResultRow(
             .fillMaxWidth()
             .padding("11px 18px")
             .background("var(--surface, #FFFFFF)")
-            .boxShadow(if (isLast) "none" else "0 1px 0 var(--divider, #EEEEEE)"),
+            .boxShadow(if (isLast) "none" else "0 1px 0 var(--divider, #EEEEEE)")
+            .className("projector-row"),
         verticalAlignment = "center",
         spacing = 12
     ) {
@@ -199,23 +200,24 @@ component fun ProjectorResultRow(
                 .width(48)
                 .height(32)
                 .borderRadius(6)
-                .background(rankBg),
+                .background(rankBg)
+                .className("projector-rank-cell"),
             contentAlignment = "center"
         ) {
             Text(
                 text = displayRankText,
                 style = TextStyle.bodyMedium,
                 color = rankFg,
-                modifier = Modifier.Default.fontSize(16).fontWeight(700)
+                modifier = Modifier.Default.fontSize(16).fontWeight(700).className("projector-rank-text")
             )
         }
 
-        Row(modifier = Modifier.flex(1).minWidth("180px"), spacing = 10, verticalAlignment = "center") {
+        Row(modifier = Modifier.flex(1).minWidth("180px").className("projector-name-col"), spacing = 10, verticalAlignment = "center") {
             Text(
                 text = competitor.name,
                 style = TextStyle.bodyMedium,
                 color = "var(--text, #212121)",
-                modifier = Modifier.Default.fontSize(18).fontWeight(600).textAlign("left")
+                modifier = Modifier.Default.fontSize(18).fontWeight(600).textAlign("left").className("projector-name-text")
             )
             if (isoText.length > 0) {
                 CountryFlag(iso2 = isoText, locale = locale, size = 20)
@@ -231,14 +233,14 @@ component fun ProjectorResultRow(
         }
 
         if (showAvg) {
-            Row(modifier = Modifier.width(152), horizontalArrangement = "end", verticalAlignment = "center", spacing = 6) {
+            Row(modifier = Modifier.width(152).className("projector-avg-col"), horizontalArrangement = "end", verticalAlignment = "center", spacing = 6) {
                 if (hasAvgTag) {
-                    Box(modifier = Modifier.background(recordTagBg(res.averageRecordTag)).borderRadius(4).padding("2px 6px")) {
+                    Box(modifier = Modifier.background(recordTagBg(res.averageRecordTag)).borderRadius(4).padding("2px 6px").className("projector-badge")) {
                         Text(
                             text = res.averageRecordTag,
                             style = TextStyle.labelSmall,
                             color = "#FFFFFF",
-                            modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                            modifier = Modifier.Default.fontSize(11).fontWeight(700).className("projector-badge-text")
                         )
                     }
                 }
@@ -247,27 +249,27 @@ component fun ProjectorResultRow(
                         text = forecastText,
                         style = TextStyle.bodyMedium,
                         color = "var(--accent, #1565C0)",
-                        modifier = Modifier.Default.fontSize(15).fontWeight(600)
+                        modifier = Modifier.Default.fontSize(15).fontWeight(600).className("projector-val-text")
                     )
                 } else {
                     Text(
                         text = if (avgText.length > 0) avgText else " ",
                         style = TextStyle.bodyMedium,
                         color = if (res.average == -1) "#EF5350" else "var(--text, #212121)",
-                        modifier = Modifier.Default.fontSize(19).fontWeight(if (ranksByAvg) 700 else 500)
+                        modifier = Modifier.Default.fontSize(19).fontWeight(if (ranksByAvg) 700 else 500).className("projector-val-text")
                     )
                 }
             }
         }
 
-        Row(modifier = Modifier.width(116), horizontalArrangement = "end", verticalAlignment = "center", spacing = 6) {
+        Row(modifier = Modifier.width(116).className("projector-best-col"), horizontalArrangement = "end", verticalAlignment = "center", spacing = 6) {
             if (hasSingleTag) {
-                Box(modifier = Modifier.background(recordTagBg(res.singleRecordTag)).borderRadius(4).padding("2px 6px")) {
+                Box(modifier = Modifier.background(recordTagBg(res.singleRecordTag)).borderRadius(4).padding("2px 6px").className("projector-badge")) {
                     Text(
                         text = res.singleRecordTag,
                         style = TextStyle.labelSmall,
                         color = "#FFFFFF",
-                        modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                        modifier = Modifier.Default.fontSize(11).fontWeight(700).className("projector-badge-text")
                     )
                 }
             }
@@ -275,7 +277,7 @@ component fun ProjectorResultRow(
                 text = if (bestText.length > 0) bestText else " ",
                 style = TextStyle.bodyMedium,
                 color = if (res.best == -1) "#EF5350" else "var(--text, #212121)",
-                modifier = Modifier.Default.fontSize(if (!ranksByAvg) 19 else 17).fontWeight(if (!ranksByAvg) 700 else 500)
+                modifier = Modifier.Default.fontSize(if (!ranksByAvg) 19 else 17).fontWeight(if (!ranksByAvg) 700 else 500).className("projector-val-text")
             )
         }
     }
@@ -580,13 +582,14 @@ component fun ResultsProjectorView(
                             .fillMaxWidth()
                             .maxWidth(1440)
                             .margin("0 auto")
-                            .padding("12px 24px"),
+                            .padding("12px 24px")
+                            .className("projector-topbar-row"),
                         horizontalArrangement = "spaceBetween",
                         verticalAlignment = "center",
-                        wrap = true,
+                        wrap = false,
                         spacing = 12
                     ) {
-                        Row(spacing = 12, verticalAlignment = "center", wrap = true) {
+                        Row(modifier = Modifier.flex(1).minWidth(0).className("projector-topbar-left"), spacing = 12, verticalAlignment = "center", wrap = false) {
                             Image(
                                 src = COMPRESULTS_LOGO_DATA_URI,
                                 alt = "CompResults",
@@ -595,13 +598,15 @@ component fun ResultsProjectorView(
                                     .height(30)
                                     .borderRadius(6)
                                     .border("1px solid rgba(255, 255, 255, 0.28)")
+                                    .className("projector-brand-logo")
                             )
                             Box(
                                 modifier = Modifier
                                     .width(34)
                                     .height(34)
                                     .borderRadius(8)
-                                    .background("rgba(255, 255, 255, 0.14)"),
+                                    .background("rgba(255, 255, 255, 0.14)")
+                                    .className("projector-event-badge"),
                                 contentAlignment = "center"
                             ) {
                                 Image(
@@ -610,33 +615,35 @@ component fun ResultsProjectorView(
                                     modifier = Modifier.width(22).height(22)
                                 )
                             }
-                            Column(spacing = 1) {
+                            Column(modifier = Modifier.flex(1).minWidth(0), spacing = 2) {
                                 Text(
                                     text = titleText,
                                     style = TextStyle.titleMedium,
                                     color = "#FFFFFF",
-                                    modifier = Modifier.Default.fontSize(20).fontWeight(700)
+                                    modifier = Modifier.Default.fontSize(20).fontWeight(700).textAlign("left").className("projector-title-text")
                                 )
-                                Text(
-                                    text = comp.name,
-                                    style = TextStyle.bodySmall,
-                                    color = "#E3F2FD",
-                                    modifier = Modifier.Default.fontSize(13).fontWeight(400)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .padding("4px 10px")
-                                    .borderRadius(999)
-                                    .background(if (isRoundFinished) "rgba(255, 255, 255, 0.18)" else "rgba(76, 175, 80, 0.28)")
-                                    .border(if (isRoundFinished) "1px solid rgba(255, 255, 255, 0.28)" else "1px solid rgba(129, 199, 132, 0.7)")
-                            ) {
-                                Text(
-                                    text = progressLabel,
-                                    style = TextStyle.labelSmall,
-                                    color = "#FFFFFF",
-                                    modifier = Modifier.Default.fontSize(12).fontWeight(700)
-                                )
+                                Row(spacing = 8, verticalAlignment = "center", wrap = true) {
+                                    Text(
+                                        text = comp.name,
+                                        style = TextStyle.bodySmall,
+                                        color = "#E3F2FD",
+                                        modifier = Modifier.Default.fontSize(13).fontWeight(400).textAlign("left").className("projector-comp-text")
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .padding("2px 8px")
+                                            .borderRadius(999)
+                                            .background(if (isRoundFinished) "rgba(255, 255, 255, 0.18)" else "rgba(76, 175, 80, 0.28)")
+                                            .border(if (isRoundFinished) "1px solid rgba(255, 255, 255, 0.28)" else "1px solid rgba(129, 199, 132, 0.7)")
+                                    ) {
+                                        Text(
+                                            text = progressLabel,
+                                            style = TextStyle.labelSmall,
+                                            color = "#FFFFFF",
+                                            modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -654,7 +661,8 @@ component fun ResultsProjectorView(
                     .fillMaxWidth()
                     .maxWidth(1440)
                     .margin("0 auto")
-                    .padding("18px 24px 28px 24px"),
+                    .padding("18px 24px 28px 24px")
+                    .className("projector-body-wrap"),
                 spacing = 12
             ) {
                 Box(
@@ -671,14 +679,15 @@ component fun ResultsProjectorView(
                                 .fillMaxWidth()
                                 .padding("10px 18px")
                                 .background("var(--surface-alt, #F5F5F5)")
-                                .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
+                                .boxShadow("0 1px 0 var(--border, #E0E0E0)")
+                                .className("projector-header-row"),
                             verticalAlignment = "center",
                             spacing = 12
                         ) {
-                            Box(modifier = Modifier.width(48), contentAlignment = "center") {
+                            Box(modifier = Modifier.width(48).className("projector-rank-cell"), contentAlignment = "center") {
                                 Text(text = "#", style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(13).fontWeight(700))
                             }
-                            Box(modifier = Modifier.flex(1).minWidth("180px")) {
+                            Box(modifier = Modifier.flex(1).minWidth("180px").className("projector-name-col")) {
                                 Text(text = tr(locale, "competitor"), style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(13).fontWeight(700))
                             }
                             for (cNum in colIndices) {
@@ -687,11 +696,11 @@ component fun ResultsProjectorView(
                                 }
                             }
                             if (showAvg) {
-                                Box(modifier = Modifier.width(152), contentAlignment = "centerEnd") {
+                                Box(modifier = Modifier.width(152).className("projector-avg-col"), contentAlignment = "centerEnd") {
                                     Text(text = avgColTitle, style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(13).fontWeight(700))
                                 }
                             }
-                            Box(modifier = Modifier.width(116), contentAlignment = "centerEnd") {
+                            Box(modifier = Modifier.width(116).className("projector-best-col"), contentAlignment = "centerEnd") {
                                 Text(text = tr(locale, "best"), style = TextStyle.labelSmall, color = "var(--text-muted, #757575)", modifier = Modifier.Default.fontSize(13).fontWeight(700))
                             }
                         }

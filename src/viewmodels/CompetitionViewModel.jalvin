@@ -39,8 +39,12 @@ import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
 import src.services.ExternalPlatformsService.extractCompetitorsFromPayloadsMap
 import src.services.ExternalPlatformsService.fetchCubingChinaViaWebSocket
 import src.services.ExternalPlatformsService.extractCubingChinaAlias
+import src.services.ExternalPlatformsService.extractCubingChinaAccessKey
 import src.services.ExternalPlatformsService.fetchCubingChinaCompMetaViaProxy
 import src.services.ExternalPlatformsService.fetchCubingChinaLiveRoundViaProxy
+import src.services.ExternalPlatformsService.fetchCubingChinaApiRoundsViaProxy
+import src.services.ExternalPlatformsService.fetchCubingChinaApiRoundResultsViaProxy
+import src.services.ExternalPlatformsService.fetchCubingChinaApiPodiumsViaProxy
 import src.services.WcaRankingService.registerLiveRoundPayloadForRankings
 import src.services.WcaRankingService.fetchProjectedRanksForResult
 import src.services.WcaRankingService.shouldComputePrRank
@@ -705,7 +709,10 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         val nextIso: String = if (countryIso2.length > 0) countryIso2 else cur.countryIso2
         val nextMain: String = if (mainEventId.length > 0) mainEventId else cur.mainEventId
         val nextExtUrl: String = if (externalUrl.length > 0) externalUrl else cur.externalUrl
-        this.selectedCompetition.value = CompetitionSummary(
+        val hadCcAlias: Boolean = extractCubingChinaAlias(cur.externalUrl).length > 0
+        val nowHasCcAlias: Boolean = extractCubingChinaAlias(nextExtUrl).length > 0
+        val nextSource: String = if (nowHasCcAlias && cur.source == "ilr") "cubingchina" else cur.source
+        val upgradedComp: CompetitionSummary = CompetitionSummary(
             id = cur.id,
             name = nextName,
             shortName = nextShort,
@@ -716,12 +723,16 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             eventIds = cur.eventIds,
             mainEventId = nextMain,
             status = cur.status,
-            source = cur.source,
+            source = nextSource,
             externalId = cur.externalId,
             externalUrl = nextExtUrl,
             isDemo = cur.isDemo
         )
+        this.selectedCompetition.value = upgradedComp
         this.syncDocumentTitle()
+        if (nowHasCcAlias && (!hadCcAlias || cur.source != "cubingchina") && this.compRounds.value.length == 0) {
+            this.loadCompetitionDetails(upgradedComp, this.selectedRoundId.value)
+        }
     }
 
     fun hydrateSelectedCompetitionFromHome() {
@@ -735,8 +746,13 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         }
         val found: Any = this.home.findCompetitionById(cur.id)
         if (found != null) {
+            val prevHadAlias: Boolean = extractCubingChinaAlias(cur.externalUrl).length > 0
+            val foundHasAlias: Boolean = extractCubingChinaAlias(found.externalUrl).length > 0
             this.selectedCompetition.value = found
             this.syncDocumentTitle()
+            if (found.source == "cubingchina" && foundHasAlias && (!prevHadAlias || cur.source != "cubingchina") && this.compRounds.value.length == 0) {
+                this.loadCompetitionDetails(found, this.selectedRoundId.value)
+            }
         }
     }
 
@@ -851,24 +867,34 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         if (comp.source == "cubingchina") {
             val ccProxyUrl: String = this.auth.oauthProxyUrl.value.trim()
             val ccAlias: String = extractCubingChinaAlias(comp.externalUrl)
+            val ccKey: String = extractCubingChinaAccessKey(comp.externalUrl)
             var pCcMeta: Any = PromiseCtor.resolve(null)
-            if (ccProxyUrl.length > 0 && ccAlias.length > 0 && comp.status == "in_progress") {
-                pCcMeta = fetchCubingChinaCompMetaViaProxy(ccProxyUrl, ccAlias).catch { err -> null }
+            var pCcPodiums: Any = PromiseCtor.resolve(listOf<PodiumRoundSummary>())
+            if (ccProxyUrl.length > 0 && ccAlias.length > 0) {
+                pCcMeta = fetchCubingChinaApiRoundsViaProxy(ccProxyUrl, ccAlias, ccKey).catch { err -> null }
+                pCcPodiums = fetchCubingChinaApiPodiumsViaProxy(ccProxyUrl, ccAlias, ccKey).catch { err -> listOf<PodiumRoundSummary>() }
             }
-            PromiseCtor.all(listOf(fetchCubingChinaResultsViaWcaV1(comp.externalId, comp.shortName).catch { err -> null }, pSchedule, pCcMeta))
-                .then { triple ->
+            PromiseCtor.all(listOf(fetchCubingChinaResultsViaWcaV1(comp.externalId, comp.shortName).catch { err -> null }, pSchedule, pCcMeta, pCcPodiums))
+                .then { quad ->
                     val activeComp: Any = this.selectedCompetition.value
                     if (activeComp == null || activeComp.id != comp.id) {
                         return null
                     }
-                    val ccRes: Any = triple[0]
-                    val schedule: Any = triple[1]
-                    val liveMeta: Any = triple[2]
+                    val ccRes: Any = quad[0]
+                    val schedule: Any = quad[1]
+                    val liveMeta: Any = quad[2]
+                    val livePodiums: Any = quad[3]
                     this.currentCompetitionSchedule.value = schedule
 
                     if (liveMeta != null && liveMeta.rounds.length > 0) {
                         val sortedLiveRounds: List<RoundInfo> = this.sortRoundsList(liveMeta.rounds)
                         this.compRounds.value = sortedLiveRounds
+                        if (livePodiums != null && livePodiums.length > 0) {
+                            this.compPodiums.value = livePodiums
+                        } else if (ccRes != null && ccRes.podiums != null && ccRes.podiums.length > 0) {
+                            this.compPodiums.value = ccRes.podiums
+                        }
+                        this.compError.value = ""
                         this.isLoadingComp.value = false
                         val pickLive: String = if (preferredRoundId.length > 0) preferredRoundId else if (liveMeta.activeRoundId.length > 0) liveMeta.activeRoundId else this.pickInitialRoundWithSchedule(comp, sortedLiveRounds, preferredRoundId, schedule)
                         if (pickLive.length > 0) {
@@ -884,7 +910,9 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                             this.mergeCompetitorsIntoDirectory(extractedCcComps)
                             this.refreshMyCompetitionRegId()
                         }
-                        if (ccRes.podiums != null) {
+                        if (livePodiums != null && livePodiums.length > 0) {
+                            this.compPodiums.value = livePodiums
+                        } else if (ccRes.podiums != null) {
                             this.compPodiums.value = ccRes.podiums
                         }
                         val sortedRounds: List<RoundInfo> = this.sortRoundsList(ccRes.rounds)
@@ -1115,6 +1143,32 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         }
 
         if (comp.source == "cubingchina") {
+            val ccProxyUrl: String = this.auth.oauthProxyUrl.value.trim()
+            val ccAlias: String = extractCubingChinaAlias(comp.externalUrl)
+            val ccKey: String = extractCubingChinaAccessKey(comp.externalUrl)
+            if (ccProxyUrl.length > 0 && ccAlias.length > 0) {
+                return PromiseCtor.all(
+                    listOf(
+                        fetchCubingChinaApiRoundsViaProxy(ccProxyUrl, ccAlias, ccKey).catch { _ -> null },
+                        fetchCubingChinaApiPodiumsViaProxy(ccProxyUrl, ccAlias, ccKey).catch { _ -> listOf<PodiumRoundSummary>() }
+                    )
+                ).then { pair ->
+                    val activeComp: Any = this.selectedCompetition.value
+                    if (activeComp == null || activeComp.id != targetCompId) {
+                        return false
+                    }
+                    val liveMeta: Any = pair[0]
+                    val livePods: Any = pair[1]
+                    if (liveMeta != null && liveMeta.rounds != null && liveMeta.rounds.length > 0) {
+                        this.compRounds.value = this.sortRoundsList(liveMeta.rounds)
+                    }
+                    if (livePods != null && livePods.length > 0) {
+                        this.compPodiums.value = livePods
+                    }
+                    this.liveClockTick.value = Date().getTime()
+                    return true
+                }.catch { _ -> false }
+            }
             if (comp.externalId.length == 0) {
                 return PromiseCtor.resolve(false)
             }
@@ -1318,12 +1372,46 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         if (comp.source == "cubingchina") {
             var liveCcExt: String = ""
             for (ri in this.compRounds.value) {
-                if (ri.id == roundId && ri.externalRoundId.startsWith("ccws:")) {
+                if (ri.id == roundId && (ri.externalRoundId.startsWith("ccapi:") || ri.externalRoundId.startsWith("ccws:"))) {
                     liveCcExt = ri.externalRoundId
                 }
             }
             val ccProxyUrl: String = this.auth.oauthProxyUrl.value.trim()
-            if (liveCcExt.length > 0 && ccProxyUrl.length > 0) {
+            val ccKey: String = extractCubingChinaAccessKey(comp.externalUrl)
+            if (liveCcExt.startsWith("ccapi:") && ccProxyUrl.length > 0) {
+                val parts: Any = liveCcExt.split(":")
+                if (parts.length >= 4) {
+                    val aliasStr: String = "${parts[1]}"
+                    val evCode: String = "${parts[2]}"
+                    val rdNum: Int = parseInt("${parts[3]}", 10)
+                    fetchCubingChinaApiRoundResultsViaProxy(ccProxyUrl, aliasStr, evCode, rdNum, ccKey)
+                        .then { livePayload ->
+                            val activeComp: Any = this.selectedCompetition.value
+                            if (reqSeq != this.roundRequestSeq || activeComp == null || activeComp.id != comp.id || this.selectedRoundId.value != roundId) {
+                                return null
+                            }
+                            if (livePayload != null) {
+                                this.ccPayloadsCache[roundId] = livePayload
+                                this.currentRoundPayload.value = livePayload
+                                this.linkedPayloads.value = listOf(livePayload)
+                                this.syncRoundProgressFromPayload(livePayload)
+                                this.refreshMyCompetitionRegId()
+                                this.onRoundPayloadLoaded(livePayload)
+                                this.lastUpdatedAt.value = Date().toISOString()
+                            }
+                            this.isLoadingRound.value = false
+                            return null
+                        }
+                        .catch { err ->
+                            if (reqSeq == this.roundRequestSeq) {
+                                this.isLoadingRound.value = false
+                            }
+                            return null
+                        }
+                    return
+                }
+            }
+            if (liveCcExt.startsWith("ccws:") && ccProxyUrl.length > 0) {
                 val parts: Any = liveCcExt.split(":")
                 if (parts.length >= 4) {
                     val numId: Int = parseInt("${parts[1]}", 10)

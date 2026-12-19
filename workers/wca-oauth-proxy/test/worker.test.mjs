@@ -296,3 +296,114 @@ test("GET /cubingchina/records/:id and /round/:id/:event/:round proxy CubingChin
   );
   assert.equal(badRes.status, 404);
 });
+
+test("GET /cubingchina/v2/* proxies api.cubing.com REST endpoints with optional access key and Origin check", async () => {
+  const blocked = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/v2/comp/Hangzhou-Winter-2026/rounds", {
+      method: "GET",
+      headers: { Origin: "https://evil.example" },
+    }),
+    TEST_ENV
+  );
+  assert.equal(blocked.status, 403);
+
+  const calls = [];
+  const mockFetch = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.includes("/live/rounds")) {
+      return new Response(
+        JSON.stringify([{ id: 9730, competitionId: 1622, eventId: "333", roundNumber: 3, status: "live", round: { format: "a" } }]),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/live/results/333/3")) {
+      return new Response(
+        JSON.stringify({
+          round: { id: 9730, eventId: "333", roundNumber: 3, status: "live", round: { format: "a" } },
+          results: [{ id: 1, best: 357, average: 407, position: 1, attempts: [424, 415, 357, 410, 395] }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/live/podiums")) {
+      return new Response(
+        JSON.stringify({ data: [{ eventId: "333", roundNumber: 3, results: [{ position: 1, best: 357, average: 407 }] }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/live/records")) {
+      return new Response(
+        JSON.stringify({ data: [{ id: 421146, eventId: "777", roundNumber: 1, regionalAverageRecord: "AsR" }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/live-records/recent")) {
+      return new Response(
+        JSON.stringify({ data: [{ resultId: 421146, eventId: "777", type: "average", record: "AsR", value: 9785 }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return new Response("Not found", { status: 404 });
+  };
+
+  const roundsRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/v2/comp/Hangzhou-Winter-2026/rounds?k=R2HcUS8GbTE", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    mockFetch
+  );
+  assert.equal(roundsRes.status, 200);
+  assert.equal(calls[0], "https://api.cubing.com/competitions/Hangzhou-Winter-2026/live/rounds?k=R2HcUS8GbTE");
+  const roundsBody = await roundsRes.json();
+  assert.equal(roundsBody.rounds.length, 1);
+  assert.equal(roundsBody.rounds[0].eventId, "333");
+
+  const resultsRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/v2/comp/Hangzhou-Winter-2026/results/333/3?k=R2HcUS8GbTE", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    mockFetch
+  );
+  assert.equal(resultsRes.status, 200);
+  const resultsBody = await resultsRes.json();
+  assert.equal(resultsBody.results.length, 1);
+  assert.equal(resultsBody.results[0].average, 407);
+
+  const podRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/v2/comp/Hangzhou-Winter-2026/podiums", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    mockFetch
+  );
+  assert.equal(podRes.status, 200);
+  assert.equal((await podRes.json()).podiums.length, 1);
+
+  const recRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/v2/comp/Lishui-Open-2026/records", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    mockFetch
+  );
+  assert.equal(recRes.status, 200);
+  assert.equal((await recRes.json()).records[0].regionalAverageRecord, "AsR");
+
+  const recentRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/cubingchina/v2/recent-records", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    mockFetch
+  );
+  assert.equal(recentRes.status, 200);
+  assert.equal((await recentRes.json()).records[0].record, "AsR");
+});

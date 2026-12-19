@@ -136,8 +136,9 @@ fun createClient(env: String, accessToken: String): Any {
 }
 
 fun resolveOfficialCompetitionUrl(compId: String, website: String): String {
-    if (website.length > 0 && website.includes("cubing.com/competition/")) {
-        val parts: Any = website.split("cubing.com/competition/")
+    if (website.length > 0 && isCubingChinaWebsite(website)) {
+        val marker: String = if (website.includes("cubing.com/competition/")) "cubing.com/competition/" else "cubingchina.com/competition/"
+        val parts: Any = website.split(marker)
         if (parts.length >= 2) {
             val tail: String = "${parts[1]}"
             val qSplit: Any = tail.split("?")
@@ -171,7 +172,8 @@ fun parseCompetitionItem(raw: Any, status: String): CompetitionSummary {
     val compId: String = jsonStr(raw, "id", "")
     val rawName: String = jsonStr(raw, "name", "")
     val rawShort: String = jsonStr(raw, "short_display_name", rawName)
-    val rawWebsite: String = jsonStr(raw, "website", "")
+    val extWeb: String = jsonStr(raw, "external_website", "")
+    val rawWebsite: String = if (extWeb.length > 0) extWeb else jsonStr(raw, "website", "")
     val detectedSource: String = if (isCubingChinaWebsite(rawWebsite)) "cubingchina" else "ilr"
     return CompetitionSummary(
         id = compId,

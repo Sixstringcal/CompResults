@@ -8,8 +8,14 @@ import tests.TestHarness.runSequential
 import src.services.ExternalPlatformsService.parseWcaLiveHomeJson
 import src.services.ExternalPlatformsService.parseWcaLivePersonOverview
 import src.services.ExternalPlatformsService.extractCubingChinaAlias
+import src.services.ExternalPlatformsService.extractCubingChinaAccessKey
 import src.services.ExternalPlatformsService.parseCubingChinaWcaV1Results
 import src.services.ExternalPlatformsService.parseCubingChinaWsBundle
+import src.services.ExternalPlatformsService.parseCubingChinaApiRounds
+import src.services.ExternalPlatformsService.parseCubingChinaApiRoundResults
+import src.services.ExternalPlatformsService.parseCubingChinaApiPodiums
+import src.services.ExternalPlatformsService.parseCubingChinaApiRecords
+import src.services.ExternalPlatformsService.parseCubingChinaRecentRecords
 import src.utils.WcaFormat.findTrimmedIndicesForAo5
 import src.utils.WcaEvents.groupCompetitorResultsByEvent
 import src.utils.WcaEvents.hasEnteredResult
@@ -96,6 +102,61 @@ fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
                     assertEqual(payload.results[0].averageRecordTag, "WR")
                     assertEqual(payload.results[1].registrationId, 2)
                     assertEqual(payload.results[1].globalPos, 2)
+                }
+            },
+            {
+                runner.testSync("CubingChina external_website detection & API v2 rounds/results/podiums/records parsers") {
+                    val v1LiveComp: Any = parseCompetitionItem(
+                        JSON.parse("{\"id\":\"HangzhouWinter2026\",\"name\":\"Hangzhou Winter 2026\",\"short_display_name\":\"Hangzhou Winter 2026\",\"start_date\":\"2026-12-19\",\"end_date\":\"2026-12-19\",\"city\":\"Hangzhou, Zhejiang\",\"country_iso2\":\"CN\",\"event_ids\":[\"333\",\"444\"],\"scoretaking_software\":\"external\",\"external_website\":\"https://cubing.com/competition/Hangzhou-Winter-2026?k=R2HcUS8GbTE\"}"),
+                        "in_progress"
+                    )
+                    assertEqual(v1LiveComp.source, "cubingchina", "WCA v1 live external_website must route to cubingchina")
+                    assertEqual(v1LiveComp.externalUrl, "https://cubing.com/competition/Hangzhou-Winter-2026")
+                    assertEqual(extractCubingChinaAlias(v1LiveComp.externalUrl), "Hangzhou-Winter-2026")
+                    assertEqual(extractCubingChinaAccessKey("https://cubing.com/competition/Hangzhou-Winter-2026?k=R2HcUS8GbTE"), "R2HcUS8GbTE")
+
+                    val roundsJson: Any = JSON.parse("{\"ok\":true,\"alias\":\"Hangzhou-Winter-2026\",\"rounds\":[{\"id\":9728,\"competitionId\":1622,\"eventId\":\"333\",\"roundNumber\":1,\"status\":\"finished\",\"round\":{\"format\":\"a\",\"timeLimit\":{\"centiseconds\":12000,\"cumulativeRoundIds\":[]},\"cutoff\":null,\"advancementCondition\":{\"type\":\"ranking\",\"level\":90}}},{\"id\":9730,\"competitionId\":1622,\"eventId\":\"333\",\"roundNumber\":3,\"status\":\"live\",\"round\":{\"format\":\"a\",\"timeLimit\":{\"centiseconds\":12000,\"cumulativeRoundIds\":[]},\"cutoff\":null,\"advancementCondition\":null}}]}")
+                    val meta: Any = parseCubingChinaApiRounds(roundsJson, "Hangzhou-Winter-2026")
+                    assertEqual(meta.competitionId, 1622)
+                    assertEqual(meta.rounds.length, 2)
+                    assertEqual(meta.activeRoundId, "333-r3", "live round auto-selected as activeRoundId")
+                    assertEqual(meta.rounds[0].state, "locked")
+                    assertEqual(meta.rounds[0].advancementType, "ranking")
+                    assertEqual(meta.rounds[0].advancementLevel, 90)
+                    assertEqual(meta.rounds[1].state, "open")
+                    assertEqual(meta.rounds[1].externalRoundId, "ccapi:Hangzhou-Winter-2026:333:3")
+
+                    val resultsJson: Any = JSON.parse("{\"ok\":true,\"round\":{\"id\":9730,\"revision\":18,\"eventId\":\"333\",\"roundNumber\":3,\"status\":\"live\",\"round\":{\"format\":\"a\",\"timeLimit\":{\"centiseconds\":12000,\"cumulativeRoundIds\":[]},\"cutoff\":null,\"advancementCondition\":{\"type\":\"ranking\",\"level\":1}}},\"results\":[{\"id\":421996,\"registrationId\":130397,\"userId\":60578,\"attempts\":[],\"best\":0,\"average\":0,\"position\":null,\"regionalSingleRecord\":\"\",\"regionalAverageRecord\":\"\",\"enteredAt\":null,\"competitor\":{\"id\":60578,\"number\":177,\"name\":\"Shaoang Wu\",\"localName\":\"吴少昂\",\"wcaId\":\"2025WUSH04\",\"regionIso2\":\"CN\"}},{\"id\":421993,\"registrationId\":128542,\"userId\":49529,\"attempts\":[424,415,357,410,395],\"best\":357,\"average\":407,\"position\":1,\"regionalSingleRecord\":\"\",\"regionalAverageRecord\":\"AsR\",\"enteredAt\":\"2026-12-19T09:15:30.081Z\",\"competitor\":{\"id\":49529,\"number\":155,\"name\":\"Xuanyi Geng\",\"localName\":\"耿暄一\",\"wcaId\":\"2023GENG02\",\"regionIso2\":\"CN\"}}]}")
+                    val pl: Any = parseCubingChinaApiRoundResults(resultsJson, "333", 3)
+                    assertEqual(pl.id, "333-r3")
+                    assertEqual(pl.competitors.length, 2)
+                    assertEqual(pl.results[0].registrationId, 128542, "entered competitor sorted ahead of unentered")
+                    assertEqual(pl.results[0].globalPos, 1)
+                    assertEqual(pl.results[0].average, 407)
+                    assertEqual(pl.results[0].averageRecordTag, "AsR")
+                    assertEqual(pl.results[0].advancing, true)
+                    assertEqual(pl.results[1].globalPos, 0, "unentered competitor has pos 0")
+                    assertEqual(pl.results[1].advancing, false)
+
+                    val podsJson: Any = JSON.parse("{\"ok\":true,\"podiums\":[{\"eventId\":\"333\",\"roundNumber\":3,\"results\":[{\"registrationId\":128542,\"userId\":49529,\"attempts\":[424,415,357,410,395],\"best\":357,\"average\":407,\"position\":1,\"competitor\":{\"id\":49529,\"number\":155,\"name\":\"Xuanyi Geng\",\"localName\":\"耿暄一\",\"wcaId\":\"2023GENG02\",\"regionIso2\":\"CN\"}},{\"registrationId\":128599,\"userId\":55999,\"attempts\":[500,510,520,530,540],\"best\":500,\"average\":520,\"position\":4,\"competitor\":{\"id\":55999,\"number\":99,\"name\":\"Fourth Place\",\"wcaId\":\"\",\"regionIso2\":\"CN\"}}]},{\"eventId\":\"333\",\"roundNumber\":1,\"group\":{\"type\":\"age\",\"age\":12,\"under\":true},\"results\":[{\"registrationId\":128542,\"userId\":49529,\"attempts\":[424,415,357,410,395],\"best\":357,\"average\":407,\"position\":1,\"competitor\":{\"id\":49529,\"number\":155,\"name\":\"Xuanyi Geng\",\"wcaId\":\"2023GENG02\",\"regionIso2\":\"CN\"}}]}]}")
+                    val pods: Any = parseCubingChinaApiPodiums(podsJson)
+                    assertEqual(pods.length, 1, "ignores age/female/newcomer subgroup podiums")
+                    assertEqual(pods[0].eventId, "333")
+                    assertEqual(pods[0].results.length, 1, "keeps only top 3 podium positions")
+                    assertEqual(pods[0].results[0].average, 407)
+
+                    val recsJson: Any = JSON.parse("{\"ok\":true,\"records\":[{\"id\":421146,\"registrationId\":128303,\"eventId\":\"777\",\"roundNumber\":1,\"best\":9570,\"average\":9785,\"regionalSingleRecord\":\"NR\",\"regionalAverageRecord\":\"AsR\",\"enteredAt\":\"2026-12-06T02:49:58.438Z\",\"competitor\":{\"id\":10712,\"number\":168,\"name\":\"Ziyu Wu\",\"localName\":\"吴子钰\",\"wcaId\":\"2016WUZI04\",\"regionIso2\":\"CN\"}}]}")
+                    val recs: Any = parseCubingChinaApiRecords(recsJson, "LishuiOpen2026", "Lishui Open 2026", "2026-12-06")
+                    assertEqual(recs.length, 2, "single and average records split into separate highlight rows")
+                    assertEqual(recs[0].averageRecordTag, "AsR")
+                    assertEqual(recs[1].singleRecordTag, "NR")
+
+                    val recentJson: Any = JSON.parse("{\"ok\":true,\"records\":[{\"resultId\":421146,\"eventId\":\"777\",\"roundNumber\":1,\"date\":\"2026-12-06\",\"competition\":{\"id\":1620,\"alias\":\"Lishui-Open-2026\",\"name\":\"Lishui Open 2026\"},\"competitor\":{\"id\":10712,\"number\":168,\"name\":\"Ziyu Wu\",\"localName\":\"吴子钰\",\"wcaId\":\"2016WUZI04\",\"regionIso2\":\"CN\"},\"type\":\"average\",\"record\":\"AsR\",\"value\":9785}]}")
+                    val recentRecs: Any = parseCubingChinaRecentRecords(recentJson, "2026-11-20")
+                    assertEqual(recentRecs.length, 1)
+                    assertEqual(recentRecs[0].competitionId, "cc:LishuiOpen2026")
+                    assertEqual(recentRecs[0].averageRecordTag, "AsR")
+                    assertEqual(recentRecs[0].average, 9785)
                 }
             },
             {

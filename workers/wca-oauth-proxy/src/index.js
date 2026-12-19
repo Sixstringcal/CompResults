@@ -1,9 +1,11 @@
 const DEFAULT_ALLOWED_ORIGINS = [
   "https://results.calvinnielson.com",
   "http://localhost:3000",
+  "http://localhost:3001",
   "http://localhost:3002",
   "http://localhost:5173",
   "http://127.0.0.1:3000",
+  "http://127.0.0.1:3001",
   "http://127.0.0.1:5173",
 ];
 
@@ -209,6 +211,31 @@ function sanitizeTokenResponse(raw) {
   return out;
 }
 
+async function fetchCubingChinaApiJson(fetchImpl, apiPath, accessKey = "") {
+  let targetUrl = `https://api.cubing.com${apiPath}`;
+  const cleanKey = typeof accessKey === "string" ? accessKey.trim() : "";
+  if (cleanKey && /^[A-Za-z0-9_-]{4,64}$/.test(cleanKey)) {
+    targetUrl += `?k=${encodeURIComponent(cleanKey)}`;
+  }
+  const res = await fetchImpl(targetUrl, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "CompResults-Proxy/1.0",
+    },
+  });
+  if (!res.ok) {
+    return { ok: false, status: res.status, data: null };
+  }
+  let parsed = null;
+  try {
+    parsed = await res.json();
+  } catch {
+    parsed = null;
+  }
+  return { ok: true, status: res.status, data: parsed };
+}
+
 export async function handleRequest(request, env = {}, fetchImpl = fetch) {
   const url = new URL(request.url);
   const allowedOrigins = parseList(env.ALLOWED_ORIGINS, DEFAULT_ALLOWED_ORIGINS);
@@ -246,7 +273,7 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch) {
     );
   }
 
-  // CubingChina live competition metadata & WebSocket JSON proxy (GET)
+  // CubingChina live competition API v2 + legacy WebSocket proxy (GET)
   if (request.method === "GET" && url.pathname.startsWith("/cubingchina/")) {
     if (!isAllowed) {
       return jsonResponse(
@@ -254,6 +281,147 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch) {
         403,
         corsHeaders
       );
+    }
+
+    const accessKey = url.searchParams.get("k") || "";
+
+    if (url.pathname === "/cubingchina/v2/recent-records") {
+      try {
+        const up = await fetchCubingChinaApiJson(fetchImpl, "/live-records/recent");
+        if (!up.ok) {
+          return jsonResponse(
+            { error: "cubingchina_upstream_error", error_description: `CubingChina API returned HTTP ${up.status}` },
+            up.status === 404 ? 404 : 502,
+            corsHeaders
+          );
+        }
+        const records = Array.isArray(up.data?.data) ? up.data.data : Array.isArray(up.data) ? up.data : [];
+        return jsonResponse({ ok: true, records }, 200, corsHeaders, "public, max-age=30");
+      } catch (err) {
+        return jsonResponse(
+          { error: "cubingchina_network_error", error_description: String(err?.message || err) },
+          502,
+          corsHeaders
+        );
+      }
+    }
+
+    const v2RoundsMatch = url.pathname.match(/^\/cubingchina\/v2\/comp\/([A-Za-z0-9_-]{2,80})\/rounds$/);
+    if (v2RoundsMatch) {
+      const alias = v2RoundsMatch[1];
+      try {
+        const up = await fetchCubingChinaApiJson(
+          fetchImpl,
+          `/competitions/${encodeURIComponent(alias)}/live/rounds`,
+          accessKey
+        );
+        if (!up.ok) {
+          return jsonResponse(
+            { error: "cubingchina_upstream_error", error_description: `CubingChina API returned HTTP ${up.status}` },
+            up.status === 404 ? 404 : 502,
+            corsHeaders
+          );
+        }
+        const rounds = Array.isArray(up.data) ? up.data : Array.isArray(up.data?.data) ? up.data.data : [];
+        return jsonResponse({ ok: true, alias, rounds }, 200, corsHeaders, "public, max-age=15");
+      } catch (err) {
+        return jsonResponse(
+          { error: "cubingchina_network_error", error_description: String(err?.message || err) },
+          502,
+          corsHeaders
+        );
+      }
+    }
+
+    const v2ResultsMatch = url.pathname.match(
+      /^\/cubingchina\/v2\/comp\/([A-Za-z0-9_-]{2,80})\/results\/([a-z0-9]{2,12})\/(\d{1,2})$/
+    );
+    if (v2ResultsMatch) {
+      const alias = v2ResultsMatch[1];
+      const eventId = v2ResultsMatch[2];
+      const roundNumber = Number.parseInt(v2ResultsMatch[3], 10);
+      try {
+        const up = await fetchCubingChinaApiJson(
+          fetchImpl,
+          `/competitions/${encodeURIComponent(alias)}/live/results/${encodeURIComponent(eventId)}/${roundNumber}`,
+          accessKey
+        );
+        if (!up.ok) {
+          return jsonResponse(
+            { error: "cubingchina_upstream_error", error_description: `CubingChina API returned HTTP ${up.status}` },
+            up.status === 404 ? 404 : 502,
+            corsHeaders
+          );
+        }
+        const round = up.data?.round ?? null;
+        const results = Array.isArray(up.data?.results) ? up.data.results : [];
+        return jsonResponse(
+          { ok: true, alias, eventId, roundNumber, round, results },
+          200,
+          corsHeaders,
+          "public, max-age=8"
+        );
+      } catch (err) {
+        return jsonResponse(
+          { error: "cubingchina_network_error", error_description: String(err?.message || err) },
+          502,
+          corsHeaders
+        );
+      }
+    }
+
+    const v2PodiumsMatch = url.pathname.match(/^\/cubingchina\/v2\/comp\/([A-Za-z0-9_-]{2,80})\/podiums$/);
+    if (v2PodiumsMatch) {
+      const alias = v2PodiumsMatch[1];
+      try {
+        const up = await fetchCubingChinaApiJson(
+          fetchImpl,
+          `/competitions/${encodeURIComponent(alias)}/live/podiums`,
+          accessKey
+        );
+        if (!up.ok) {
+          return jsonResponse(
+            { error: "cubingchina_upstream_error", error_description: `CubingChina API returned HTTP ${up.status}` },
+            up.status === 404 ? 404 : 502,
+            corsHeaders
+          );
+        }
+        const podiums = Array.isArray(up.data?.data) ? up.data.data : Array.isArray(up.data) ? up.data : [];
+        return jsonResponse({ ok: true, alias, podiums }, 200, corsHeaders, "public, max-age=20");
+      } catch (err) {
+        return jsonResponse(
+          { error: "cubingchina_network_error", error_description: String(err?.message || err) },
+          502,
+          corsHeaders
+        );
+      }
+    }
+
+    const v2RecordsMatch = url.pathname.match(/^\/cubingchina\/v2\/comp\/([A-Za-z0-9_-]{2,80})\/records$/);
+    if (v2RecordsMatch) {
+      const alias = v2RecordsMatch[1];
+      try {
+        const up = await fetchCubingChinaApiJson(
+          fetchImpl,
+          `/competitions/${encodeURIComponent(alias)}/live/records`,
+          accessKey
+        );
+        if (!up.ok) {
+          return jsonResponse(
+            { error: "cubingchina_upstream_error", error_description: `CubingChina API returned HTTP ${up.status}` },
+            up.status === 404 ? 404 : 502,
+            corsHeaders
+          );
+        }
+        const records = Array.isArray(up.data?.data) ? up.data.data : Array.isArray(up.data) ? up.data : [];
+        return jsonResponse({ ok: true, alias, records }, 200, corsHeaders, "public, max-age=15");
+      } catch (err) {
+        return jsonResponse(
+          { error: "cubingchina_network_error", error_description: String(err?.message || err) },
+          502,
+          corsHeaders
+        );
+      }
     }
 
     const compMatch = url.pathname.match(/^\/cubingchina\/comp\/([A-Za-z0-9_-]{2,80})$/);

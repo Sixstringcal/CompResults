@@ -25,7 +25,10 @@ import src.services.ExternalPlatformsService.fetchWcaLiveHomeBundle
 import src.services.ExternalPlatformsService.fetchCubingChinaCompetitions
 import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
 import src.services.ExternalPlatformsService.extractCubingChinaAlias
-import src.services.ExternalPlatformsService.fetchCubingChinaLiveRecordsViaProxy
+import src.services.ExternalPlatformsService.extractCubingChinaAccessKey
+import src.services.ExternalPlatformsService.fetchCubingChinaApiRecordsViaProxy
+import src.services.ExternalPlatformsService.fetchCubingChinaApiRoundsViaProxy
+import src.services.ExternalPlatformsService.fetchCubingChinaRecentRecordsViaProxy
 import src.viewmodels.AuthViewModel.AuthViewModel
 
 class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
@@ -115,14 +118,23 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 var ilrPast: List<CompetitionSummary> = listOf()
                 var ilrUp: List<CompetitionSummary> = listOf()
 
+                var ilrActualCount: Int = 0
+                var ccFromIlrCount: Int = 0
                 if (ilrResp != null && ilrResp.inProgress != null) {
                     ilrInProg = ilrResp.inProgress
                     ilrPast = ilrResp.past
                     ilrUp = ilrResp.upcoming
-                    this.ilrCount.value = ilrInProg.length + ilrPast.length + ilrUp.length
-                } else {
-                    this.ilrCount.value = 0
+                    for (c in ilrInProg) {
+                        if (c.source == "cubingchina") { ccFromIlrCount = ccFromIlrCount + 1 } else { ilrActualCount = ilrActualCount + 1 }
+                    }
+                    for (c in ilrPast) {
+                        if (c.source == "cubingchina") { ccFromIlrCount = ccFromIlrCount + 1 } else { ilrActualCount = ilrActualCount + 1 }
+                    }
+                    for (c in ilrUp) {
+                        if (c.source == "cubingchina") { ccFromIlrCount = ccFromIlrCount + 1 } else { ilrActualCount = ilrActualCount + 1 }
+                    }
                 }
+                this.ilrCount.value = ilrActualCount
 
                 // Deduplicate across ILR, WCA Live, and CubingChina (preferring ILR when a comp is on both)
                 val seenKeys: Any = JSON.parse("{}")
@@ -194,7 +206,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                         }
                     }
                 }
-                this.cubingChinaCount.value = ccAdded
+                this.cubingChinaCount.value = ccAdded + ccFromIlrCount
 
                 val sortedInProg: List<CompetitionSummary> = mergedInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
                 val sortedPast: List<CompetitionSummary> = mergedPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
@@ -534,6 +546,18 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
 
         var ccChecked: Int = 0
         val ccProxyUrl: String = this.auth.oauthProxyUrl.value.trim()
+        if (ccProxyUrl.length > 0) {
+            val recentCcTask: Any = fetchCubingChinaRecentRecordsViaProxy(ccProxyUrl)
+                .then { recentRecs ->
+                    if (recentRecs != null && recentRecs.length > 0) {
+                        val curH: List<NewResultHighlight> = stateObj["highlights"]
+                        stateObj["highlights"] = curH.concat(recentRecs)
+                    }
+                    return null
+                }
+                .catch { err -> null }
+            taskPromises = taskPromises.concat(listOf(recentCcTask))
+        }
         for (cc in ccComps) {
             if (cc.status != "upcoming" && ccChecked < 8) {
                 ccChecked = ccChecked + 1
@@ -572,23 +596,56 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                     .catch { err -> null }
                 taskPromises = taskPromises.concat(listOf(ccTask))
 
-                // If Cloudflare Worker proxy is configured, also pull live CubingChina records directly via WS proxy
+                // If Cloudflare Worker proxy is configured, pull live CubingChina records & live round badge via API v2
                 val ccAlias: String = extractCubingChinaAlias(ccItem.externalUrl)
+                val ccKey: String = extractCubingChinaAccessKey(ccItem.externalUrl)
                 if (ccProxyUrl.length > 0 && ccItem.status == "in_progress" && ccAlias.length > 0) {
-                    val liveCcTask: Any = fetchCubingChinaLiveRecordsViaProxy(
+                    val liveCcRecsTask: Any = fetchCubingChinaApiRecordsViaProxy(
                         proxyBaseUrl = ccProxyUrl,
                         alias = ccAlias,
                         wcaCompId = ccItem.externalId,
                         compName = ccItem.shortName,
-                        fallbackDate = todayIsoDate()
+                        fallbackDate = todayIsoDate(),
+                        accessKey = ccKey
                     ).then { liveRecs ->
-                        if (liveRecs.length > 0) {
+                        if (liveRecs != null && liveRecs.length > 0) {
                             val curH: List<NewResultHighlight> = stateObj["highlights"]
                             stateObj["highlights"] = curH.concat(liveRecs)
                         }
                         return null
                     }.catch { err -> null }
-                    taskPromises = taskPromises.concat(listOf(liveCcTask))
+                    taskPromises = taskPromises.concat(listOf(liveCcRecsTask))
+
+                    val liveCcRoundsTask: Any = fetchCubingChinaApiRoundsViaProxy(ccProxyUrl, ccAlias, ccKey)
+                        .then { liveMeta ->
+                            if (liveMeta != null && liveMeta.rounds != null && liveMeta.rounds.length > 0) {
+                                var openCnt: Int = 0
+                                var lockedCnt: Int = 0
+                                for (rd in liveMeta.rounds) {
+                                    if (rd.state == "open") { openCnt = openCnt + 1 }
+                                    if (rd.state == "locked") { lockedCnt = lockedCnt + 1 }
+                                }
+                                val curB: List<CompetitionActivityBadge> = stateObj["badges"]
+                                stateObj["badges"] = curB.concat(
+                                    listOf(
+                                        CompetitionActivityBadge(
+                                            competitionId = ccItem.id,
+                                            openRounds = openCnt,
+                                            lockedRounds = lockedCnt,
+                                            totalRounds = liveMeta.rounds.length,
+                                            completedResults = lockedCnt,
+                                            totalEntries = liveMeta.rounds.length,
+                                            hasDual = false,
+                                            hasH2h = false,
+                                            latestUpdate = Date().toISOString()
+                                        )
+                                    )
+                                )
+                            }
+                            return null
+                        }
+                        .catch { err -> null }
+                    taskPromises = taskPromises.concat(listOf(liveCcRoundsTask))
                 }
             }
         }
