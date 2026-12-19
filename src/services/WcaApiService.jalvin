@@ -151,6 +151,13 @@ fun resolveOfficialCompetitionUrl(compId: String, website: String): String {
     return if (compId.length > 0) "https://www.worldcubeassociation.org/competitions/${compId}" else ""
 }
 
+fun isCubingChinaWebsite(website: String): Boolean {
+    if (website == null || website.length == 0) {
+        return false
+    }
+    return website.includes("cubing.com/competition/") || website.includes("cubingchina.com/competition/")
+}
+
 fun parseCompetitionItem(raw: Any, status: String): CompetitionSummary {
     val rawEvents: Any = jsonArr(raw, "event_ids")
     var evIds: List<String> = listOf()
@@ -165,6 +172,7 @@ fun parseCompetitionItem(raw: Any, status: String): CompetitionSummary {
     val rawName: String = jsonStr(raw, "name", "")
     val rawShort: String = jsonStr(raw, "short_display_name", rawName)
     val rawWebsite: String = jsonStr(raw, "website", "")
+    val detectedSource: String = if (isCubingChinaWebsite(rawWebsite)) "cubingchina" else "ilr"
     return CompetitionSummary(
         id = compId,
         name = rawName,
@@ -176,7 +184,7 @@ fun parseCompetitionItem(raw: Any, status: String): CompetitionSummary {
         eventIds = evIds,
         mainEventId = jsonStr(raw, "main_event_id", "333"),
         status = status,
-        source = "ilr",
+        source = detectedSource,
         externalId = compId,
         externalUrl = resolveOfficialCompetitionUrl(compId, rawWebsite),
         isDemo = false

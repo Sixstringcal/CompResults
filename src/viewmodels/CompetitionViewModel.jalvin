@@ -785,18 +785,18 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                         }
                         val sortedRounds: List<RoundInfo> = this.sortRoundsList(ccRes.rounds)
                         this.compRounds.value = sortedRounds
+                        this.compError.value = ""
                         this.isLoadingComp.value = false
-                        if (sortedRounds.length == 0) {
-                            this.compError.value = "Results are not yet synced to WCA API for this CubingChina competition. You can stream directly via CubingChina WebSocket below or open on cubing.com."
-                        } else {
+                        if (sortedRounds.length > 0) {
                             val pick: String = this.pickInitialRoundWithSchedule(comp, sortedRounds, preferredRoundId, schedule)
                             if (pick.length > 0) {
                                 this.selectRound(pick, true, true)
                             }
                         }
                     } else {
+                        this.compRounds.value = listOf()
+                        this.compError.value = ""
                         this.isLoadingComp.value = false
-                        this.compError.value = "CubingChina results not yet available via WCA API. Use the live WebSocket panel below or open on cubing.com."
                     }
                     return null
                 }
@@ -805,8 +805,9 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     if (activeComp == null || activeComp.id != comp.id) {
                         return null
                     }
+                    this.compRounds.value = listOf()
+                    this.compError.value = ""
                     this.isLoadingComp.value = false
-                    this.compError.value = "CubingChina results not yet available via WCA API (${err}). Use the live WebSocket panel below or open on cubing.com."
                     return null
                 }
             return
@@ -877,8 +878,12 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                 this.isLoadingComp.value = false
                 if (errStr.includes("429")) {
                     this.compError.value = "WCA API temporarily rate-limited this browser (HTTP 429). Wait a few seconds and click Refresh."
+                } else if (errStr.includes("403") || errStr.includes("404")) {
+                    // External scoretaking (e.g. WCA Live / CubingChina) or live results not enabled yet on WCA ILR — never show raw HTTP 403/404 dump
+                    this.compRounds.value = listOf()
+                    this.compError.value = ""
                 } else {
-                    this.compError.value = "Could not load competition rounds (${errStr})."
+                    this.compError.value = "Could not load competition rounds right now. Please try again."
                 }
                 return null
             }

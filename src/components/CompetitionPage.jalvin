@@ -1067,7 +1067,9 @@ component fun CompetitionPage() {
                     wrap = true,
                     spacing = 10
                 ) {
-                    Text(text = compError, style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(13))
+                    Box(modifier = Modifier.flex(1).minWidth(0)) {
+                        Text(text = compError, style = TextStyle.bodySmall, color = "#E65100", modifier = Modifier.Default.fontSize(13).textAlign("left"))
+                    }
                     Button(
                         onClick = { compVm.loadCompetitionDetails(comp, selectedRoundId) },
                         variant = "text",

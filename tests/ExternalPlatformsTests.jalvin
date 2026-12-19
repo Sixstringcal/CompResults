@@ -68,6 +68,12 @@ fun runExternalPlatformsTests(runner: TestSuiteRunner): Any {
                         "upcoming"
                     )
                     assertEqual(ccParsedComp.externalUrl, "https://cubing.com/competition/Beijing-Winter-2027")
+                    assertEqual(ccParsedComp.source, "cubingchina", "cubing.com website comps from WCA live list must route as cubingchina, not ilr")
+                    val ilrParsedComp: Any = parseCompetitionItem(
+                        JSON.parse("{\"id\":\"OC2026\",\"name\":\"OC 2026\",\"website\":\"https://www.worldcubeassociation.org/competitions/OC2026\",\"country_iso2\":\"NZ\"}"),
+                        "in_progress"
+                    )
+                    assertEqual(ilrParsedComp.source, "ilr", "non-CubingChina comps remain ilr")
 
                     val rawV1Rounds: Any = JSON.parse("[{\"wcif_id\":\"333-r1\",\"event_id\":\"333\",\"format_id\":\"a\",\"linked_round_wcif_ids\":[\"333-r1\",\"333-r2\"],\"results\":[{\"pos\":1,\"global_pos\":1,\"name\":\"Yiheng Wang\",\"wca_id\":\"2019WANG36\",\"country_iso2\":\"CN\",\"best\":365,\"average\":394,\"regional_single_record\":null,\"regional_average_record\":\"WR\",\"attempts\":[{\"value\":365},{\"value\":401},{\"value\":390},{\"value\":391},{\"value\":420}]}]}]")
                     val parsed: Any = parseCubingChinaWcaV1Results(rawV1Rounds, "QuanzhouAutumn2026", "Quanzhou Autumn 2026")

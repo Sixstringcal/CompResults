@@ -227,8 +227,20 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 this.lastUpdatedAt.value = Date().toISOString()
                 this.onHomeCompetitionsLoaded()
 
-                val ilrInProgSorted: List<CompetitionSummary> = ilrInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
-                val ilrPastSorted: List<CompetitionSummary> = ilrPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
+                val ilrOnlyInProg: List<CompetitionSummary> = ilrInProg.filter { c -> c.source == "ilr" }
+                val ilrOnlyPast: List<CompetitionSummary> = ilrPast.filter { c -> c.source == "ilr" }
+                for (c in ilrInProg) {
+                    if (c.source == "cubingchina") {
+                        ccIncluded = ccIncluded.concat(listOf(c))
+                    }
+                }
+                for (c in ilrPast) {
+                    if (c.source == "cubingchina") {
+                        ccIncluded = ccIncluded.concat(listOf(c))
+                    }
+                }
+                val ilrInProgSorted: List<CompetitionSummary> = ilrOnlyInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
+                val ilrPastSorted: List<CompetitionSummary> = ilrOnlyPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
                 this.loadNewResultsSummary(ilrInProgSorted, ilrPastSorted, ccIncluded, seedRecs)
                 return null
             }
