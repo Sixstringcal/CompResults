@@ -6,7 +6,11 @@ import tests.TestHarness.makeJsonResponse
 import tests.TestHarness.sleepMs
 import tests.TestHarness.runSequential
 import src.models.WcaModels.CompetitionSummary
+import src.models.WcaModels.LiveCompetitor
 import src.models.WcaModels.RoundInfo
+import src.utils.WcaEvents.filterCompetitorsDirectory
+import src.services.WcaApiService.parseCompetitorsFromPublicWcif
+import src.services.ExternalPlatformsService.parseWcaLiveCompetitors
 import src.viewmodels.AppViewModel.AppViewModel
 import src.services.DemoDataService.demoSandbox
 import src.services.DemoDataService.demoCompetitionSummary
@@ -701,6 +705,43 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                         fi = fi + 1
                     }
                     assertEqual(badLines.length, 0, "Unguarded map[key] != null found: ${badLines.join(" | ")}")
+
+                    // Every var(--foo) used in src/components/*.jalvin must be defined in src/main.jalvin
+                    val mainTxt: String = "${fs.readFileSync(path.join(root, "src", "main.jalvin"), "utf8")}"
+                    val defMap: Any = JSON.parse("{}")
+                    val reDef: Any = RegExpCtor("--[a-z0-9-]+(?=\\s*:)", "g")
+                    val defMatches: Any = mainTxt.match(reDef)
+                    if (defMatches != null) {
+                        var di: Int = 0
+                        while (di < defMatches.length) {
+                            defMap["${defMatches[di]}"] = true
+                            di = di + 1
+                        }
+                    }
+                    val compDir2: String = path.join(root, "src", "components")
+                    val compFiles2: Any = fs.readdirSync(compDir2)
+                    val reUse: Any = RegExpCtor("var\\((--[a-z0-9-]+)", "g")
+                    var undefVars: List<String> = listOf()
+                    var cfi: Int = 0
+                    while (cfi < compFiles2.length) {
+                        val cf: String = "${compFiles2[cfi]}"
+                        if (cf.endsWith(".jalvin")) {
+                            val cTxt: String = "${fs.readFileSync(path.join(compDir2, cf), "utf8")}"
+                            val uMatches: Any = cTxt.match(reUse)
+                            if (uMatches != null) {
+                                var ui: Int = 0
+                                while (ui < uMatches.length) {
+                                    val vName: String = "${uMatches[ui]}".substring(4)
+                                    if (!defMap.hasOwnProperty(vName)) {
+                                        undefVars = undefVars.concat(listOf("${cf}: ${vName}"))
+                                    }
+                                    ui = ui + 1
+                                }
+                            }
+                        }
+                        cfi = cfi + 1
+                    }
+                    assertEqual(undefVars.length, 0, "Undefined CSS variables used in components: ${undefVars.join(", ")}")
                 }
             },
             {
@@ -756,6 +797,55 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                         g["window"] = origWin
                         throw err
                     }
+                }
+            },
+            {
+                runner.testSync("Competitors directory: parses WCA Live & WCIF persons, filters by name/WCA ID/country/#id, and navigates to & from Competitor Profile") {
+                    // 1. WCA Live parser dedupes, handles newcomers, and sorts alphabetically
+                    val rawWcaLive: Any = JSON.parse("[{\"id\":\"102\",\"registrantId\":12,\"name\":\"Zara Lin\",\"wcaId\":null,\"country\":{\"iso2\":\"NZ\"}},{\"id\":\"101\",\"registrantId\":3,\"name\":\"Alex Asbery\",\"wcaId\":\"2013ASBE01\",\"country\":{\"iso2\":\"NZ\"}},{\"id\":\"101\",\"registrantId\":3,\"name\":\"Alex Asbery\",\"wcaId\":\"2013ASBE01\",\"country\":{\"iso2\":\"NZ\"}}]")
+                    val wlComps: List<LiveCompetitor> = parseWcaLiveCompetitors(rawWcaLive)
+                    assertEqual(wlComps.length, 2, "WCA Live competitors should dedupe")
+                    assertEqual(wlComps[0].name, "Alex Asbery", "alphabetical sort first")
+                    assertEqual(wlComps[1].name, "Zara Lin", "alphabetical sort second")
+                    assertEqual(wlComps[1].wcaId, "", "null wcaId normalizes to empty string")
+
+                    // 2. Public WCIF parser filters accepted competing registrations and uses wcaRegistrationId
+                    val rawWcif: Any = JSON.parse("{\"persons\":[{\"name\":\"Pending Person\",\"wcaUserId\":10,\"wcaId\":\"2020PEND01\",\"registrantId\":5,\"countryIso2\":\"US\",\"registration\":{\"wcaRegistrationId\":5001,\"status\":\"pending\",\"isCompeting\":true}},{\"name\":\"Non Competing\",\"wcaUserId\":11,\"wcaId\":\"2020NONC01\",\"registrantId\":6,\"countryIso2\":\"US\",\"registration\":{\"wcaRegistrationId\":5002,\"status\":\"accepted\",\"isCompeting\":false}},{\"name\":\"Bob Builder\",\"wcaUserId\":12,\"wcaId\":\"2019BUIL01\",\"registrantId\":2,\"countryIso2\":\"AU\",\"registration\":{\"wcaRegistrationId\":5003,\"status\":\"accepted\",\"isCompeting\":true}},{\"name\":\"Alice Alpha\",\"wcaUserId\":13,\"wcaId\":null,\"registrantId\":1,\"countryIso2\":\"JP\",\"registration\":{\"wcaRegistrationId\":5004,\"status\":\"accepted\",\"isCompeting\":true}}]}")
+                    val wcifComps: List<LiveCompetitor> = parseCompetitorsFromPublicWcif(rawWcif)
+                    assertEqual(wcifComps.length, 2, "only accepted competing persons included")
+                    assertEqual(wcifComps[0].name, "Alice Alpha")
+                    assertEqual(wcifComps[0].id, 5004, "uses wcaRegistrationId for ILR person route")
+                    assertEqual(wcifComps[1].name, "Bob Builder")
+                    assertEqual(wcifComps[1].id, 5003)
+
+                    // 3. Directory filtering supports name, WCA ID, country ISO2, country name, and #registrantId
+                    assertEqual(filterCompetitorsDirectory(wcifComps, "alice", "en").length, 1)
+                    assertEqual(filterCompetitorsDirectory(wcifComps, "2019BUIL", "en").length, 1)
+                    assertEqual(filterCompetitorsDirectory(wcifComps, "au", "en").length, 1)
+                    assertEqual(filterCompetitorsDirectory(wcifComps, "#2", "en").length, 1)
+                    assertEqual(filterCompetitorsDirectory(wcifComps, "zzz-no-match", "en").length, 0)
+
+                    // 4. ViewModel tab, hash parsing, person profile click, and Back-to-Competitors flow
+                    val vm: AppViewModel = AppViewModel()
+                    vm.openCompetition(demoCompetitionSummary(), "", "results")
+                    assertOk(vm.competition.compCompetitors.value.length > 0, "demo competition populates compCompetitors")
+
+                    val parsedCompTab: Any = vm.competition.parseHashRoute("#/comp/ShowcaseDualH2H2026/competitors")
+                    assertEqual("${parsedCompTab["tab"]}", "competitors", "hash route parses /competitors tab")
+                    assertEqual(vm.competition.buildCompetitionHash("ShowcaseDualH2H2026", "competitors", "333-r1", 0), "/comp/ShowcaseDualH2H2026/competitors")
+
+                    vm.competition.setCompetitionTab("competitors", false)
+                    vm.competition.competitorsTabSearch.value = "max"
+                    val firstComp: LiveCompetitor = vm.competition.compCompetitors.value[0]
+                    vm.competition.openPersonPage(firstComp.id, false)
+                    assertEqual(vm.competition.competitionTab.value, "person")
+                    assertOk(vm.competition.selectedPerson.value != null, "clicking a competitor loads their profile")
+                    assertEqual(vm.competition.selectedPerson.value.registrationId, firstComp.id)
+
+                    // Closing person profile returns straight back to Competitors tab with search query preserved
+                    vm.competition.closePersonModal()
+                    assertEqual(vm.competition.competitionTab.value, "competitors", "closing person profile returns to Competitors tab")
+                    assertEqual(vm.competition.competitorsTabSearch.value, "max", "Competitors search query is preserved on return")
                 }
             }
         )

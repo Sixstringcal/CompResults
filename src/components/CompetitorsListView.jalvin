@@ -1,0 +1,210 @@
+import @jalvin/ui.Box
+import @jalvin/ui.Row
+import @jalvin/ui.Column
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Input
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import @jalvin/ui.useMutableInteractionSource
+import @jalvin/ui.useIsHovered
+import src.models.WcaModels.LiveCompetitor
+import src.utils.WcaEvents.filterCompetitorsDirectory
+import src.utils.WcaEvents.localizedCountryName
+import src.utils.I18n.tr
+import src.components.CountryFlag.CountryFlag
+
+component fun CompetitorDirectoryRow(
+    competitor: LiveCompetitor,
+    isLast: Boolean,
+    locale: String,
+    onSelect: () -> Unit
+) {
+    val hoverSrc = useMutableInteractionSource()
+    val isHovered = useIsHovered(hoverSrc)
+    val isoText: String = if (competitor.countryIso2.length > 0) competitor.countryIso2.toUpperCase() else ""
+    val countryName: String = if (isoText.length > 0) localizedCountryName(isoText, locale) else ""
+    val idLabel: String = if (competitor.wcaId.length > 0) competitor.wcaId else tr(locale, "newcomer")
+    val regSuffix: String = if (competitor.registrantId > 0) " · #${competitor.registrantId}" else ""
+    val metaText: String = "${idLabel}${regSuffix}"
+
+    return Button(
+        onClick = onSelect,
+        variant = "text",
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("11px 14px")
+            .background(if (isHovered) "var(--surface-alt, #F5F5F5)" else "var(--surface, #FFFFFF)")
+            .boxShadow(if (isLast) "none" else "0 1px 0 var(--divider, #EEEEEE)")
+            .cursor("pointer")
+            .hoverable(hoverSrc)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 12
+        ) {
+            Column(modifier = Modifier.flex(1).minWidth(0), spacing = 2) {
+                Row(spacing = 7, verticalAlignment = "center", wrap = true) {
+                    Text(
+                        text = competitor.name,
+                        style = TextStyle.bodyMedium,
+                        color = if (isHovered) "var(--accent, #1565C0)" else "var(--text, #212121)",
+                        modifier = Modifier.Default.fontWeight(500).fontSize(14).textAlign("left")
+                    )
+                    if (isoText.length > 0) {
+                        CountryFlag(iso2 = isoText, locale = locale, size = 16)
+                    }
+                    if (countryName.length > 0) {
+                        Text(
+                            text = countryName,
+                            style = TextStyle.bodySmall,
+                            color = "var(--text-muted, #757575)",
+                            modifier = Modifier.Default.fontSize(12)
+                        )
+                    }
+                }
+                Text(
+                    text = metaText,
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-faint, #9E9E9E)",
+                    modifier = Modifier.Default.fontSize(12).textAlign("left")
+                )
+            }
+
+            Text(
+                text = "›",
+                style = TextStyle.bodyMedium,
+                color = if (isHovered) "var(--accent, #1565C0)" else "var(--text-faint, #9E9E9E)",
+                modifier = Modifier.Default.fontSize(18).fontWeight(500)
+            )
+        }
+    }
+}
+
+component fun CompetitorsListView(
+    competitors: List<LiveCompetitor>,
+    isLoading: Boolean,
+    searchQuery: String,
+    locale: String = "en",
+    onSearchChange: (String) -> Unit,
+    onSelectPerson: (Int) -> Unit
+) {
+    val filtered: List<LiveCompetitor> = filterCompetitorsDirectory(competitors, searchQuery, locale)
+    val hasQuery: Boolean = searchQuery.trim().length > 0
+    val countText: String = if (hasQuery) "${filtered.length} / ${competitors.length} ${tr(locale, "competitors")}" else "${competitors.length} ${tr(locale, "competitors")}"
+    val lastIdx: Int = filtered.length - 1
+    val rowIndices: Any = JSON.parse("[]")
+    var ri: Int = 0
+    while (ri < filtered.length) {
+        rowIndices.push(ri)
+        ri = ri + 1
+    }
+    val showLoading: Boolean = isLoading && competitors.length == 0
+    val showNoComps: Boolean = !showLoading && competitors.length == 0
+    val showNoMatches: Boolean = !showLoading && competitors.length > 0 && filtered.length == 0
+    val showList: Boolean = !showLoading && filtered.length > 0
+
+    return Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            wrap = true,
+            spacing = 10
+        ) {
+            Box(modifier = Modifier.flex(1).minWidth("220px").maxWidth("420px")) {
+                Input(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = tr(locale, "search_competitors"),
+                    type = "search",
+                    modifier = Modifier.fillMaxWidth().color("var(--text, #212121)")
+                )
+            }
+
+            if (competitors.length > 0) {
+                Text(
+                    text = countText,
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-muted, #757575)",
+                    modifier = Modifier.Default.fontSize(13)
+                )
+            }
+        }
+
+        if (showLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24)
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
+            ) {
+                Text(
+                    text = tr(locale, "loading_competitors"),
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-muted, #757575)"
+                )
+            }
+        }
+
+        if (showNoComps) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24)
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
+            ) {
+                Text(
+                    text = tr(locale, "no_competitors_yet"),
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-muted, #757575)"
+                )
+            }
+        }
+
+        if (showNoMatches) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24)
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
+            ) {
+                Text(
+                    text = tr(locale, "no_matching_results"),
+                    style = TextStyle.bodySmall,
+                    color = "var(--text-muted, #757575)"
+                )
+            }
+        }
+
+        if (showList) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background("var(--surface, #FFFFFF)")
+                    .border("1px solid var(--border, #E0E0E0)")
+                    .borderRadius(6)
+                    .overflow("hidden")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                    for (idx in rowIndices) {
+                        CompetitorDirectoryRow(
+                            competitor = filtered[idx],
+                            isLast = idx == lastIdx,
+                            locale = locale,
+                            onSelect = { onSelectPerson(filtered[idx].id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

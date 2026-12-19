@@ -85,6 +85,7 @@ component fun UnderlineTab(label: String, active: Boolean, onClick: () -> Unit) 
             .background("transparent")
             .border("none")
             .boxShadow(if (active) "inset 0 -2px 0 #1565C0" else "none")
+            .whiteSpace("nowrap")
             .cursor("pointer")
     ) {
         Text(

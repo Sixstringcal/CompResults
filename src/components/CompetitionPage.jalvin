@@ -13,6 +13,7 @@ import src.models.WcaModels.EventRoundGroup
 import src.models.WcaModels.RoundPayload
 import src.models.WcaModels.H2hRoundData
 import src.models.WcaModels.PodiumRoundSummary
+import src.models.WcaModels.LiveCompetitor
 import src.utils.WcaEvents.eventName
 import src.utils.WcaEvents.eventShortName
 import src.utils.WcaEvents.formatDateRange
@@ -28,6 +29,7 @@ import src.utils.WcaSchedule.isRoundEffectivelyDone
 import src.components.HomePage.UnderlineTab
 import src.components.RoundResultsView.RoundResultsView
 import src.components.PodiumsView.PodiumsView
+import src.components.CompetitorsListView.CompetitorsListView
 import src.components.ScoretakerPanel.ScoretakerPanel
 import src.components.CompetitorPageView.CompetitorPageView
 import src.components.CountryFlag.CountryFlag
@@ -892,6 +894,9 @@ component fun CompetitionPage() {
     val linkedPayloads: List<RoundPayload> = collectAsState(compVm.linkedPayloads)
     val h2hRounds: List<H2hRoundData> = collectAsState(compVm.h2hRounds)
     val podiums: List<PodiumRoundSummary> = collectAsState(compVm.compPodiums)
+    val compCompetitors: List<LiveCompetitor> = collectAsState(compVm.compCompetitors)
+    val isLoadingCompetitors: Boolean = collectAsState(compVm.isLoadingCompetitors)
+    val competitorsTabSearch: String = collectAsState(compVm.competitorsTabSearch)
     val isLoadingRound: Boolean = collectAsState(compVm.isLoadingRound)
     val dualViewMode: String = collectAsState(compVm.dualViewMode)
     val h2hViewMode: String = collectAsState(compVm.h2hViewMode)
@@ -925,6 +930,7 @@ component fun CompetitionPage() {
     val publicLiveMap: Any = buildPublicLiveRoundMap(rounds, compSchedule, liveNowMs)
     val orderedLiveRounds: List<RoundInfo> = getPublicLiveRoundsOrdered(comp, rounds, compSchedule, liveNowMs)
     val showLiveJump: Boolean = shouldShowLiveJumpControl(orderedLiveRounds, selectedRoundId, competitionTab)
+    val competitorsTabLabel: String = if (compCompetitors.length > 0) "${tr(locale, "competitors_tab")} (${compCompetitors.length})" else tr(locale, "competitors_tab")
 
     return Column(modifier = Modifier.fillMaxWidth(), spacing = 18) {
         Column(
@@ -1038,8 +1044,9 @@ component fun CompetitionPage() {
                 }
             }
 
-            Row(spacing = 20) {
-                UnderlineTab(label = tr(locale, "results"), active = competitionTab == "results" || competitionTab == "person", onClick = { compVm.setCompetitionTab("results", true) })
+            Row(modifier = Modifier.fillMaxWidth().overflowX("auto"), spacing = 18, wrap = false) {
+                UnderlineTab(label = tr(locale, "results"), active = competitionTab == "results", onClick = { compVm.setCompetitionTab("results", true) })
+                UnderlineTab(label = competitorsTabLabel, active = competitionTab == "competitors" || competitionTab == "person", onClick = { compVm.setCompetitionTab("competitors", true) })
                 UnderlineTab(label = "${tr(locale, "podiums")} (${podiums.length})", active = competitionTab == "podiums", onClick = { compVm.setCompetitionTab("podiums", true) })
                 if (canScore) {
                     UnderlineTab(
@@ -1139,6 +1146,15 @@ component fun CompetitionPage() {
                     compVm.closePersonModal()
                     compVm.selectRound(rid)
                 }
+            )
+        } else if (competitionTab == "competitors") {
+            CompetitorsListView(
+                competitors = compCompetitors,
+                isLoading = isLoadingCompetitors,
+                searchQuery = competitorsTabSearch,
+                locale = locale,
+                onSearchChange = { q -> compVm.competitorsTabSearch.value = q },
+                onSelectPerson = { regId -> compVm.openPersonPage(regId, true) }
             )
         } else if (competitionTab == "podiums") {
             PodiumsView(

@@ -1393,6 +1393,60 @@ fun fetchUserRolesForCompetition(env: String, competitionId: String, userId: Int
         .then { rawWcif -> parseUserRolesFromPublicWcif(rawWcif, userId) }
 }
 
+fun parseCompetitorsFromPublicWcif(rawWcif: Any): List<LiveCompetitor> {
+    var out: List<LiveCompetitor> = listOf()
+    val persons: Any = jsonArr(rawWcif, "persons")
+    if (persons == null) {
+        return out
+    }
+    val seen: Any = JSON.parse("{}")
+    var i: Int = 0
+    while (i < persons.length) {
+        val p: Any = persons[i]
+        val regObj: Any = jsonObj(p, "registration")
+        if (regObj != null) {
+            val status: String = jsonStr(regObj, "status", "")
+            val isComp: Boolean = !regObj.hasOwnProperty("isCompeting") || regObj["isCompeting"] != false
+            if (status == "accepted" && isComp) {
+                val wcaRegId: Int = jsonInt(regObj, "wcaRegistrationId", 0)
+                val regNum: Int = jsonInt(p, "registrantId", 0)
+                val safeId: Int = if (wcaRegId > 0) wcaRegId else regNum
+                val pName: String = jsonStr(p, "name", "")
+                val k: String = "${safeId}"
+                if (safeId > 0 && pName.length > 0 && !seen.hasOwnProperty(k)) {
+                    seen[k] = true
+                    out = out.concat(
+                        listOf(
+                            LiveCompetitor(
+                                id = safeId,
+                                userId = jsonInt(p, "wcaUserId", 0),
+                                registrantId = regNum,
+                                name = pName,
+                                countryIso2 = jsonStr(p, "countryIso2", ""),
+                                wcaId = jsonStr(p, "wcaId", "")
+                            )
+                        )
+                    )
+                }
+            }
+        }
+        i = i + 1
+    }
+    return out.slice().sort { a, b ->
+        val an: String = a.name.toLowerCase()
+        val bn: String = b.name.toLowerCase()
+        if (an < bn) { return -1 }
+        if (an > bn) { return 1 }
+        return a.registrantId - b.registrantId
+    }
+}
+
+fun fetchCompetitionCompetitorsFromWcif(env: String, competitionId: String): Any {
+    return fetchPublicWcifCached(env, competitionId)
+        .then { rawWcif -> parseCompetitorsFromPublicWcif(rawWcif) }
+        .catch { err -> listOf<LiveCompetitor>() }
+}
+
 fun fetchCompetitionSchedule(
     env: String,
     competitionId: String,

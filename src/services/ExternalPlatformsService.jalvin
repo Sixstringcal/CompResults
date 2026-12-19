@@ -221,8 +221,86 @@ data class WcaLiveCompDetails(
     val endDate: String,
     val countryIso2: String,
     val wcaId: String = "",
-    val podiums: List<PodiumRoundSummary> = listOf()
+    val podiums: List<PodiumRoundSummary> = listOf(),
+    val competitors: List<LiveCompetitor> = listOf()
 )
+
+fun parseWcaLiveCompetitors(rawComps: Any): List<LiveCompetitor> {
+    var out: List<LiveCompetitor> = listOf()
+    if (rawComps == null || !isDef(rawComps.length)) {
+        return out
+    }
+    val seen: Any = JSON.parse("{}")
+    var i: Int = 0
+    while (i < rawComps.length) {
+        val p: Any = rawComps[i]
+        val pIdStr: String = jsonStr(p, "id", "")
+        val pIdNum: Int = parseInt(pIdStr, 10)
+        val regId: Int = jsonInt(p, "registrantId", 0)
+        val safeId: Int = if (!isNaN(pIdNum) && pIdNum > 0) pIdNum else regId
+        val pName: String = jsonStr(p, "name", "")
+        val key: String = "${safeId}"
+        if (safeId > 0 && pName.length > 0 && !seen.hasOwnProperty(key)) {
+            seen[key] = true
+            val pCountry: Any = jsonObj(p, "country")
+            out = out.concat(
+                listOf(
+                    LiveCompetitor(
+                        id = safeId,
+                        userId = safeId,
+                        registrantId = regId,
+                        name = pName,
+                        countryIso2 = jsonStr(pCountry, "iso2", ""),
+                        wcaId = jsonStr(p, "wcaId", "")
+                    )
+                )
+            )
+        }
+        i = i + 1
+    }
+    return out.slice().sort { a, b ->
+        val an: String = a.name.toLowerCase()
+        val bn: String = b.name.toLowerCase()
+        if (an < bn) { return -1 }
+        if (an > bn) { return 1 }
+        return a.registrantId - b.registrantId
+    }
+}
+
+fun extractCompetitorsFromPayloadsMap(payloadsMap: Any): List<LiveCompetitor> {
+    var out: List<LiveCompetitor> = listOf()
+    if (payloadsMap == null || payloadsMap == globalThis["undefined"]) {
+        return out
+    }
+    val g: Any = globalThis
+    val keys: Any = g["Object"].keys(payloadsMap)
+    val seen: Any = JSON.parse("{}")
+    var ki: Int = 0
+    while (ki < keys.length) {
+        val rk: String = "${keys[ki]}"
+        val pl: Any = if (payloadsMap.hasOwnProperty(rk)) payloadsMap[rk] else null
+        if (pl != null && pl.competitors != null) {
+            var ci: Int = 0
+            while (ci < pl.competitors.length) {
+                val c: LiveCompetitor = pl.competitors[ci]
+                val dedupeKey: String = if (c.wcaId.length > 0) "wca:${c.wcaId}" else if (c.name.length > 0) "name:${c.name.toLowerCase()}" else "id:${c.id}"
+                if (c.id > 0 && c.name.length > 0 && !seen.hasOwnProperty(dedupeKey)) {
+                    seen[dedupeKey] = true
+                    out = out.concat(listOf(c))
+                }
+                ci = ci + 1
+            }
+        }
+        ki = ki + 1
+    }
+    return out.slice().sort { a, b ->
+        val an: String = a.name.toLowerCase()
+        val bn: String = b.name.toLowerCase()
+        if (an < bn) { return -1 }
+        if (an > bn) { return 1 }
+        return a.registrantId - b.registrantId
+    }
+}
 
 fun parseWcaLivePodiums(rawPodiums: Any): List<PodiumRoundSummary> {
     var out: List<PodiumRoundSummary> = listOf()
@@ -317,7 +395,7 @@ fun parseWcaLivePodiums(rawPodiums: Any): List<PodiumRoundSummary> {
 }
 
 fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
-    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id wcaId name startDate endDate venues { country { iso2 } } competitionEvents { id event { id name } rounds { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } open active finished numResults numEnteredResults } } podiums { round { id number format { id } competitionEvent { event { id } } } results { ranking best average singleRecordTag averageRecordTag attempts { result } person { id registrantId name wcaId country { iso2 } } } } } }"
+    val queryStr: String = "{ competition(id: \"${wcaLiveCompId}\") { id wcaId name startDate endDate venues { country { iso2 } } competitors { id registrantId name wcaId country { iso2 } } competitionEvents { id event { id name } rounds { id number name format { id numberOfAttempts } timeLimit { centiseconds cumulativeRoundWcifIds } cutoff { numberOfAttempts attemptResult } open active finished numResults numEnteredResults } } podiums { round { id number format { id } competitionEvent { event { id } } } results { ranking best average singleRecordTag averageRecordTag attempts { result } person { id registrantId name wcaId country { iso2 } } } } } }"
     val bodyObj: Any = JSON.parse("{}")
     bodyObj["query"] = queryStr
 
@@ -420,6 +498,7 @@ fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
                 }
             }
             val parsedPodiums: List<PodiumRoundSummary> = parseWcaLivePodiums(jsonArr(comp, "podiums"))
+            val parsedComps: List<LiveCompetitor> = parseWcaLiveCompetitors(jsonArr(comp, "competitors"))
             return WcaLiveCompDetails(
                 rounds = out,
                 name = compName,
@@ -427,7 +506,8 @@ fun fetchWcaLiveCompetitionDetails(wcaLiveCompId: String): Any {
                 endDate = eDate,
                 countryIso2 = iso2,
                 wcaId = compWcaId,
-                podiums = parsedPodiums
+                podiums = parsedPodiums,
+                competitors = parsedComps
             )
         }
 }

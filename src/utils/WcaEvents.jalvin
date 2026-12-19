@@ -1,5 +1,6 @@
 import @jalvin/runtime.listOf
 import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.LiveCompetitor
 import src.models.WcaModels.LiveResultItem
 import src.models.WcaModels.EventRoundGroup
 
@@ -676,4 +677,36 @@ fun formatTabRoundTitle(roundId: String, rounds: List<RoundInfo>): String {
         return "${eventShortName(evId)} R${rn}"
     }
     return roundId
+}
+
+fun filterCompetitorsDirectory(
+    competitors: List<LiveCompetitor>,
+    rawQuery: String,
+    locale: String = "en"
+): List<LiveCompetitor> {
+    if (competitors == null || competitors.length == 0) {
+        return listOf()
+    }
+    val q: String = if (rawQuery != null) rawQuery.trim().toLowerCase() else ""
+    if (q.length == 0) {
+        return competitors
+    }
+    val strippedNum: String = if (q.startsWith("#")) q.substring(1) else q
+    var out: List<LiveCompetitor> = listOf()
+    for (c in competitors) {
+        val cName: String = c.name.toLowerCase()
+        val cWca: String = c.wcaId.toLowerCase()
+        val cIso: String = c.countryIso2.toLowerCase()
+        val cCountry: String = if (c.countryIso2.length > 0) localizedCountryName(c.countryIso2, locale).toLowerCase() else ""
+        val cRegStr: String = if (c.registrantId > 0) "${c.registrantId}" else ""
+        val matched: Boolean = cName.includes(q) ||
+            (cWca.length > 0 && cWca.includes(q)) ||
+            (cIso.length > 0 && cIso == q) ||
+            (cCountry.length > 0 && cCountry.includes(q)) ||
+            (cRegStr.length > 0 && strippedNum.length > 0 && cRegStr == strippedNum)
+        if (matched) {
+            out = out.concat(listOf(c))
+        }
+    }
+    return out
 }
