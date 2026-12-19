@@ -192,8 +192,9 @@ component fun CompetitorRoundRow(
     val hasAvg: Boolean = res.average != 0
     val hasAvgTag: Boolean = res.averageRecordTag.length > 0
     val hasSingleTag: Boolean = res.singleRecordTag.length > 0
-    val avgMetricRanks: Any = if (roundProjectedRanks != null && roundProjectedRanks.hasAverage) roundProjectedRanks.average else null
-    val singleMetricRanks: Any = if (roundProjectedRanks != null && roundProjectedRanks.hasSingle) roundProjectedRanks.single else null
+    val hasRoundRanks: Boolean = roundProjectedRanks != null && roundProjectedRanks != globalThis["undefined"]
+    val avgMetricRanks: Any = if (hasRoundRanks && roundProjectedRanks.hasAverage) roundProjectedRanks.average else null
+    val singleMetricRanks: Any = if (hasRoundRanks && roundProjectedRanks.hasSingle) roundProjectedRanks.single else null
 
     return Row(
         modifier = Modifier
@@ -354,7 +355,7 @@ component fun CompetitorEventCard(
             for (idx in rowIndices) {
                 CompetitorRoundRow(
                     res = group.results[idx],
-                    roundProjectedRanks = if (projectedRanksByRound != null) projectedRanksByRound[group.results[idx].roundWcifId] else null,
+                    roundProjectedRanks = if (projectedRanksByRound != null && projectedRanksByRound != globalThis["undefined"] && projectedRanksByRound.hasOwnProperty(group.results[idx].roundWcifId)) projectedRanksByRound[group.results[idx].roundWcifId] else null,
                     rounds = rounds,
                     isLastInCard = idx == lastIdx,
                     locale = locale,

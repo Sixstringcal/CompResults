@@ -394,7 +394,7 @@ fun localizedCountryName(iso2: String, locale: String = "en"): String {
             }
             if (dn != null) {
                 val resolved: Any = dn.of(code)
-                if (resolved != null && "${resolved}".length > 0) {
+                if (resolved != null && resolved != globalThis["undefined"] && "${resolved}".length > 0) {
                     return "${resolved}"
                 }
             }

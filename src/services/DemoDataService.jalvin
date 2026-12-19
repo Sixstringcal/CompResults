@@ -463,9 +463,11 @@ class DemoSandboxStore {
     }
 
     fun getRound(roundId: String): RoundPayload {
-        val p: Any = this.roundPayloads[roundId]
-        if (p != null) {
-            return p
+        if (this.roundPayloads != null && this.roundPayloads.hasOwnProperty(roundId)) {
+            val p: Any = this.roundPayloads[roundId]
+            if (p != null) {
+                return p
+            }
         }
         return this.roundPayloads["333-r1"]
     }

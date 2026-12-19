@@ -106,8 +106,8 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 }
                 val ilrResp: Any = quad[0]
                 val wcaLiveBundle: Any = quad[1]
-                val ccList: List<CompetitionSummary> = if (quad[2] != null) quad[2] else listOf()
-                if (quad[3] != null) {
+                val ccList: List<CompetitionSummary> = if (quad[2] != null && quad[2] != globalThis["undefined"]) quad[2] else listOf()
+                if (quad[3] != null && quad[3] != globalThis["undefined"]) {
                     this.globalRecordsSnapshot = quad[3]
                 }
 

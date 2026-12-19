@@ -1199,13 +1199,13 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     return
                 }
             }
-            val cached: Any = this.ccPayloadsCache[roundId]
+            val cached: Any = if (this.ccPayloadsCache != null && this.ccPayloadsCache.hasOwnProperty(roundId)) this.ccPayloadsCache[roundId] else null
             if (cached != null) {
                 var linkedList: List<RoundPayload> = listOf(cached)
                 if (cached.linkedRounds.length > 1) {
                     linkedList = listOf()
                     for (lid in cached.linkedRounds) {
-                        val sib: Any = this.ccPayloadsCache[lid]
+                        val sib: Any = if (this.ccPayloadsCache.hasOwnProperty(lid)) this.ccPayloadsCache[lid] else null
                         if (sib != null) {
                             linkedList = linkedList.concat(listOf(sib))
                         }
@@ -1228,7 +1228,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                         if (ccRes.podiums != null) {
                             this.compPodiums.value = ccRes.podiums
                         }
-                        val freshCached: Any = this.ccPayloadsCache[roundId]
+                        val freshCached: Any = if (this.ccPayloadsCache != null && this.ccPayloadsCache.hasOwnProperty(roundId)) this.ccPayloadsCache[roundId] else null
                         if (freshCached != null) {
                             this.currentRoundPayload.value = freshCached
                             this.linkedPayloads.value = listOf(freshCached)
@@ -1508,7 +1508,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             val targetWca: String = personObj.wcaId
             val targetName: String = personObj.name
             for (rInfo in this.compRounds.value) {
-                val cachedPl: Any = this.ccPayloadsCache[rInfo.id]
+                val cachedPl: Any = if (this.ccPayloadsCache != null && this.ccPayloadsCache.hasOwnProperty(rInfo.id)) this.ccPayloadsCache[rInfo.id] else null
                 if (cachedPl != null && cachedPl.competitors != null) {
                     var matchedId: Int = -1
                     for (c in cachedPl.competitors) {
@@ -1637,7 +1637,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             var i: Int = 0
             while (i < entries.length) {
                 val e: Any = entries[i]
-                if (e != null && e["ranks"] != null) {
+                if (e != null && e != globalThis["undefined"] && e.hasOwnProperty("ranks") && e["ranks"] != null && e["ranks"] != globalThis["undefined"]) {
                     mapObj["${e["roundId"]}"] = e["ranks"]
                 }
                 i = i + 1

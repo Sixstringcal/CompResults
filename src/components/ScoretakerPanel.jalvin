@@ -1832,7 +1832,7 @@ component fun ScoretakerPanel() {
                                 val cObj: Any = findCompInRound(payload.competitors, res.registrationId)
                                 if (cObj != null) {
                                     val isSelRow: Boolean = cObj.id == scoretakeRegId
-                                    val stObj: Any = advMap["${res.registrationId}"]
+                                    val stObj: Any = if (advMap != null && advMap.hasOwnProperty("${res.registrationId}")) advMap["${res.registrationId}"] else null
                                     val isAdv: Boolean = if (stObj != null) stObj.advancing else res.advancing
                                     val isLikely: Boolean = if (stObj != null) stObj.likely else res.advancingQuestionable
                                     val rankBg: String = if (isAdv && isLikely) "#FBC02D" else if (isAdv) "#4CAF50" else "transparent"

@@ -979,7 +979,7 @@ fun parseCubingChinaWcaV1Results(rawRounds: Any, wcaCompId: String, compName: St
     var podiumsOut: List<PodiumRoundSummary> = listOf()
     for (rInfo in roundsOut) {
         if (rInfo.roundNumber == maxRdByEv[rInfo.eventId]) {
-            val pl: Any = payloadsMap[rInfo.id]
+            val pl: Any = if (payloadsMap.hasOwnProperty(rInfo.id)) payloadsMap[rInfo.id] else null
             if (pl != null && pl.results.length > 0) {
                 var topRes: List<LiveResultItem> = listOf()
                 for (resItem in pl.results) {

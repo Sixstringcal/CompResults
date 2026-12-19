@@ -293,8 +293,9 @@ component fun ResultDetailModal(
     val metaLine: String = if (competitor.wcaId.length > 0) "${competitor.wcaId} · #${competitor.registrantId}" else "${tr(locale, "newcomer")} · #${competitor.registrantId}"
     val hasRank: Boolean = rankNum > 0
     val hasIso: Boolean = competitor.countryIso2.length > 0
-    val avgMetricRanks: Any = if (projectedRanks != null && projectedRanks.hasAverage) projectedRanks.average else null
-    val singleMetricRanks: Any = if (projectedRanks != null && projectedRanks.hasSingle) projectedRanks.single else null
+    val hasProjRanks: Boolean = projectedRanks != null && projectedRanks != globalThis["undefined"]
+    val avgMetricRanks: Any = if (hasProjRanks && projectedRanks.hasAverage) projectedRanks.average else null
+    val singleMetricRanks: Any = if (hasProjRanks && projectedRanks.hasSingle) projectedRanks.single else null
     val hasAnyProjectedRank: Boolean = avgMetricRanks != null || singleMetricRanks != null
     val isLiveOnlyRank: Boolean = (avgMetricRanks != null && (avgMetricRanks.world.isLiveOnly || avgMetricRanks.country.isLiveOnly)) ||
         (singleMetricRanks != null && (singleMetricRanks.world.isLiveOnly || singleMetricRanks.country.isLiveOnly))
@@ -797,8 +798,8 @@ component fun SingleRoundResultList(
         for (res in filtered) {
             ResultRowLine(
                 rankNum = if (isDual) res.localPos else (if (res.globalPos > 0) res.globalPos else res.localPos),
-                advancing = if (advMap["${res.registrationId}"] != null) advMap["${res.registrationId}"].advancing else res.advancing,
-                advancingQuestionable = if (advMap["${res.registrationId}"] != null) advMap["${res.registrationId}"].likely else res.advancingQuestionable,
+                advancing = if (advMap != null && advMap.hasOwnProperty("${res.registrationId}") && advMap["${res.registrationId}"] != null) advMap["${res.registrationId}"].advancing else res.advancing,
+                advancingQuestionable = if (advMap != null && advMap.hasOwnProperty("${res.registrationId}") && advMap["${res.registrationId}"] != null) advMap["${res.registrationId}"].likely else res.advancingQuestionable,
                 competitor = findCompetitorById(payload.competitors, res.registrationId),
                 res = res,
                 allResultsForPace = payload.results,
@@ -874,8 +875,8 @@ component fun DualCombinedResultList(
         for (mRow in filteredRows) {
             ResultRowLine(
                 rankNum = mRow.globalPos,
-                advancing = if (dualAdvMap["${mRow.competitor.id}"] != null) dualAdvMap["${mRow.competitor.id}"].advancing else mRow.advancing,
-                advancingQuestionable = if (dualAdvMap["${mRow.competitor.id}"] != null) dualAdvMap["${mRow.competitor.id}"].likely else mRow.advancingQuestionable,
+                advancing = if (dualAdvMap != null && dualAdvMap.hasOwnProperty("${mRow.competitor.id}") && dualAdvMap["${mRow.competitor.id}"] != null) dualAdvMap["${mRow.competitor.id}"].advancing else mRow.advancing,
+                advancingQuestionable = if (dualAdvMap != null && dualAdvMap.hasOwnProperty("${mRow.competitor.id}") && dualAdvMap["${mRow.competitor.id}"] != null) dualAdvMap["${mRow.competitor.id}"].likely else mRow.advancingQuestionable,
                 competitor = mRow.competitor,
                 res = mRow.bestResult,
                 allResultsForPace = mergedBestList,

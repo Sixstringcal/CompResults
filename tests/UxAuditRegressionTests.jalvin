@@ -664,6 +664,46 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                 }
             },
             {
+                runner.testSync("Map lookups guard against undefined (Jalvin != null returns true for undefined)") {
+                    // DemoDataService.getRound must fall back to 333-r1 on unknown round IDs (not return undefined)
+                    val fallback: Any = demoSandbox.getRound("nonexistent-round-r99")
+                    assertOk(fallback != null && fallback != globalThis["undefined"], "getRound fallback must not be undefined")
+                    assertEqual("${fallback.id}", "333-r1")
+
+                    // Components must not use unguarded map[key] != null without hasOwnProperty
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+                    val RegExpCtor: Any = g["RegExp"]
+                    val reUnguardedMapNull: Any = RegExpCtor("(advMap|dualAdvMap|projectedRanksByRound|ccPayloadsCache)\\[[^\\]]+\\]\\s*(!=|==)\\s*null")
+
+                    val filesToCheck: List<String> = listOf(
+                        path.join(root, "src", "components", "RoundResultsView.jalvin"),
+                        path.join(root, "src", "components", "CompetitorPageView.jalvin"),
+                        path.join(root, "src", "components", "ScoretakerPanel.jalvin"),
+                        path.join(root, "src", "viewmodels", "CompetitionViewModel.jalvin")
+                    )
+                    var badLines: List<String> = listOf()
+                    var fi: Int = 0
+                    while (fi < filesToCheck.length) {
+                        val fp: String = filesToCheck[fi]
+                        val txt: String = "${fs.readFileSync(fp, "utf8")}"
+                        val lines: Any = txt.split("\n")
+                        var li: Int = 0
+                        while (li < lines.length) {
+                            val ln: String = "${lines[li]}"
+                            if (reUnguardedMapNull.test(ln) && !ln.includes("hasOwnProperty")) {
+                                badLines = badLines.concat(listOf("${path.basename(fp)}:${li + 1}: ${ln.trim()}"))
+                            }
+                            li = li + 1
+                        }
+                        fi = fi + 1
+                    }
+                    assertEqual(badLines.length, 0, "Unguarded map[key] != null found: ${badLines.join(" | ")}")
+                }
+            },
+            {
                 runner.testSync("Opening a competition pushes only 1 history entry (auto-picked round uses replaceState so Back returns home in 1 press)") {
                     val g: Any = globalThis
                     val origWin: Any = g["window"]
