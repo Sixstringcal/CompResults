@@ -1339,7 +1339,11 @@ fun computeProjectedPace(
                     rVals = rVals.concat(listOf(av))
                     si = si + 1
                 }
-                if (r.hasForecast && (r.forecastBest != 0 || r.forecastWorst != 0)) {
+                var rEntered: Int = 0
+                for (rv in rVals) {
+                    if (rv != SKIPPED_VALUE) { rEntered = rEntered + 1 }
+                }
+                if (formatId == "a" && rEntered == 4 && r.hasForecast && (r.forecastBest != 0 || r.forecastWorst != 0)) {
                     rBpa = r.forecastBest
                     rWpa = r.forecastWorst
                 } else {
@@ -1412,18 +1416,20 @@ fun effectiveSortAverageWithForecast(res: LiveResultItem, formatId: String, even
     if (res.average != SKIPPED_VALUE) {
         return res.average
     }
-    if (res.hasForecast && res.forecastProjected != SKIPPED_VALUE) {
-        return res.forecastProjected
-    }
     var vals: List<Int> = listOf()
+    var enteredCnt: Int = 0
     var i: Int = 1
     while (i <= solveCount) {
         var found: Int = 0
         for (a in res.attempts) {
             if (a.attemptNumber == i) { found = a.value }
         }
+        if (found != SKIPPED_VALUE) { enteredCnt = enteredCnt + 1 }
         vals = vals.concat(listOf(found))
         i = i + 1
+    }
+    if (formatId == "a" && enteredCnt == 4 && res.hasForecast && res.forecastProjected != SKIPPED_VALUE) {
+        return res.forecastProjected
     }
     val bw: List<Int> = computeBpaAndWpa(vals, formatId, eventId)
     if (bw.length >= 2 && (bw[0] != SKIPPED_VALUE || bw[1] != SKIPPED_VALUE)) {

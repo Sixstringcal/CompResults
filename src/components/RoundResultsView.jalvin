@@ -608,7 +608,11 @@ component fun ResultRowLine(
     onScoreCompetitor: (Int) -> Unit
 ) {
     val vals: List<Int> = extractAttemptValues(res, solveCount)
-    val bpaWpa: List<Int> = if (showForecast && formatId == "a" && !res.hasForecast) computeBpaAndWpa(vals, formatId, eventId) else if (showForecast && formatId == "a") listOf(res.forecastBest, res.forecastWorst) else listOf(0, 0)
+    var enteredValCnt: Int = 0
+    for (ev in vals) {
+        if (ev != 0) { enteredValCnt = enteredValCnt + 1 }
+    }
+    val bpaWpa: List<Int> = if (showForecast && formatId == "a" && enteredValCnt == 4) (if (!res.hasForecast) computeBpaAndWpa(vals, formatId, eventId) else listOf(res.forecastBest, res.forecastWorst)) else listOf(0, 0)
     val bpaVal: Int = if (bpaWpa.length > 0) bpaWpa[0] else 0
     val wpaVal: Int = if (bpaWpa.length > 1) bpaWpa[1] else 0
     val hasFourSolvePace: Boolean = showForecast && res.average == 0 && (bpaVal != 0 || wpaVal != 0)

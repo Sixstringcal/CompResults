@@ -3,6 +3,7 @@ import tests.TestHarness.TestSuiteRunner
 import tests.TestHarness.assertOk
 import tests.TestHarness.assertEqual
 import tests.TestHarness.runSequential
+import src.models.WcaModels.LiveAttemptItem
 import src.models.WcaModels.LiveCompetitor
 import src.models.WcaModels.LiveResultItem
 import src.utils.WcaFormat.formatName
@@ -22,6 +23,7 @@ import src.utils.WcaFormat.decodeMbld
 import src.utils.WcaFormat.formatMbld
 import src.utils.WcaFormat.computeBpaAndWpa
 import src.utils.WcaFormat.computeEarlySolveProjectedAvg
+import src.utils.WcaFormat.effectiveSortAverageWithForecast
 import src.utils.WcaFormat.meetsCutoff
 import src.utils.WcaFormat.validateAttemptsWarning
 import src.utils.WcaFormat.mergeDualRoundResults
@@ -190,6 +192,31 @@ fun runWcaFormatTests(runner: TestSuiteRunner): Any {
                     assertEqual(computeEarlySolveProjectedAvg(listOf(23, 24, 25), "m", "333fm"), 0)
                     assertEqual(computeEarlySolveProjectedAvg(listOf(12000, 13000, 0), "m", "666"), 12500)
                     assertEqual(computeEarlySolveProjectedAvg(listOf(62000, 64050, 0), "m", "777"), 63000)
+
+                    // Must ignore bogus server forecast_statistics dividing 1-2 solves by 3 on Mo3 (e.g. (20+23+0)/3 = 14.33)
+                    val fmcWithBogusForecast: LiveResultItem = LiveResultItem(
+                        globalPos = 0,
+                        localPos = 0,
+                        registrationId = 1,
+                        best = 20,
+                        average = 0,
+                        singleRecordTag = "",
+                        averageRecordTag = "",
+                        advancing = false,
+                        advancingQuestionable = false,
+                        lastAttemptEnteredAt = "",
+                        eventId = "333fm",
+                        roundWcifId = "333fm-r1",
+                        attempts = listOf(
+                            LiveAttemptItem(attemptNumber = 1, value = 20),
+                            LiveAttemptItem(attemptNumber = 2, value = 23)
+                        ),
+                        forecastBest = 1433,
+                        forecastWorst = -1,
+                        forecastProjected = 1433,
+                        hasForecast = true
+                    )
+                    assertEqual(effectiveSortAverageWithForecast(fmcWithBogusForecast, "m", "333fm", 3), 2150)
                 }
             },
             {
