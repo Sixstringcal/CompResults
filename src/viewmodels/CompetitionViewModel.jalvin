@@ -751,10 +751,9 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         if (comp.source == "cubingchina") {
             val ccProxyUrl: String = this.auth.oauthProxyUrl.value.trim()
             val ccAlias: String = extractCubingChinaAlias(comp.externalUrl)
-            val pCcMeta: Any = if (ccProxyUrl.length > 0 && ccAlias.length > 0 && comp.status == "in_progress") {
-                fetchCubingChinaCompMetaViaProxy(ccProxyUrl, ccAlias).catch { err -> null }
-            } else {
-                PromiseCtor.resolve(null)
+            var pCcMeta: Any = PromiseCtor.resolve(null)
+            if (ccProxyUrl.length > 0 && ccAlias.length > 0 && comp.status == "in_progress") {
+                pCcMeta = fetchCubingChinaCompMetaViaProxy(ccProxyUrl, ccAlias).catch { err -> null }
             }
             PromiseCtor.all(listOf(fetchCubingChinaResultsViaWcaV1(comp.externalId, comp.shortName).catch { err -> null }, pSchedule, pCcMeta))
                 .then { triple ->

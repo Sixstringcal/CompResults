@@ -617,6 +617,53 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                 }
             },
             {
+                runner.testSync("No src/*.jalvin file uses braced if-expressions (Jalvin compiles braced if-expr branches to non-returning IIFEs)") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+                    val RegExpCtor: Any = g["RegExp"]
+                    val reBracedIf: Any = RegExpCtor("(=\\s*|return\\s+)if\\s*\\([^)]*\\)\\s*\\{")
+
+                    val dirs: List<String> = listOf(
+                        path.join(root, "src"),
+                        path.join(root, "src", "components"),
+                        path.join(root, "src", "viewmodels"),
+                        path.join(root, "src", "services"),
+                        path.join(root, "src", "utils"),
+                        path.join(root, "src", "models")
+                    )
+                    var offenders: List<String> = listOf()
+                    var di: Int = 0
+                    while (di < dirs.length) {
+                        val dirPath: String = dirs[di]
+                        if (fs.existsSync(dirPath)) {
+                            val entries: Any = fs.readdirSync(dirPath)
+                            var ei: Int = 0
+                            while (ei < entries.length) {
+                                val fname: String = "${entries[ei]}"
+                                if (fname.endsWith(".jalvin")) {
+                                    val full: String = path.join(dirPath, fname)
+                                    val txt: String = "${fs.readFileSync(full, "utf8")}"
+                                    val lines: Any = txt.split("\n")
+                                    var li: Int = 0
+                                    while (li < lines.length) {
+                                        val ln: String = "${lines[li]}"
+                                        if (reBracedIf.test(ln)) {
+                                            offenders = offenders.concat(listOf("${fname}:${li + 1}: ${ln.trim()}"))
+                                        }
+                                        li = li + 1
+                                    }
+                                }
+                                ei = ei + 1
+                            }
+                        }
+                        di = di + 1
+                    }
+                    assertEqual(offenders.length, 0, "Braced if-expressions found (use var + statement if, or inline brace-less ternary): ${offenders.join(" | ")}")
+                }
+            },
+            {
                 runner.testSync("Opening a competition pushes only 1 history entry (auto-picked round uses replaceState so Back returns home in 1 press)") {
                     val g: Any = globalThis
                     val origWin: Any = g["window"]

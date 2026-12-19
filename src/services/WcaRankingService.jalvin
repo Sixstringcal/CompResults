@@ -376,8 +376,9 @@ fun fetchProjectedRanksForMetric(
             countryIso2 = cleanIso,
             filterCountryIso2 = ""
         )
-        val countryRank: ProjectedRankEntry = if (canFetchCountry) {
-            computeProjectedRank(
+        var countryRank: ProjectedRankEntry = emptyProjectedRankEntry()
+        if (canFetchCountry) {
+            countryRank = computeProjectedRank(
                 rankData = countryData,
                 liveSamples = liveSamples,
                 value = value,
@@ -386,8 +387,6 @@ fun fetchProjectedRanksForMetric(
                 countryIso2 = cleanIso,
                 filterCountryIso2 = cleanIso
             )
-        } else {
-            emptyProjectedRankEntry()
         }
         return MetricProjectedRanks(
             world = worldRank,
@@ -425,15 +424,13 @@ fun fetchProjectedRanksForResult(
         )
     }
 
-    val pSingle: Any = if (wantSingle) {
-        fetchProjectedRanksForMetric(eventId, false, best, wcaId, personName, cleanIso)
-    } else {
-        PromiseCtor.resolve(emptyMetricProjectedRanks(cleanIso))
+    var pSingle: Any = PromiseCtor.resolve(emptyMetricProjectedRanks(cleanIso))
+    if (wantSingle) {
+        pSingle = fetchProjectedRanksForMetric(eventId, false, best, wcaId, personName, cleanIso)
     }
-    val pAvg: Any = if (wantAverage) {
-        fetchProjectedRanksForMetric(eventId, true, average, wcaId, personName, cleanIso)
-    } else {
-        PromiseCtor.resolve(emptyMetricProjectedRanks(cleanIso))
+    var pAvg: Any = PromiseCtor.resolve(emptyMetricProjectedRanks(cleanIso))
+    if (wantAverage) {
+        pAvg = fetchProjectedRanksForMetric(eventId, true, average, wcaId, personName, cleanIso)
     }
 
     return PromiseCtor.all(listOf(pSingle, pAvg)).then { pair ->

@@ -93,10 +93,9 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
                 errState["cc"] = "CubingChina unavailable (${err})."
                 return listOf<CompetitionSummary>()
             }
-        val pGlobalRecs: Any = if (this.globalRecordsSnapshot != null) {
-            PromiseCtor.resolve(this.globalRecordsSnapshot)
-        } else {
-            fetchGlobalRecordsSnapshot(this.auth.apiEnv.value)
+        var pGlobalRecs: Any = PromiseCtor.resolve(this.globalRecordsSnapshot)
+        if (this.globalRecordsSnapshot == null) {
+            pGlobalRecs = fetchGlobalRecordsSnapshot(this.auth.apiEnv.value)
                 .catch { err -> null }
         }
 
@@ -254,14 +253,13 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
             if (h.kind != "record" && h.kind != "podium") {
                 continue
             }
-            val metricScope: String = if (h.kind == "podium") {
-                "podium"
+            var metricScope: String = "sgl"
+            if (h.kind == "podium") {
+                metricScope = "podium"
             } else if (isOfficialRecordTag(h.averageRecordTag) && isOfficialRecordTag(h.singleRecordTag)) {
-                "both"
+                metricScope = "both"
             } else if (isOfficialRecordTag(h.averageRecordTag)) {
-                "avg"
-            } else {
-                "sgl"
+                metricScope = "avg"
             }
             val k: String = "${h.kind}:${metricScope}:${h.source}:${h.competitionId}:${h.roundId}:${h.competitorName}:${h.best}:${h.average}"
             if (!seen[k]) {

@@ -113,16 +113,15 @@ component fun HighlightFeedRow(
     val primaryTag: String = if (isAvgRecord) item.averageRecordTag else if (isSingleRecord) item.singleRecordTag else ""
     val headlineValText: String = if (isSingleRecord) bestText else if (isAvgRecord && avgText.length > 0) avgText else if (avgText.length > 0) avgText else bestText
     val avgMetricLabel: String = if (item.format == "m" || item.format == "3") tr(locale, "mean") else tr(locale, "average")
-    val subValText: String = if (isSingleRecord) {
-        tr(locale, "single")
+    var subValText: String = ""
+    if (isSingleRecord) {
+        subValText = tr(locale, "single")
     } else if (isAvgRecord) {
-        avgMetricLabel
+        subValText = avgMetricLabel
     } else if (avgText.length > 0 && bestText.length > 0) {
-        "${tr(locale, "best_lower")} ${bestText}"
+        subValText = "${tr(locale, "best_lower")} ${bestText}"
     } else if (bestText.length > 0) {
-        formatShortName(item.format)
-    } else {
-        ""
+        subValText = formatShortName(item.format)
     }
     val agoText: String = formatTimeAgo(item.enteredAt, locale)
     val isoText: String = if (item.countryIso2.length > 0) item.countryIso2.toUpperCase() else ""
