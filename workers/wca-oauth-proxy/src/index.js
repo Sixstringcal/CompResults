@@ -236,7 +236,61 @@ async function fetchCubingChinaApiJson(fetchImpl, apiPath, accessKey = "") {
   return { ok: true, status: res.status, data: parsed };
 }
 
-export async function handleRequest(request, env = {}, fetchImpl = fetch) {
+function slimIlrComp(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  return {
+    id: raw.id || "",
+    name: raw.name || "",
+    short_display_name: raw.short_display_name || raw.name || "",
+    start_date: raw.start_date || "",
+    end_date: raw.end_date || raw.start_date || "",
+    city: raw.city || "",
+    country_iso2: raw.country_iso2 || "",
+    event_ids: Array.isArray(raw.event_ids) ? raw.event_ids : [],
+    main_event_id: raw.main_event_id || "333",
+    website: raw.website || "",
+    external_website: raw.external_website || "",
+  };
+}
+
+function slimIlrBundle(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const mapArr = (arr) => (Array.isArray(arr) ? arr.map(slimIlrComp).filter(Boolean) : []);
+  return {
+    in_progress: mapArr(raw.in_progress || raw.in_progress_competitions),
+    past: mapArr(raw.past || raw.past_competitions),
+    upcoming: mapArr(raw.upcoming || raw.upcoming_competitions),
+  };
+}
+
+function slimCnComp(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  return {
+    id: raw.id || "",
+    name: raw.name || "",
+    start_date: raw.start_date || "",
+    end_date: raw.end_date || raw.start_date || "",
+    city: raw.city || "",
+    event_ids: Array.isArray(raw.event_ids) ? raw.event_ids : [],
+    website: raw.website || "",
+    external_website: raw.external_website || "",
+  };
+}
+
+function isoDateDaysAgo(days) {
+  return new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+}
+
+async function getEdgeCache() {
+  try {
+    if (typeof caches !== "undefined" && caches && caches.default) {
+      return caches.default;
+    }
+  } catch {}
+  return null;
+}
+
+export async function handleRequest(request, env = {}, fetchImpl = fetch, ctx = null) {
   const url = new URL(request.url);
   const allowedOrigins = parseList(env.ALLOWED_ORIGINS, DEFAULT_ALLOWED_ORIGINS);
   const allowedRedirectUris = parseList(env.ALLOWED_REDIRECT_URIS, []);
@@ -267,10 +321,187 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch) {
         service: "compresults-wca-oauth",
         configured: Boolean((env.WCA_CLIENT_ID || "").trim() && (env.WCA_CLIENT_SECRET || "").trim()),
         cubingChinaProxy: true,
+        homeBootstrap: true,
       },
       200,
       corsHeaders
     );
+  }
+
+  // Edge-cached slim Home bootstrap & records snapshot (GET)
+  if (request.method === "GET" && (url.pathname === "/home/bootstrap" || url.pathname === "/home/records-snapshot")) {
+    if (!isAllowed) {
+      return jsonResponse(
+        { error: "forbidden_origin", error_description: "Origin is missing or not in ALLOWED_ORIGINS." },
+        403,
+        corsHeaders
+      );
+    }
+
+    const edgeCache = await getEdgeCache();
+    const isBootstrap = url.pathname === "/home/bootstrap";
+    const cacheKey = new Request(
+      isBootstrap
+        ? "https://compresults-cache.internal/home/bootstrap/v1"
+        : "https://compresults-cache.internal/home/records-snapshot/v1",
+      { method: "GET" }
+    );
+
+    if (edgeCache) {
+      try {
+        const cached = await edgeCache.match(cacheKey);
+        if (cached) {
+          const hitHeaders = new Headers(cached.headers);
+          for (const [k, v] of Object.entries(corsHeaders)) {
+            hitHeaders.set(k, v);
+          }
+          hitHeaders.set("X-CompResults-Cache", "HIT");
+          return new Response(cached.body, { status: cached.status, headers: hitHeaders });
+        }
+      } catch {}
+    }
+
+    if (isBootstrap) {
+      const from30 = isoDateDaysAgo(30);
+      const from35 = isoDateDaysAgo(35);
+      const gqlQuery = `{ competitions(from: "${from30}") { id wcaId name startDate endDate venues { country { iso2 } } } recentRecords { id type tag attemptResult result { id best average singleRecordTag averageRecordTag enteredAt person { id name wcaId country { iso2 } } round { id number name format { id numberOfAttempts } competitionEvent { event { id name } competition { id name startDate endDate } } } } } }`;
+      const errors = { ilr: "", wcaLive: "", cc: "" };
+
+      const [ilrRaw, wcaLiveRaw, cnRaw] = await Promise.all([
+        fetchImpl("https://www.worldcubeassociation.org/api/v1/competitions/live", {
+          method: "GET",
+          headers: { Accept: "application/json", "User-Agent": "CompResults-Proxy/1.0" },
+        })
+          .then(async (r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return slimIlrBundle(await r.json());
+          })
+          .catch((e) => {
+            errors.ilr = `WCA ILR API error (${e?.message || e}).`;
+            return null;
+          }),
+        fetchImpl("https://live.worldcubeassociation.org/api", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "User-Agent": "CompResults-Proxy/1.0",
+          },
+          body: JSON.stringify({ query: gqlQuery }),
+        })
+          .then(async (r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return await r.json();
+          })
+          .catch((e) => {
+            errors.wcaLive = `WCA Live unavailable (${e?.message || e}).`;
+            return null;
+          }),
+        fetchImpl(
+          `https://www.worldcubeassociation.org/api/v0/competitions?country_iso2=CN&start=${encodeURIComponent(from35)}&per_page=30`,
+          {
+            method: "GET",
+            headers: { Accept: "application/json", "User-Agent": "CompResults-Proxy/1.0" },
+          }
+        )
+          .then(async (r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const arr = await r.json();
+            return Array.isArray(arr) ? arr.map(slimCnComp).filter(Boolean) : [];
+          })
+          .catch((e) => {
+            errors.cc = `CubingChina unavailable (${e?.message || e}).`;
+            return [];
+          }),
+      ]);
+
+      const payload = {
+        ok: true,
+        generatedAt: new Date().toISOString(),
+        ilr: ilrRaw,
+        wcaLive: wcaLiveRaw,
+        cnComps: cnRaw,
+        errors,
+      };
+      const hasAnyData = Boolean(ilrRaw || wcaLiveRaw || (Array.isArray(cnRaw) && cnRaw.length > 0));
+      const cacheHeader = hasAnyData
+        ? "public, max-age=45, s-maxage=60, stale-while-revalidate=300"
+        : "no-store";
+      const resp = jsonResponse(
+        payload,
+        200,
+        { ...corsHeaders, "X-CompResults-Cache": "MISS" },
+        cacheHeader
+      );
+      if (edgeCache && hasAnyData) {
+        const cacheCopy = new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "public, max-age=60, s-maxage=60",
+          },
+        });
+        const putPromise = edgeCache.put(cacheKey, cacheCopy).catch(() => {});
+        if (ctx && typeof ctx.waitUntil === "function") {
+          ctx.waitUntil(putPromise);
+        }
+      }
+      return resp;
+    }
+
+    // /home/records-snapshot: edge-cached 1 hour (records + slimmed countries)
+    const [recRaw, countriesRaw] = await Promise.all([
+      fetchImpl("https://www.worldcubeassociation.org/api/v0/records", {
+        method: "GET",
+        headers: { Accept: "application/json", "User-Agent": "CompResults-Proxy/1.0" },
+      })
+        .then(async (r) => (r.ok ? await r.json() : null))
+        .catch(() => null),
+      fetchImpl("https://www.worldcubeassociation.org/api/v0/countries", {
+        method: "GET",
+        headers: { Accept: "application/json", "User-Agent": "CompResults-Proxy/1.0" },
+      })
+        .then(async (r) => {
+          if (!r.ok) return [];
+          const arr = await r.json();
+          return Array.isArray(arr)
+            ? arr.map((c) => ({
+                id: c?.id || "",
+                iso2: c?.iso2 || "",
+                continentId: c?.continentId || "",
+              }))
+            : [];
+        })
+        .catch(() => []),
+    ]);
+
+    const snapPayload = {
+      ok: true,
+      generatedAt: new Date().toISOString(),
+      records: recRaw,
+      countries: countriesRaw,
+    };
+    const hasSnap = Boolean(recRaw && Array.isArray(countriesRaw) && countriesRaw.length > 0);
+    const snapResp = jsonResponse(
+      snapPayload,
+      200,
+      { ...corsHeaders, "X-CompResults-Cache": "MISS" },
+      hasSnap ? "public, max-age=1800, s-maxage=3600, stale-while-revalidate=7200" : "no-store"
+    );
+    if (edgeCache && hasSnap) {
+      const snapCopy = new Response(JSON.stringify(snapPayload), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "public, max-age=3600, s-maxage=3600",
+        },
+      });
+      const putP = edgeCache.put(cacheKey, snapCopy).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(putP);
+      }
+    }
+    return snapResp;
   }
 
   // CubingChina live competition API v2 + legacy WebSocket proxy (GET)
@@ -660,7 +891,7 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch) {
 }
 
 export default {
-  async fetch(request, env) {
-    return handleRequest(request, env, fetch);
+  async fetch(request, env, ctx) {
+    return handleRequest(request, env, fetch, ctx);
   },
 };

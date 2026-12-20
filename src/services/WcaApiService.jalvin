@@ -653,43 +653,48 @@ data class LiveCompetitionsResponse(
     val upcoming: List<CompetitionSummary>
 )
 
+fun parseLiveCompetitionsJson(respData: Any): LiveCompetitionsResponse {
+    var inProg: List<CompetitionSummary> = listOf()
+    val rawInProgA: Any = jsonArr(respData, "in_progress")
+    val rawInProg: Any = if (rawInProgA != null) rawInProgA else jsonArr(respData, "in_progress_competitions")
+    if (rawInProg != null) {
+        var i: Int = 0
+        while (i < rawInProg.length) {
+            inProg = inProg.concat(listOf(parseCompetitionItem(rawInProg[i], "in_progress")))
+            i = i + 1
+        }
+    }
+
+    var past: List<CompetitionSummary> = listOf()
+    val rawPastA: Any = jsonArr(respData, "past")
+    val rawPast: Any = if (rawPastA != null) rawPastA else jsonArr(respData, "past_competitions")
+    if (rawPast != null) {
+        var j: Int = 0
+        while (j < rawPast.length) {
+            past = past.concat(listOf(parseCompetitionItem(rawPast[j], "past")))
+            j = j + 1
+        }
+    }
+
+    var upcoming: List<CompetitionSummary> = listOf()
+    val rawUpA: Any = jsonArr(respData, "upcoming")
+    val rawUp: Any = if (rawUpA != null) rawUpA else jsonArr(respData, "upcoming_competitions")
+    if (rawUp != null) {
+        var k: Int = 0
+        while (k < rawUp.length) {
+            upcoming = upcoming.concat(listOf(parseCompetitionItem(rawUp[k], "upcoming")))
+            k = k + 1
+        }
+    }
+
+    return LiveCompetitionsResponse(inProgress = inProg, past = past, upcoming = upcoming)
+}
+
 fun fetchLiveCompetitions(env: String): Any {
     val client: Any = createClient(env, "")
     return client.get("/api/v1/competitions/live")
         .then { res -> res.body() }
-        .then { respData ->
-            var inProg: List<CompetitionSummary> = listOf()
-            val rawInProg: Any = jsonArr(respData, "in_progress")
-            if (rawInProg != null) {
-                var i: Int = 0
-                while (i < rawInProg.length) {
-                    inProg = inProg.concat(listOf(parseCompetitionItem(rawInProg[i], "in_progress")))
-                    i = i + 1
-                }
-            }
-
-            var past: List<CompetitionSummary> = listOf()
-            val rawPast: Any = jsonArr(respData, "past")
-            if (rawPast != null) {
-                var j: Int = 0
-                while (j < rawPast.length) {
-                    past = past.concat(listOf(parseCompetitionItem(rawPast[j], "past")))
-                    j = j + 1
-                }
-            }
-
-            var upcoming: List<CompetitionSummary> = listOf()
-            val rawUp: Any = jsonArr(respData, "upcoming")
-            if (rawUp != null) {
-                var k: Int = 0
-                while (k < rawUp.length) {
-                    upcoming = upcoming.concat(listOf(parseCompetitionItem(rawUp[k], "upcoming")))
-                    k = k + 1
-                }
-            }
-
-            return LiveCompetitionsResponse(inProgress = inProg, past = past, upcoming = upcoming)
-        }
+        .then { respData -> parseLiveCompetitionsJson(respData) }
 }
 
 fun fetchCompetitionRounds(env: String, competitionId: String): Any {
@@ -878,37 +883,129 @@ fun fetchCompetitionOfficialRecords(
         }
 }
 
-fun fetchGlobalRecordsSnapshot(env: String): Any {
+fun buildGlobalRecordsSnapshot(recData: Any, countriesArr: Any): Any {
+    val isoMap: Any = JSON.parse("{}")
+    if (isTruthy(countriesArr) && isDef(countriesArr.length)) {
+        var i: Int = 0
+        while (i < countriesArr.length) {
+            val c: Any = countriesArr[i]
+            val iso2: String = jsonStr(c, "iso2", "").toUpperCase()
+            if (iso2.length > 0) {
+                val info: Any = JSON.parse("{}")
+                info["id"] = jsonStr(c, "id", "")
+                info["continentId"] = jsonStr(c, "continentId", "")
+                isoMap[iso2] = info
+            }
+            i = i + 1
+        }
+    }
+    val out: Any = JSON.parse("{}")
+    out["records"] = recData
+    out["isoMap"] = isoMap
+    return out
+}
+
+fun readLocalCacheJson(key: String, maxAgeMs: Double): Any {
+    try {
+        val g: Any = globalThis
+        val ls: Any = g["localStorage"]
+        if (!isTruthy(ls) || ls.getItem == null) {
+            return null
+        }
+        val rawStr: Any = ls.getItem(key)
+        if (!isTruthy(rawStr)) {
+            return null
+        }
+        val parsed: Any = JSON.parse("${rawStr}")
+        if (!isTruthy(parsed)) {
+            return null
+        }
+        val ts: Double = parseFloat("${parsed["ts"]}")
+        if (isNaN(ts) || (Date().getTime() - ts) > maxAgeMs) {
+            return null
+        }
+        return if (parsed.hasOwnProperty("val")) parsed["val"] else null
+    } catch (e: Error) {
+        return null
+    }
+}
+
+fun writeLocalCacheJson(key: String, payloadVal: Any) {
+    try {
+        val g: Any = globalThis
+        val ls: Any = g["localStorage"]
+        if (!isTruthy(ls) || ls.setItem == null) {
+            return
+        }
+        val wrap: Any = JSON.parse("{}")
+        wrap["ts"] = Date().getTime()
+        wrap["val"] = payloadVal
+        ls.setItem(key, JSON.stringify(wrap))
+    } catch (e: Error) {}
+}
+
+fun fetchGlobalRecordsSnapshot(env: String, proxyBaseUrl: String = ""): Any {
     val g: Any = globalThis
     val PromiseCtor: Any = g["Promise"]
+    val isProd: Boolean = env != "staging"
+    val cachedRecs: Any = if (isProd) readLocalCacheJson("wca_global_records_v1", 3600000.0) else null
+    val cachedCountries: Any = if (isProd) readLocalCacheJson("wca_countries_v1", 604800000.0) else null
+    if (isTruthy(cachedRecs) && isTruthy(cachedCountries)) {
+        return PromiseCtor.resolve(buildGlobalRecordsSnapshot(cachedRecs, cachedCountries))
+    }
+
+    val cleanProxy: String = trimTrailingSlashes(proxyBaseUrl)
+    val fetchFn: Any = g["fetch"]
+    if (isProd && cleanProxy.length > 0 && isTruthy(fetchFn)) {
+        val snapUrl: String = "${cleanProxy}/home/records-snapshot"
+        return fetchFn(snapUrl)
+            .then { res ->
+                if (!isTruthy(res) || res.ok != true) {
+                    return null
+                }
+                return res.json()
+            }
+            .then { snapJson ->
+                if (isTruthy(snapJson) && isTruthy(snapJson["records"]) && isTruthy(snapJson["countries"])) {
+                    writeLocalCacheJson("wca_global_records_v1", snapJson["records"])
+                    writeLocalCacheJson("wca_countries_v1", snapJson["countries"])
+                    return buildGlobalRecordsSnapshot(snapJson["records"], snapJson["countries"])
+                }
+                return fetchGlobalRecordsSnapshotDirect(env, cachedRecs, cachedCountries)
+            }
+            .catch { _ -> fetchGlobalRecordsSnapshotDirect(env, cachedRecs, cachedCountries) }
+    }
+    return fetchGlobalRecordsSnapshotDirect(env, cachedRecs, cachedCountries)
+}
+
+fun fetchGlobalRecordsSnapshotDirect(env: String, cachedRecs: Any, cachedCountries: Any): Any {
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val isProd: Boolean = env != "staging"
     val client: Any = createClient(env, "")
-    return PromiseCtor.all(
-        listOf(
-            client.get("/api/v0/records").then { res -> res.body() }.catch { err -> null },
-            client.get("/api/v0/countries").then { res -> res.body() }.catch { err -> null }
-        )
-    ).then { pair ->
+    val pRecs: Any = if (isTruthy(cachedRecs)) PromiseCtor.resolve(cachedRecs) else client.get("/api/v0/records").then { res -> res.body() }.catch { err -> null }
+    val pCountries: Any = if (isTruthy(cachedCountries)) PromiseCtor.resolve(cachedCountries) else client.get("/api/v0/countries").then { res -> res.body() }.catch { err -> null }
+    return PromiseCtor.all(listOf(pRecs, pCountries)).then { pair ->
         val recData: Any = pair[0]
         val countriesArr: Any = pair[1]
-        val isoMap: Any = JSON.parse("{}")
-        if (isTruthy(countriesArr) && isDef(countriesArr.length)) {
-            var i: Int = 0
-            while (i < countriesArr.length) {
-                val c: Any = countriesArr[i]
-                val iso2: String = jsonStr(c, "iso2", "").toUpperCase()
-                if (iso2.length > 0) {
-                    val info: Any = JSON.parse("{}")
-                    info["id"] = jsonStr(c, "id", "")
-                    info["continentId"] = jsonStr(c, "continentId", "")
-                    isoMap[iso2] = info
-                }
-                i = i + 1
-            }
+        if (isProd && isTruthy(recData)) {
+            writeLocalCacheJson("wca_global_records_v1", recData)
         }
-        val out: Any = JSON.parse("{}")
-        out["records"] = recData
-        out["isoMap"] = isoMap
-        return out
+        if (isProd && isTruthy(countriesArr) && isDef(countriesArr.length) && countriesArr.length > 0) {
+            var slimC: Any = JSON.parse("[]")
+            var ci: Int = 0
+            while (ci < countriesArr.length) {
+                val c: Any = countriesArr[ci]
+                val item: Any = JSON.parse("{}")
+                item["id"] = jsonStr(c, "id", "")
+                item["iso2"] = jsonStr(c, "iso2", "")
+                item["continentId"] = jsonStr(c, "continentId", "")
+                slimC.push(item)
+                ci = ci + 1
+            }
+            writeLocalCacheJson("wca_countries_v1", slimC)
+        }
+        return buildGlobalRecordsSnapshot(recData, countriesArr)
     }
 }
 

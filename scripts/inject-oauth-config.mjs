@@ -53,7 +53,12 @@ function loadEnvFile(filename) {
 const faviconHref = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231565C0'/%3E%3Crect x='5' y='5' width='6.5' height='6.5' rx='1.4' fill='%23FFFFFF'/%3E%3Crect x='12.75' y='5' width='6.5' height='6.5' rx='1.4' fill='%23FFD54F'/%3E%3Crect x='20.5' y='5' width='6.5' height='6.5' rx='1.4' fill='%23EF5350'/%3E%3Crect x='5' y='12.75' width='6.5' height='6.5' rx='1.4' fill='%234CAF50'/%3E%3Crect x='12.75' y='12.75' width='6.5' height='6.5' rx='1.4' fill='%23FFFFFF'/%3E%3Crect x='20.5' y='12.75' width='6.5' height='6.5' rx='1.4' fill='%23FF9800'/%3E%3Crect x='5' y='20.5' width='6.5' height='6.5' rx='1.4' fill='%2342A5F5'/%3E%3Crect x='12.75' y='20.5' width='6.5' height='6.5' rx='1.4' fill='%234CAF50'/%3E%3Crect x='20.5' y='20.5' width='6.5' height='6.5' rx='1.4' fill='%23FFD54F'/%3E%3C/svg%3E";
 let html = fs.readFileSync(distIndexPath, "utf8");
 if (!html.includes('id="compresults-favicon"')) {
-  const favTag = `<link id="compresults-favicon" rel="icon" type="image/svg+xml" href="${faviconHref}" />`;
+  const preconnectTags = [
+    '<link rel="preconnect" href="https://compresults-wca-oauth.compresults.workers.dev" crossorigin />',
+    '<link rel="preconnect" href="https://www.worldcubeassociation.org" crossorigin />',
+    '<link rel="preconnect" href="https://live.worldcubeassociation.org" crossorigin />',
+  ].join("");
+  const favTag = `${preconnectTags}<link id="compresults-favicon" rel="icon" type="image/svg+xml" href="${faviconHref}" />`;
   html = html.includes("</head>") ? html.replace("</head>", `${favTag}</head>`) : `${favTag}${html}`;
 }
 if (html.includes("<title>")) {

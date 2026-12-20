@@ -407,3 +407,108 @@ test("GET /cubingchina/v2/* proxies api.cubing.com REST endpoints with optional 
   assert.equal(recentRes.status, 200);
   assert.equal((await recentRes.json()).records[0].record, "AsR");
 });
+
+test("GET /home/bootstrap and /home/records-snapshot aggregate & slim upstream payloads with Origin enforcement", async () => {
+  const blocked = await handleRequest(
+    new Request("https://oauth.example.workers.dev/home/bootstrap", {
+      method: "GET",
+      headers: { Origin: "https://evil.example" },
+    }),
+    TEST_ENV
+  );
+  assert.equal(blocked.status, 403);
+
+  const mockFetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/api/v1/competitions/live")) {
+      return new Response(
+        JSON.stringify({
+          in_progress_competitions: [
+            {
+              id: "FMC2026",
+              name: "FMC 2026",
+              short_display_name: "FMC 2026",
+              start_date: "2026-12-19",
+              end_date: "2026-12-20",
+              city: "Multiple Cities",
+              country_iso2: "XW",
+              event_ids: ["333fm"],
+              main_event_id: "333fm",
+              huge_unused_blob: "x".repeat(5000),
+            },
+          ],
+          past_competitions: [],
+          upcoming_competitions: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("live.worldcubeassociation.org/api")) {
+      return new Response(
+        JSON.stringify({ data: { competitions: [{ id: "1", name: "Live Open 2026" }], recentRecords: [] } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/api/v0/competitions")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: "HangzhouWinter2026",
+            name: "Hangzhou Winter 2026",
+            start_date: "2026-12-19",
+            end_date: "2026-12-19",
+            city: "Hangzhou",
+            event_ids: ["333"],
+            website: "https://cubing.com/competition/Hangzhou-Winter-2026",
+            huge_unused_blob: "y".repeat(2000),
+          },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/api/v0/records")) {
+      return new Response(JSON.stringify({ world_records: { "333": { single: 305 } } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (u.includes("/api/v0/countries")) {
+      return new Response(
+        JSON.stringify([{ id: "USA", iso2: "US", continentId: "_North America", name: "United States", extra: "drop" }]),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return new Response("Not found", { status: 404 });
+  };
+
+  const bootRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/home/bootstrap", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    mockFetch
+  );
+  assert.equal(bootRes.status, 200);
+  const bootText = await bootRes.text();
+  assert.ok(!bootText.includes("huge_unused_blob"), "must strip unused WCA fields");
+  const boot = JSON.parse(bootText);
+  assert.equal(boot.ok, true);
+  assert.equal(boot.ilr.in_progress[0].id, "FMC2026");
+  assert.equal(boot.wcaLive.data.competitions[0].name, "Live Open 2026");
+  assert.equal(boot.cnComps[0].id, "HangzhouWinter2026");
+
+  const snapRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/home/records-snapshot", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    TEST_ENV,
+    mockFetch
+  );
+  assert.equal(snapRes.status, 200);
+  const snap = await snapRes.json();
+  assert.equal(snap.records.world_records["333"].single, 305);
+  assert.equal(snap.countries[0].iso2, "US");
+  assert.equal(snap.countries[0].extra, undefined);
+});

@@ -836,6 +836,60 @@ fun extractCubingChinaAccessKey(website: String): String {
     return ""
 }
 
+fun parseCubingChinaCompetitionsJson(raw: Any, today: String): List<CompetitionSummary> {
+    var out: List<CompetitionSummary> = listOf()
+    if (isTruthy(raw) && isDef(raw.length)) {
+        var i: Int = 0
+        while (i < raw.length) {
+            val c: Any = raw[i]
+            val extWeb: String = jsonStr(c, "external_website", "")
+            val website: String = if (extWeb.length > 0) extWeb else jsonStr(c, "website", "")
+            val alias: String = extractCubingChinaAlias(website)
+            val accessKey: String = extractCubingChinaAccessKey(website)
+            val keySuffix: String = if (accessKey.length > 0) "?k=${accessKey}" else ""
+            if (alias.length > 0) {
+                val idStr: String = jsonStr(c, "id", "")
+                val nameStr: String = jsonStr(c, "name", idStr)
+                val sDate: String = jsonStr(c, "start_date", "")
+                val eDate: String = jsonStr(c, "end_date", sDate)
+                val cityStr: String = jsonStr(c, "city", "China")
+                var evIds: List<String> = listOf()
+                val rawEv: Any = jsonArr(c, "event_ids")
+                if (rawEv != null) {
+                    var ei: Int = 0
+                    while (ei < rawEv.length) {
+                        evIds = evIds.concat(listOf("${rawEv[ei]}"))
+                        ei = ei + 1
+                    }
+                }
+                val st: String = classifyCompStatus(sDate, eDate, today)
+                out = out.concat(
+                    listOf(
+                        CompetitionSummary(
+                            id = "cc:${idStr}",
+                            name = nameStr,
+                            shortName = nameStr,
+                            startDate = sDate,
+                            endDate = eDate,
+                            city = cityStr,
+                            countryIso2 = "CN",
+                            eventIds = evIds,
+                            mainEventId = if (evIds.length > 0) evIds[0] else "333",
+                            status = st,
+                            source = "cubingchina",
+                            externalId = idStr,
+                            externalUrl = "https://cubing.com/competition/${alias}${keySuffix}",
+                            isDemo = false
+                        )
+                    )
+                )
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
 fun fetchCubingChinaCompetitions(): Any {
     val fromDate: String = daysAgoIsoDate(35)
     val today: String = todayIsoDate()
@@ -844,59 +898,26 @@ fun fetchCubingChinaCompetitions(): Any {
     }
     return client.get("/api/v0/competitions?country_iso2=CN&start=${fromDate}&per_page=30")
         .then { res -> res.body() }
-        .then { raw ->
-            var out: List<CompetitionSummary> = listOf()
-            if (isTruthy(raw) && isDef(raw.length)) {
-                var i: Int = 0
-                while (i < raw.length) {
-                    val c: Any = raw[i]
-                    val extWeb: String = jsonStr(c, "external_website", "")
-                    val website: String = if (extWeb.length > 0) extWeb else jsonStr(c, "website", "")
-                    val alias: String = extractCubingChinaAlias(website)
-                    val accessKey: String = extractCubingChinaAccessKey(website)
-                    val keySuffix: String = if (accessKey.length > 0) "?k=${accessKey}" else ""
-                    if (alias.length > 0) {
-                        val idStr: String = jsonStr(c, "id", "")
-                        val nameStr: String = jsonStr(c, "name", idStr)
-                        val sDate: String = jsonStr(c, "start_date", "")
-                        val eDate: String = jsonStr(c, "end_date", sDate)
-                        val cityStr: String = jsonStr(c, "city", "China")
-                        var evIds: List<String> = listOf()
-                        val rawEv: Any = jsonArr(c, "event_ids")
-                        if (rawEv != null) {
-                            var ei: Int = 0
-                            while (ei < rawEv.length) {
-                                evIds = evIds.concat(listOf("${rawEv[ei]}"))
-                                ei = ei + 1
-                            }
-                        }
-                        val st: String = classifyCompStatus(sDate, eDate, today)
-                        out = out.concat(
-                            listOf(
-                                CompetitionSummary(
-                                    id = "cc:${idStr}",
-                                    name = nameStr,
-                                    shortName = nameStr,
-                                    startDate = sDate,
-                                    endDate = eDate,
-                                    city = cityStr,
-                                    countryIso2 = "CN",
-                                    eventIds = evIds,
-                                    mainEventId = if (evIds.length > 0) evIds[0] else "333",
-                                    status = st,
-                                    source = "cubingchina",
-                                    externalId = idStr,
-                                    externalUrl = "https://cubing.com/competition/${alias}${keySuffix}",
-                                    isDemo = false
-                                )
-                            )
-                        )
-                    }
-                    i = i + 1
-                }
-            }
-            return out
+        .then { raw -> parseCubingChinaCompetitionsJson(raw, today) }
+}
+
+fun fetchHomeBootstrapViaProxy(proxyBaseUrl: String): Any {
+    val base: String = trimTrailingSlash(proxyBaseUrl)
+    val g: Any = globalThis
+    val PromiseCtor: Any = g["Promise"]
+    val fetchFn: Any = g["fetch"]
+    if (base.length == 0 || !isTruthy(fetchFn)) {
+        return PromiseCtor.resolve(null)
+    }
+    val url: String = "${base}/home/bootstrap"
+    val req: Any = fetchFn(url)
+    val pJson: Any = req.then { res ->
+        if (!isTruthy(res) || res.ok != true) {
+            return null
         }
+        return res.json()
+    }
+    return pJson.catch { _ -> null }
 }
 
 data class CubingChinaCompResults(

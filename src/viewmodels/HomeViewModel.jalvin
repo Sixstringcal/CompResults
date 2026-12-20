@@ -13,16 +13,22 @@ import src.utils.WcaEvents.isOfficialRecordTag
 import src.utils.WcaRecordReconciler.reconcileCrossPlatformRecords
 import src.utils.WcaRecordReconciler.compareRecordHighlightsByTierAndTime
 import src.services.WcaApiService.fetchLiveCompetitions
+import src.services.WcaApiService.parseLiveCompetitionsJson
 import src.services.WcaApiService.fetchCompetitionRounds
 import src.services.WcaApiService.fetchRoundResults
 import src.services.WcaApiService.fetchCompetitionPodiums
 import src.services.WcaApiService.fetchCompetitionOfficialRecords
 import src.services.WcaApiService.fetchGlobalRecordsSnapshot
+import src.services.WcaApiService.readLocalCacheJson
+import src.services.WcaApiService.writeLocalCacheJson
 import src.services.WcaRankingService.registerLiveRankingHighlights
 import src.services.WcaRankingService.registerLiveRoundPayloadForRankings
 import src.services.ExternalPlatformsService.todayIsoDate
 import src.services.ExternalPlatformsService.fetchWcaLiveHomeBundle
+import src.services.ExternalPlatformsService.parseWcaLiveHomeJson
 import src.services.ExternalPlatformsService.fetchCubingChinaCompetitions
+import src.services.ExternalPlatformsService.parseCubingChinaCompetitionsJson
+import src.services.ExternalPlatformsService.fetchHomeBootstrapViaProxy
 import src.services.ExternalPlatformsService.fetchCubingChinaResultsViaWcaV1
 import src.services.ExternalPlatformsService.extractCubingChinaAlias
 import src.services.ExternalPlatformsService.extractCubingChinaAccessKey
@@ -70,191 +76,342 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
         return "${c.name.trim().toLowerCase()}|${c.startDate}"
     }
 
-    fun loadHomeData(): Any {
-        this.homeLoadSeq = this.homeLoadSeq + 1
-        val seq: Int = this.homeLoadSeq
-        this.isLoadingHome.value = true
-        this.homeError.value = ""
-        this.isLoadingHighlights.value = true
+    fun hydrateHomeFromLocalCache(): Boolean {
+        if (this.auth.apiEnv.value == "staging") {
+            return false
+        }
+        val alreadyPopulated: Boolean = this.inProgressComps.value.length > 0 ||
+            this.pastComps.value.length > 0 ||
+            this.upcomingComps.value.length > 0
+        if (alreadyPopulated) {
+            return false
+        }
+        val cached: Any = readLocalCacheJson("wca_home_cache_v1", 21600000.0)
+        if (cached == null || cached == globalThis["undefined"]) {
+            return false
+        }
+        val inP: Any = if (cached.hasOwnProperty("inProgress") && cached["inProgress"] != null) cached["inProgress"] else listOf<CompetitionSummary>()
+        val pastL: Any = if (cached.hasOwnProperty("past") && cached["past"] != null) cached["past"] else listOf<CompetitionSummary>()
+        val upL: Any = if (cached.hasOwnProperty("upcoming") && cached["upcoming"] != null) cached["upcoming"] else listOf<CompetitionSummary>()
+        if (inP.length == 0 && pastL.length == 0 && upL.length == 0) {
+            return false
+        }
+        this.inProgressComps.value = inP
+        this.pastComps.value = pastL
+        this.upcomingComps.value = upL
+        if (cached.hasOwnProperty("ilrCount")) { this.ilrCount.value = cached["ilrCount"] }
+        if (cached.hasOwnProperty("wcaLiveCount")) { this.wcaLiveCount.value = cached["wcaLiveCount"] }
+        if (cached.hasOwnProperty("cubingChinaCount")) { this.cubingChinaCount.value = cached["cubingChinaCount"] }
+        if (cached.hasOwnProperty("highlights") && cached["highlights"] != null && cached["highlights"].length > 0) {
+            this.newResultHighlights.value = cached["highlights"]
+            this.isLoadingHighlights.value = false
+        }
+        if (cached.hasOwnProperty("badges") && cached["badges"] != null) {
+            this.activityBadges.value = cached["badges"]
+        }
+        if (this.compFilterTab.value == "in_progress" && inP.length == 0) {
+            if (upL.length > 0) {
+                this.compFilterTab.value = "upcoming"
+            } else if (pastL.length > 0) {
+                this.compFilterTab.value = "past"
+            }
+        }
+        this.isLoadingHome.value = false
+        return true
+    }
 
+    fun saveHomeToLocalCache() {
+        if (this.auth.apiEnv.value == "staging") {
+            return
+        }
+        val snap: Any = JSON.parse("{}")
+        snap["inProgress"] = this.inProgressComps.value
+        snap["past"] = this.pastComps.value
+        snap["upcoming"] = this.upcomingComps.value
+        snap["ilrCount"] = this.ilrCount.value
+        snap["wcaLiveCount"] = this.wcaLiveCount.value
+        snap["cubingChinaCount"] = this.cubingChinaCount.value
+        snap["highlights"] = this.newResultHighlights.value.slice(0, 60)
+        snap["badges"] = this.activityBadges.value.slice(0, 30)
+        writeLocalCacheJson("wca_home_cache_v1", snap)
+    }
+
+    fun applyMergedHomePayload(
+        ilrResp: Any,
+        wcaLiveBundle: Any,
+        ccList: List<CompetitionSummary>,
+        errState: Any,
+        isFinal: Boolean
+    ) {
+        var ilrInProg: List<CompetitionSummary> = listOf()
+        var ilrPast: List<CompetitionSummary> = listOf()
+        var ilrUp: List<CompetitionSummary> = listOf()
+
+        var ilrActualCount: Int = 0
+        var ccFromIlrCount: Int = 0
+        if (ilrResp != null && ilrResp != globalThis["undefined"] && ilrResp.inProgress != null) {
+            ilrInProg = ilrResp.inProgress
+            ilrPast = ilrResp.past
+            ilrUp = ilrResp.upcoming
+            for (c in ilrInProg) {
+                if (c.source == "cubingchina") { ccFromIlrCount = ccFromIlrCount + 1 } else { ilrActualCount = ilrActualCount + 1 }
+            }
+            for (c in ilrPast) {
+                if (c.source == "cubingchina") { ccFromIlrCount = ccFromIlrCount + 1 } else { ilrActualCount = ilrActualCount + 1 }
+            }
+            for (c in ilrUp) {
+                if (c.source == "cubingchina") { ccFromIlrCount = ccFromIlrCount + 1 } else { ilrActualCount = ilrActualCount + 1 }
+            }
+        }
+        this.ilrCount.value = ilrActualCount
+
+        // Deduplicate across ILR, WCA Live, and CubingChina (preferring ILR when a comp is on both)
+        val seenKeys: Any = JSON.parse("{}")
+        val seenIds: Any = JSON.parse("{}")
+        var mergedInProg: List<CompetitionSummary> = listOf()
+        var mergedPast: List<CompetitionSummary> = listOf()
+        var mergedUp: List<CompetitionSummary> = listOf()
+
+        for (c in ilrInProg) {
+            seenKeys[this.compDedupKey(c)] = true
+            seenIds[c.id] = true
+            mergedInProg = mergedInProg.concat(listOf(c))
+        }
+        for (c in ilrUp) {
+            seenKeys[this.compDedupKey(c)] = true
+            seenIds[c.id] = true
+            mergedUp = mergedUp.concat(listOf(c))
+        }
+        for (c in ilrPast) {
+            seenKeys[this.compDedupKey(c)] = true
+            seenIds[c.id] = true
+            mergedPast = mergedPast.concat(listOf(c))
+        }
+
+        var wlAdded: Int = 0
+        var seedRecs: List<NewResultHighlight> = listOf()
+        if (wcaLiveBundle != null && wcaLiveBundle != globalThis["undefined"] && wcaLiveBundle.competitions != null) {
+            for (wc in wcaLiveBundle.competitions) {
+                val k: String = this.compDedupKey(wc)
+                val wcWcaId: String = if (wc.wcaId != null) wc.wcaId else ""
+                val dupByWcaId: Boolean = wcWcaId.length > 0 && seenIds.hasOwnProperty(wcWcaId) && seenIds[wcWcaId] == true
+                if (!seenKeys.hasOwnProperty(k) && !seenIds.hasOwnProperty(wc.externalId) && !dupByWcaId) {
+                    seenKeys[k] = true
+                    seenIds[wc.id] = true
+                    if (wcWcaId.length > 0) {
+                        seenIds[wcWcaId] = true
+                    }
+                    wlAdded = wlAdded + 1
+                    if (wc.status == "in_progress") {
+                        mergedInProg = mergedInProg.concat(listOf(wc))
+                    } else if (wc.status == "upcoming") {
+                        mergedUp = mergedUp.concat(listOf(wc))
+                    } else {
+                        mergedPast = mergedPast.concat(listOf(wc))
+                    }
+                }
+            }
+            if (wcaLiveBundle.records != null) {
+                seedRecs = wcaLiveBundle.records
+            }
+        }
+        this.wcaLiveCount.value = wlAdded
+
+        var ccAdded: Int = 0
+        var ccIncluded: List<CompetitionSummary> = listOf()
+        for (cc in ccList) {
+            val k: String = this.compDedupKey(cc)
+            if (!seenKeys.hasOwnProperty(k) && !seenIds.hasOwnProperty(cc.externalId) && !seenIds.hasOwnProperty(cc.id)) {
+                seenKeys[k] = true
+                seenIds[cc.externalId] = true
+                ccAdded = ccAdded + 1
+                ccIncluded = ccIncluded.concat(listOf(cc))
+                if (cc.status == "in_progress") {
+                    mergedInProg = mergedInProg.concat(listOf(cc))
+                } else if (cc.status == "upcoming") {
+                    mergedUp = mergedUp.concat(listOf(cc))
+                } else {
+                    mergedPast = mergedPast.concat(listOf(cc))
+                }
+            }
+        }
+        this.cubingChinaCount.value = ccAdded + ccFromIlrCount
+
+        val sortedInProg: List<CompetitionSummary> = mergedInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
+        val sortedPast: List<CompetitionSummary> = mergedPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
+        val sortedUp: List<CompetitionSummary> = mergedUp.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
+
+        val hasAnyComps: Boolean = sortedInProg.length > 0 || sortedPast.length > 0 || sortedUp.length > 0
+        if (hasAnyComps || isFinal) {
+            this.inProgressComps.value = sortedInProg
+            this.pastComps.value = sortedPast
+            this.upcomingComps.value = sortedUp
+            if (hasAnyComps) {
+                this.isLoadingHome.value = false
+            }
+        }
+
+        if (!isFinal) {
+            if (seedRecs.length > 0 && this.newResultHighlights.value.length == 0) {
+                this.newResultHighlights.value = this.dedupeAndSortHighlights(seedRecs)
+            }
+            return
+        }
+
+        // Surface partial or full platform errors instead of silently showing an empty list
+        var errMsgs: List<String> = listOf()
+        if ("${errState["ilr"]}".length > 0) { errMsgs = errMsgs.concat(listOf("${errState["ilr"]}")) }
+        if ("${errState["wcaLive"]}".length > 0) { errMsgs = errMsgs.concat(listOf("${errState["wcaLive"]}")) }
+        if ("${errState["cc"]}".length > 0 && sortedInProg.length == 0 && sortedUp.length == 0 && sortedPast.length == 0) {
+            errMsgs = errMsgs.concat(listOf("${errState["cc"]}"))
+        }
+        this.homeError.value = errMsgs.join(" ")
+
+        // Weekday UX: if 0 competitions are currently in progress, auto-switch to Upcoming (or Recent)
+        if (this.compFilterTab.value == "in_progress" && sortedInProg.length == 0) {
+            if (sortedUp.length > 0) {
+                this.compFilterTab.value = "upcoming"
+            } else if (sortedPast.length > 0) {
+                this.compFilterTab.value = "past"
+            }
+        }
+
+        this.isLoadingHome.value = false
+        this.lastUpdatedAt.value = Date().toISOString()
+        if (hasAnyComps) {
+            this.saveHomeToLocalCache()
+        }
+        this.onHomeCompetitionsLoaded()
+
+        val ilrOnlyInProg: List<CompetitionSummary> = ilrInProg.filter { c -> c.source == "ilr" }
+        val ilrOnlyPast: List<CompetitionSummary> = ilrPast.filter { c -> c.source == "ilr" }
+        for (c in ilrInProg) {
+            if (c.source == "cubingchina") {
+                ccIncluded = ccIncluded.concat(listOf(c))
+            }
+        }
+        for (c in ilrPast) {
+            if (c.source == "cubingchina") {
+                ccIncluded = ccIncluded.concat(listOf(c))
+            }
+        }
+        val ilrInProgSorted: List<CompetitionSummary> = ilrOnlyInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
+        val ilrPastSorted: List<CompetitionSummary> = ilrOnlyPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
+        this.loadNewResultsSummary(ilrInProgSorted, ilrPastSorted, ccIncluded, seedRecs)
+    }
+
+    fun loadHomeDataDirectProgressive(seq: Int): Any {
         val g: Any = globalThis
         val PromiseCtor: Any = g["Promise"]
         val errState: Any = JSON.parse("{\"ilr\":\"\",\"wcaLive\":\"\",\"cc\":\"\"}")
+        val partial: Any = JSON.parse("{}")
+        partial["ilr"] = null
+        partial["wcaLive"] = null
+        partial["cc"] = listOf<CompetitionSummary>()
 
         val pIlr: Any = fetchLiveCompetitions(this.auth.apiEnv.value)
+            .then { resp ->
+                partial["ilr"] = resp
+                if (seq == this.homeLoadSeq) {
+                    this.applyMergedHomePayload(partial["ilr"], partial["wcaLive"], partial["cc"], errState, false)
+                }
+                return resp
+            }
             .catch { err ->
                 errState["ilr"] = "WCA ILR API error (${err})."
                 return null
             }
         val pWcaLive: Any = fetchWcaLiveHomeBundle()
+            .then { bundle ->
+                partial["wcaLive"] = bundle
+                if (seq == this.homeLoadSeq) {
+                    this.applyMergedHomePayload(partial["ilr"], partial["wcaLive"], partial["cc"], errState, false)
+                }
+                return bundle
+            }
             .catch { err ->
                 errState["wcaLive"] = "WCA Live unavailable (${err})."
                 return null
             }
         val pCc: Any = fetchCubingChinaCompetitions()
+            .then { ccList ->
+                partial["cc"] = ccList
+                if (seq == this.homeLoadSeq) {
+                    this.applyMergedHomePayload(partial["ilr"], partial["wcaLive"], partial["cc"], errState, false)
+                }
+                return ccList
+            }
             .catch { err ->
                 errState["cc"] = "CubingChina unavailable (${err})."
                 return listOf<CompetitionSummary>()
             }
-        var pGlobalRecs: Any = PromiseCtor.resolve(this.globalRecordsSnapshot)
-        if (this.globalRecordsSnapshot == null) {
-            pGlobalRecs = fetchGlobalRecordsSnapshot(this.auth.apiEnv.value)
-                .catch { err -> null }
-        }
 
-        return PromiseCtor.all(listOf(pIlr, pWcaLive, pCc, pGlobalRecs))
-            .then { quad ->
+        return PromiseCtor.all(listOf(pIlr, pWcaLive, pCc))
+            .then { triple ->
                 if (seq != this.homeLoadSeq) {
                     return null
                 }
-                val ilrResp: Any = quad[0]
-                val wcaLiveBundle: Any = quad[1]
-                val ccList: List<CompetitionSummary> = if (quad[2] != null && quad[2] != globalThis["undefined"]) quad[2] else listOf()
-                if (quad[3] != null && quad[3] != globalThis["undefined"]) {
-                    this.globalRecordsSnapshot = quad[3]
-                }
-
-                var ilrInProg: List<CompetitionSummary> = listOf()
-                var ilrPast: List<CompetitionSummary> = listOf()
-                var ilrUp: List<CompetitionSummary> = listOf()
-
-                var ilrActualCount: Int = 0
-                var ccFromIlrCount: Int = 0
-                if (ilrResp != null && ilrResp.inProgress != null) {
-                    ilrInProg = ilrResp.inProgress
-                    ilrPast = ilrResp.past
-                    ilrUp = ilrResp.upcoming
-                    for (c in ilrInProg) {
-                        if (c.source == "cubingchina") { ccFromIlrCount = ccFromIlrCount + 1 } else { ilrActualCount = ilrActualCount + 1 }
-                    }
-                    for (c in ilrPast) {
-                        if (c.source == "cubingchina") { ccFromIlrCount = ccFromIlrCount + 1 } else { ilrActualCount = ilrActualCount + 1 }
-                    }
-                    for (c in ilrUp) {
-                        if (c.source == "cubingchina") { ccFromIlrCount = ccFromIlrCount + 1 } else { ilrActualCount = ilrActualCount + 1 }
-                    }
-                }
-                this.ilrCount.value = ilrActualCount
-
-                // Deduplicate across ILR, WCA Live, and CubingChina (preferring ILR when a comp is on both)
-                val seenKeys: Any = JSON.parse("{}")
-                val seenIds: Any = JSON.parse("{}")
-                var mergedInProg: List<CompetitionSummary> = listOf()
-                var mergedPast: List<CompetitionSummary> = listOf()
-                var mergedUp: List<CompetitionSummary> = listOf()
-
-                for (c in ilrInProg) {
-                    seenKeys[this.compDedupKey(c)] = true
-                    seenIds[c.id] = true
-                    mergedInProg = mergedInProg.concat(listOf(c))
-                }
-                for (c in ilrUp) {
-                    seenKeys[this.compDedupKey(c)] = true
-                    seenIds[c.id] = true
-                    mergedUp = mergedUp.concat(listOf(c))
-                }
-                for (c in ilrPast) {
-                    seenKeys[this.compDedupKey(c)] = true
-                    seenIds[c.id] = true
-                    mergedPast = mergedPast.concat(listOf(c))
-                }
-
-                var wlAdded: Int = 0
-                var seedRecs: List<NewResultHighlight> = listOf()
-                if (wcaLiveBundle != null && wcaLiveBundle.competitions != null) {
-                    for (wc in wcaLiveBundle.competitions) {
-                        val k: String = this.compDedupKey(wc)
-                        val wcWcaId: String = if (wc.wcaId != null) wc.wcaId else ""
-                        val dupByWcaId: Boolean = wcWcaId.length > 0 && seenIds[wcWcaId] == true
-                        if (!seenKeys[k] && !seenIds[wc.externalId] && !dupByWcaId) {
-                            seenKeys[k] = true
-                            seenIds[wc.id] = true
-                            if (wcWcaId.length > 0) {
-                                seenIds[wcWcaId] = true
-                            }
-                            wlAdded = wlAdded + 1
-                            if (wc.status == "in_progress") {
-                                mergedInProg = mergedInProg.concat(listOf(wc))
-                            } else if (wc.status == "upcoming") {
-                                mergedUp = mergedUp.concat(listOf(wc))
-                            } else {
-                                mergedPast = mergedPast.concat(listOf(wc))
-                            }
-                        }
-                    }
-                    if (wcaLiveBundle.records != null) {
-                        seedRecs = wcaLiveBundle.records
-                    }
-                }
-                this.wcaLiveCount.value = wlAdded
-
-                var ccAdded: Int = 0
-                var ccIncluded: List<CompetitionSummary> = listOf()
-                for (cc in ccList) {
-                    val k: String = this.compDedupKey(cc)
-                    if (!seenKeys[k] && !seenIds[cc.externalId] && !seenIds[cc.id]) {
-                        seenKeys[k] = true
-                        seenIds[cc.externalId] = true
-                        ccAdded = ccAdded + 1
-                        ccIncluded = ccIncluded.concat(listOf(cc))
-                        if (cc.status == "in_progress") {
-                            mergedInProg = mergedInProg.concat(listOf(cc))
-                        } else if (cc.status == "upcoming") {
-                            mergedUp = mergedUp.concat(listOf(cc))
-                        } else {
-                            mergedPast = mergedPast.concat(listOf(cc))
-                        }
-                    }
-                }
-                this.cubingChinaCount.value = ccAdded + ccFromIlrCount
-
-                val sortedInProg: List<CompetitionSummary> = mergedInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
-                val sortedPast: List<CompetitionSummary> = mergedPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
-                val sortedUp: List<CompetitionSummary> = mergedUp.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
-
-                this.inProgressComps.value = sortedInProg
-                this.pastComps.value = sortedPast
-                this.upcomingComps.value = sortedUp
-
-                // Surface partial or full platform errors instead of silently showing an empty list
-                var errMsgs: List<String> = listOf()
-                if ("${errState["ilr"]}".length > 0) { errMsgs = errMsgs.concat(listOf("${errState["ilr"]}")) }
-                if ("${errState["wcaLive"]}".length > 0) { errMsgs = errMsgs.concat(listOf("${errState["wcaLive"]}")) }
-                if ("${errState["cc"]}".length > 0 && sortedInProg.length == 0 && sortedUp.length == 0 && sortedPast.length == 0) {
-                    errMsgs = errMsgs.concat(listOf("${errState["cc"]}"))
-                }
-                this.homeError.value = errMsgs.join(" ")
-
-                // Weekday UX: if 0 competitions are currently in progress, auto-switch to Upcoming (or Recent)
-                if (this.compFilterTab.value == "in_progress" && sortedInProg.length == 0) {
-                    if (sortedUp.length > 0) {
-                        this.compFilterTab.value = "upcoming"
-                    } else if (sortedPast.length > 0) {
-                        this.compFilterTab.value = "past"
-                    }
-                }
-
-                this.isLoadingHome.value = false
-                this.lastUpdatedAt.value = Date().toISOString()
-                this.onHomeCompetitionsLoaded()
-
-                val ilrOnlyInProg: List<CompetitionSummary> = ilrInProg.filter { c -> c.source == "ilr" }
-                val ilrOnlyPast: List<CompetitionSummary> = ilrPast.filter { c -> c.source == "ilr" }
-                for (c in ilrInProg) {
-                    if (c.source == "cubingchina") {
-                        ccIncluded = ccIncluded.concat(listOf(c))
-                    }
-                }
-                for (c in ilrPast) {
-                    if (c.source == "cubingchina") {
-                        ccIncluded = ccIncluded.concat(listOf(c))
-                    }
-                }
-                val ilrInProgSorted: List<CompetitionSummary> = ilrOnlyInProg.slice().sort { a, b -> a.startDate.localeCompare(b.startDate) }
-                val ilrPastSorted: List<CompetitionSummary> = ilrOnlyPast.slice().sort { a, b -> b.endDate.localeCompare(a.endDate) }
-                this.loadNewResultsSummary(ilrInProgSorted, ilrPastSorted, ccIncluded, seedRecs)
+                val ilrResp: Any = triple[0]
+                val wcaLiveBundle: Any = triple[1]
+                val ccList: List<CompetitionSummary> = if (triple[2] != null && triple[2] != globalThis["undefined"]) triple[2] else listOf()
+                this.applyMergedHomePayload(ilrResp, wcaLiveBundle, ccList, errState, true)
                 return null
             }
+    }
+
+    fun loadHomeData(): Any {
+        this.homeLoadSeq = this.homeLoadSeq + 1
+        val seq: Int = this.homeLoadSeq
+        val hydratedFromCache: Boolean = this.hydrateHomeFromLocalCache()
+        if (!hydratedFromCache) {
+            this.isLoadingHome.value = true
+            this.isLoadingHighlights.value = true
+        }
+        this.homeError.value = ""
+
+        val proxyUrl: String = this.auth.oauthProxyUrl.value.trim()
+        val isProd: Boolean = this.auth.apiEnv.value != "staging"
+
+        // Fetch global records/countries non-blocking (never stalls the competition list!)
+        if (this.globalRecordsSnapshot == null) {
+            fetchGlobalRecordsSnapshot(this.auth.apiEnv.value, proxyUrl)
+                .then { snap ->
+                    if (snap != null && snap != globalThis["undefined"]) {
+                        this.globalRecordsSnapshot = snap
+                        if (this.newResultHighlights.value.length > 0) {
+                            this.newResultHighlights.value = this.dedupeAndSortHighlights(this.newResultHighlights.value)
+                        }
+                    }
+                    return null
+                }
+                .catch { _ -> null }
+        }
+
+        // Fast path: 1 slim edge-cached Cloudflare Worker request (~40 KB, ~60ms) with automatic direct fallback
+        if (isProd && proxyUrl.length > 0) {
+            val today: String = todayIsoDate()
+            return fetchHomeBootstrapViaProxy(proxyUrl).then { boot ->
+                if (seq != this.homeLoadSeq) {
+                    return null
+                }
+                if (boot != null && boot != globalThis["undefined"] && boot["ok"] == true) {
+                    val hasIlr: Boolean = boot.hasOwnProperty("ilr") && boot["ilr"] != null
+                    val hasWl: Boolean = boot.hasOwnProperty("wcaLive") && boot["wcaLive"] != null
+                    val hasCn: Boolean = boot.hasOwnProperty("cnComps") && boot["cnComps"] != null && boot["cnComps"].length > 0
+                    if (hasIlr || hasWl || hasCn) {
+                        val ilrResp: Any = if (hasIlr) parseLiveCompetitionsJson(boot["ilr"]) else null
+                        val wlBundle: Any = if (hasWl) parseWcaLiveHomeJson(boot["wcaLive"], today) else null
+                        val ccList: List<CompetitionSummary> = if (hasCn) parseCubingChinaCompetitionsJson(boot["cnComps"], today) else listOf()
+                        val errObj: Any = if (boot.hasOwnProperty("errors") && boot["errors"] != null) boot["errors"] else JSON.parse("{\"ilr\":\"\",\"wcaLive\":\"\",\"cc\":\"\"}")
+                        this.applyMergedHomePayload(ilrResp, wlBundle, ccList, errObj, true)
+                        return null
+                    }
+                }
+                return this.loadHomeDataDirectProgressive(seq)
+            }
+        }
+
+        return this.loadHomeDataDirectProgressive(seq)
     }
 
     fun dedupeAndSortHighlights(list: List<NewResultHighlight>): List<NewResultHighlight> {
@@ -660,6 +817,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
             val allB: List<CompetitionActivityBadge> = stateObj["badges"]
             this.newResultHighlights.value = this.dedupeAndSortHighlights(allH)
             this.activityBadges.value = allB
+            this.saveHomeToLocalCache()
 
             val maxRecComps: Int = if (ilrPast.length < 4) ilrPast.length else 4
             this.scanOfficialRecordsBatches(ilrPast, 0, maxRecComps, stateObj)

@@ -558,7 +558,16 @@ class AuthViewModel : ViewModel() {
                         this.managedCompetitionIds.value = ids
                         this.staffedCompetitions.value = staffed
                         this.onAuthStateChanged()
-                        this.discoverScoretakerCompetitions(user.id, staffed)
+                        val hasWin: Boolean = g["window"] != null && g["window"] != g["undefined"]
+                        if (hasWin && g.setTimeout != null) {
+                            g.setTimeout({
+                                if (this.currentUser.value != null && this.currentUser.value.id == user.id) {
+                                    this.discoverScoretakerCompetitions(user.id, staffed)
+                                }
+                            }, 1500)
+                        } else {
+                            this.discoverScoretakerCompetitions(user.id, staffed)
+                        }
                         return user
                     }
             }
