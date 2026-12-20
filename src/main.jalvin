@@ -75,6 +75,8 @@ fun injectGlobalStyles() {
                     --podium-bronze-bg: #FBE9E7;
                     --podium-bronze-text: #BF360C;
                     --flag-ring: rgba(0, 0, 0, 0.14);
+                    --skeleton-base: #ECEFF1;
+                    --skeleton-highlight: #F7F9FA;
                 }
 
                 :root[data-theme="dark"] {
@@ -110,7 +112,72 @@ fun injectGlobalStyles() {
                     --podium-bronze-bg: #331F19;
                     --podium-bronze-text: #FFAB91;
                     --flag-ring: rgba(255, 255, 255, 0.18);
+                    --skeleton-base: #2B2B2B;
+                    --skeleton-highlight: #3A3A3A;
                     color-scheme: dark;
+                }
+
+                @keyframes crShimmer {
+                    0% { background-position: 200% 0; }
+                    100% { background-position: -200% 0; }
+                }
+
+                @keyframes crIndeterminate {
+                    0% { transform: translateX(-100%) scaleX(0.35); }
+                    50% { transform: translateX(35%) scaleX(0.55); }
+                    100% { transform: translateX(130%) scaleX(0.35); }
+                }
+
+                @keyframes crSpin {
+                    0% { transform: rotate(0deg); }
+                    100% { transform: rotate(360deg); }
+                }
+
+                .cr-skel-block {
+                    background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-highlight) 50%, var(--skeleton-base) 75%);
+                    background-size: 200% 100%;
+                    animation: crShimmer 1.35s ease-in-out infinite;
+                }
+
+                .cr-progress-track {
+                    position: relative;
+                    width: 100%;
+                    height: 2px;
+                    overflow: hidden;
+                    background: var(--accent-soft);
+                }
+
+                .cr-progress-bar {
+                    width: 100%;
+                    height: 100%;
+                    background: var(--accent);
+                    transform-origin: left center;
+                    animation: crIndeterminate 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+                }
+
+                .cr-inline-spinner {
+                    display: inline-block;
+                    border: 2px solid currentColor;
+                    border-top-color: transparent;
+                    border-radius: 50%;
+                    animation: crSpin 0.7s linear infinite;
+                    vertical-align: middle;
+                }
+
+                .cr-table-dim {
+                    opacity: 0.65;
+                    transition: opacity 0.18s ease;
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .cr-skel-block {
+                        animation: none;
+                        background: var(--skeleton-base);
+                    }
+                    .cr-progress-bar {
+                        animation: none;
+                        opacity: 0.7;
+                    }
                 }
 
                 * {
@@ -903,6 +970,7 @@ component fun CompResultsApp() {
     val selectedCompetition: Any = collectAsState(compVm.selectedCompetition)
 
     val isLoadingHome: Boolean = collectAsState(homeVm.isLoadingHome)
+    val isRevalidatingHome: Boolean = collectAsState(homeVm.isRevalidatingHome)
     val homeError: String = collectAsState(homeVm.homeError)
     val compFilterTab: String = collectAsState(homeVm.compFilterTab)
     val platformFilter: String = collectAsState(homeVm.platformFilter)
@@ -962,6 +1030,7 @@ component fun CompResultsApp() {
                         locale = locale,
                         theme = theme,
                         isLoadingHome = isLoadingHome,
+                        isRevalidatingHome = isRevalidatingHome,
                         homeError = homeError,
                         isLoadingHighlights = isLoadingHighlights,
                         inProgressComps = inProgressComps,

@@ -13,6 +13,7 @@ import src.utils.WcaEvents.filterCompetitorsDirectory
 import src.utils.WcaEvents.localizedCountryName
 import src.utils.I18n.tr
 import src.components.CountryFlag.CountryFlag
+import src.components.LoadingIndicators.CompetitorsListSkeleton
 
 component fun CompetitorDirectoryRow(
     competitor: LiveCompetitor,
@@ -135,20 +136,7 @@ component fun CompetitorsListView(
         }
 
         if (showLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24)
-                    .background("var(--surface, #FFFFFF)")
-                    .border("1px solid var(--border, #E0E0E0)")
-                    .borderRadius(6)
-            ) {
-                Text(
-                    text = tr(locale, "loading_competitors"),
-                    style = TextStyle.bodySmall,
-                    color = "var(--text-muted, #757575)"
-                )
-            }
+            CompetitorsListSkeleton(count = 8)
         }
 
         if (showNoComps) {

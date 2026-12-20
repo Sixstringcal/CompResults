@@ -39,6 +39,7 @@ import src.viewmodels.AuthViewModel.AuthViewModel
 
 class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
     val isLoadingHome = MutableStateFlow(false)
+    val isRevalidatingHome = MutableStateFlow(false)
     val homeError = MutableStateFlow("")
     val compFilterTab = MutableStateFlow("in_progress") // "in_progress" | "upcoming" | "past"
     val platformFilter = MutableStateFlow("all") // "all" | "ilr" | "wca_live" | "cubingchina"
@@ -86,7 +87,8 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
         if (alreadyPopulated) {
             return false
         }
-        val cached: Any = readLocalCacheJson("wca_home_cache_v1", 21600000.0)
+        // Strict freshness: only paint from local cache if <= 30 min old, and ALWAYS revalidate immediately
+        val cached: Any = readLocalCacheJson("wca_home_cache_v1", 1800000.0)
         if (cached == null || cached == globalThis["undefined"]) {
             return false
         }
@@ -277,6 +279,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
         }
 
         this.isLoadingHome.value = false
+        this.isRevalidatingHome.value = false
         this.lastUpdatedAt.value = Date().toISOString()
         if (hasAnyComps) {
             this.saveHomeToLocalCache()
@@ -365,7 +368,10 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
         val hydratedFromCache: Boolean = this.hydrateHomeFromLocalCache()
         if (!hydratedFromCache) {
             this.isLoadingHome.value = true
+            this.isRevalidatingHome.value = false
             this.isLoadingHighlights.value = true
+        } else {
+            this.isRevalidatingHome.value = true
         }
         this.homeError.value = ""
 

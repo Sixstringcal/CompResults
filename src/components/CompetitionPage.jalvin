@@ -34,6 +34,8 @@ import src.components.CompetitorsListView.CompetitorsListView
 import src.components.ScoretakerPanel.ScoretakerPanel
 import src.components.CompetitorPageView.CompetitorPageView
 import src.components.CountryFlag.CountryFlag
+import src.components.LoadingIndicators.RoundsSidebarSkeleton
+import src.components.LoadingIndicators.InlineSpinner
 import src.utils.I18n.tr
 import src.utils.I18n.trRoundState
 import src.viewmodels.AppViewModel.appViewModel
@@ -461,8 +463,8 @@ component fun DesktopEventSidebar(
             }
 
             if (isLoadingComp) {
-                Box(modifier = Modifier.padding(14)) {
-                    Text(text = tr(locale, "loading_rounds"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
+                Box(modifier = Modifier.padding(10)) {
+                    RoundsSidebarSkeleton()
                 }
             } else if (rounds.length == 0) {
                 Column(modifier = Modifier.padding(14), spacing = 8) {
@@ -612,7 +614,10 @@ component fun MobileRoundPickerBar(
                     .border("1px solid var(--border, #E0E0E0)")
                     .borderRadius(6)
             ) {
-                Text(text = tr(locale, "loading_rounds"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
+                Row(spacing = 8, verticalAlignment = "center") {
+                    InlineSpinner(size = 13, color = "var(--accent, #1565C0)")
+                    Text(text = tr(locale, "loading_rounds"), style = TextStyle.bodySmall, color = "var(--text-muted, #757575)")
+                }
             }
         } else {
             Box(
@@ -900,6 +905,7 @@ component fun CompetitionPage() {
     val isLoadingCompetitors: Boolean = collectAsState(compVm.isLoadingCompetitors)
     val competitorsTabSearch: String = collectAsState(compVm.competitorsTabSearch)
     val isLoadingRound: Boolean = collectAsState(compVm.isLoadingRound)
+    val isRevalidatingRound: Boolean = collectAsState(compVm.isRevalidatingRound)
     val dualViewMode: String = collectAsState(compVm.dualViewMode)
     val h2hViewMode: String = collectAsState(compVm.h2hViewMode)
     val selectedH2hMatchNumber: Int = collectAsState(compVm.selectedH2hMatchNumber)
@@ -913,6 +919,7 @@ component fun CompetitionPage() {
     val selectedPerson: Any = collectAsState(compVm.selectedPerson)
     val personProjectedRanks: Any = collectAsState(compVm.personProjectedRanks)
     val isLoadingPerson: Boolean = collectAsState(compVm.isLoadingPerson)
+    val isRevalidatingPerson: Boolean = collectAsState(compVm.isRevalidatingPerson)
     val myCompetitionRegId: Int = collectAsState(compVm.myCompetitionRegId)
     val canScore: Boolean = collectAsState(compVm.canEditSelectedComp)
     val mobileRoundDrawerOpen: Boolean = collectAsState(compVm.mobileRoundDrawerOpen)
@@ -1147,6 +1154,7 @@ component fun CompetitionPage() {
                 person = selectedPerson,
                 projectedRanksByRound = personProjectedRanks,
                 isLoading = isLoadingPerson,
+                isRevalidating = isRevalidatingPerson,
                 rounds = rounds,
                 isMe = isMeView,
                 locale = locale,
@@ -1213,6 +1221,7 @@ component fun CompetitionPage() {
                             linkedPayloads = linkedPayloads,
                             h2hData = activeH2h,
                             isLoadingRound = isLoadingRound,
+                            isRevalidatingRound = isRevalidatingRound,
                             locale = locale,
                             dualViewMode = dualViewMode,
                             h2hViewMode = h2hViewMode,
@@ -1239,7 +1248,7 @@ component fun CompetitionPage() {
                             onToggleForecast = { compVm.toggleShowForecast() },
                             onOpenProjector = { compVm.enterProjectorMode(true) },
                             onToggleAutoRefresh = { compVm.autoRefresh.value = !compVm.autoRefresh.value },
-                            onManualRefresh = { compVm.loadRoundData(comp, selectedRoundId, false) },
+                            onManualRefresh = { compVm.loadRoundData(comp, selectedRoundId, false, true) },
                             onSelectPerson = { regId -> compVm.openPersonPage(regId, true) },
                             onScoreCompetitor = { regId ->
                                 if (canScore) {

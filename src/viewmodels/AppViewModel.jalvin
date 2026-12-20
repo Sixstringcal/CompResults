@@ -143,6 +143,7 @@ class AppViewModel : ViewModel() {
         this.initialized = true
         this.auth.loadSavedSettings()
         this.comp.loadSavedPreferences()
+        this.scoretaker.loadSavedScoretakerPrefs()
         this.auth.handleOAuthCallbackFromHash()
         this.setupHashListener()
         this.setupGlobalInteractionListeners()
@@ -228,6 +229,15 @@ class AppViewModel : ViewModel() {
                             e.preventDefault()
                         }
                     }
+                } else if ((e.ctrlKey == true || e.metaKey == true) && (k == "z" || k == "Z") && this.comp.currentView.value == "competition" && this.comp.competitionTab.value == "scoretake") {
+                    val activeElZ: Any = doc.activeElement
+                    val tagZ: String = if (activeElZ != null && activeElZ.tagName != null) "${activeElZ.tagName}" else ""
+                    val hasTypedVal: Boolean = activeElZ != null && activeElZ.value != null && "${activeElZ.value}".length > 0
+                    if (tagZ != "INPUT" || !hasTypedVal) {
+                        if (this.scoretaker.undoLastSubmission()) {
+                            e.preventDefault()
+                        }
+                    }
                 } else if (this.scoretaker.doubleCheckActive.value && (k == "ArrowLeft" || k == "ArrowRight")) {
                     val activeEl: Any = doc.activeElement
                     val tag: String = if (activeEl != null && activeEl.tagName != null) "${activeEl.tagName}" else ""
@@ -262,6 +272,11 @@ class AppViewModel : ViewModel() {
                     if (!insideLiveJump) {
                         this.comp.liveJumpMenuOpen.value = false
                     }
+                }
+            })
+            w.addEventListener("online", {
+                if (this.scoretaker.syncQueue.value.length > 0) {
+                    this.scoretaker.flushAutoSyncQueue(true)
                 }
             })
             doc.addEventListener("visibilitychange", {
@@ -342,7 +357,7 @@ class AppViewModel : ViewModel() {
     fun jumpToLiveRound(roundId: String) { this.comp.jumpToLiveRound(roundId) }
     fun toggleShowForecast() { this.comp.toggleShowForecast() }
     fun refreshCompetitionRoundsSilently(force: Boolean = false): Any { return this.comp.refreshCompetitionRoundsSilently(force) }
-    fun loadRoundData(c: CompetitionSummary, roundId: String, silent: Boolean) { this.comp.loadRoundData(c, roundId, silent) }
+    fun loadRoundData(c: CompetitionSummary, roundId: String, silent: Boolean, forceRefresh: Boolean = false) { this.comp.loadRoundData(c, roundId, silent, forceRefresh) }
     fun refreshEditPermissionsForSelectedComp(): Any { return this.comp.refreshEditPermissionsForSelectedComp() }
     fun openPersonPage(registrationId: Int, updateHash: Boolean = true) { this.comp.openPersonPage(registrationId, updateHash) }
     fun openPersonModal(registrationId: Int) { this.comp.openPersonPage(registrationId, true) }

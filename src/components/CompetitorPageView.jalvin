@@ -22,6 +22,8 @@ import src.utils.WcaFormat.findTrimmedIndicesForAo5
 import src.utils.WcaFormat.wcaPersonProfileUrl
 import src.utils.I18n.tr
 import src.components.CountryFlag.CountryFlag
+import src.components.LoadingIndicators.TopProgressBar
+import src.components.LoadingIndicators.CompetitorProfileSkeleton
 
 fun findRoundInfoById(rounds: List<RoundInfo>, roundId: String): Any {
     for (r in rounds) {
@@ -370,6 +372,7 @@ component fun CompetitorPageView(
     person: Any,
     projectedRanksByRound: Any = null,
     isLoading: Boolean,
+    isRevalidating: Boolean = false,
     rounds: List<RoundInfo>,
     isMe: Boolean,
     locale: String = "en",
@@ -421,22 +424,12 @@ component fun CompetitorPageView(
             }
         }
 
+        if (isRevalidating) {
+            TopProgressBar(active = true)
+        }
+
         if (showLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background("var(--surface, #FFFFFF)")
-                    .border("1px solid var(--border, #E0E0E0)")
-                    .borderRadius(8)
-                    .padding(20)
-            ) {
-                Text(
-                    text = tr(locale, "loading_competitor"),
-                    style = TextStyle.bodySmall,
-                    color = "var(--text-muted, #757575)",
-                    modifier = Modifier.Default.fontSize(13)
-                )
-            }
+            CompetitorProfileSkeleton()
         }
 
         if (showNotFound) {

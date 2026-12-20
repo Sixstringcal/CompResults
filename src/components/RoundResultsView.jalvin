@@ -43,6 +43,9 @@ import src.utils.WcaFormat.formatAdvancementCriteriaLabel
 import src.models.WcaModels.ProjectedPace
 import src.utils.I18n.tr
 import src.components.H2HBracketView.H2HBracketView
+import src.components.LoadingIndicators.TopProgressBar
+import src.components.LoadingIndicators.InlineSpinner
+import src.components.LoadingIndicators.ResultsTableSkeleton
 
 fun findCompetitorById(comps: List<LiveCompetitor>, regId: Int): Any {
     for (c in comps) {
@@ -981,6 +984,7 @@ component fun RoundResultsView(
     linkedPayloads: List<RoundPayload>,
     h2hData: Any,
     isLoadingRound: Boolean,
+    isRevalidatingRound: Boolean = false,
     locale: String = "en",
     dualViewMode: String,
     h2hViewMode: String,
@@ -1009,16 +1013,7 @@ component fun RoundResultsView(
     onScoreCompetitor: (Int) -> Unit
 ) {
     if (isLoadingRound && payload == null) {
-        return Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24)
-                .background("#FFFFFF")
-                .border("1px solid #E0E0E0")
-                .borderRadius(4)
-        ) {
-            Text(text = tr(locale, "loading_round_results"), style = TextStyle.bodySmall, color = "#757575")
-        }
+        return ResultsTableSkeleton(count = 8)
     }
 
     if (payload == null) {
@@ -1130,12 +1125,16 @@ component fun RoundResultsView(
                         variant = "text",
                         modifier = Modifier.padding("5px 10px").borderRadius(4).cursor("pointer")
                     ) {
-                        Text(
-                            text = if (isLoadingRound) "..." else tr(locale, "refresh"),
-                            style = TextStyle.labelSmall,
-                            color = "#1565C0",
-                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
-                        )
+                        if (isLoadingRound || isRevalidatingRound) {
+                            InlineSpinner(size = 13, color = "var(--accent, #1565C0)")
+                        } else {
+                            Text(
+                                text = tr(locale, "refresh"),
+                                style = TextStyle.labelSmall,
+                                color = "#1565C0",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            )
+                        }
                     }
                 }
             }
@@ -1270,7 +1269,14 @@ component fun RoundResultsView(
                     .borderRadius(4)
                     .overflowX("auto")
             ) {
-                Column(modifier = Modifier.fillMaxWidth().minWidth("700px").className("results-table-inner"), spacing = 0) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minWidth("700px")
+                        .className(if (isLoadingRound) "results-table-inner cr-table-dim" else "results-table-inner"),
+                    spacing = 0
+                ) {
+                    TopProgressBar(active = isLoadingRound || isRevalidatingRound)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

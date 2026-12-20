@@ -1,0 +1,256 @@
+import @jalvin/runtime.jalvinCreateElement
+import @jalvin/ui.Box
+import @jalvin/ui.Row
+import @jalvin/ui.Column
+import @jalvin/ui.Modifier
+
+fun makeSkelBar(widthStr: String, heightPx: Int, radiusPx: Int = 4, extraClass: String = ""): Any {
+    val props: Any = JSON.parse("{}")
+    val cls: String = if (extraClass.length > 0) "cr-skel-block ${extraClass}" else "cr-skel-block"
+    props["className"] = cls
+    props["aria-hidden"] = "true"
+    val st: Any = JSON.parse("{}")
+    st["width"] = widthStr
+    st["height"] = "${heightPx}px"
+    st["borderRadius"] = "${radiusPx}px"
+    st["flexShrink"] = "0"
+    props["style"] = st
+    return jalvinCreateElement("div", props)
+}
+
+component fun TopProgressBar(active: Boolean) {
+    if (!active) {
+        return jalvinCreateElement("div", JSON.parse("{\"style\":{\"height\":\"2px\",\"width\":\"100%\",\"overflow\":\"hidden\"}}"))
+    }
+    val trackProps: Any = JSON.parse("{}")
+    trackProps["className"] = "cr-progress-track"
+    trackProps["role"] = "progressbar"
+    trackProps["aria-label"] = "Refreshing"
+    val barProps: Any = JSON.parse("{}")
+    barProps["className"] = "cr-progress-bar"
+    return jalvinCreateElement("div", trackProps, jalvinCreateElement("div", barProps))
+}
+
+component fun InlineSpinner(size: Int = 13, color: String = "currentColor") {
+    val props: Any = JSON.parse("{}")
+    props["className"] = "cr-inline-spinner"
+    props["aria-hidden"] = "true"
+    val st: Any = JSON.parse("{}")
+    st["width"] = "${size}px"
+    st["height"] = "${size}px"
+    st["borderColor"] = color
+    st["borderTopColor"] = "transparent"
+    props["style"] = st
+    return jalvinCreateElement("span", props)
+}
+
+component fun HomeListSkeleton(count: Int = 5) {
+    val rows: Any = JSON.parse("[]")
+    var i: Int = 0
+    while (i < count) {
+        val titleW: String = if (i % 3 == 0) "62%" else if (i % 3 == 1) "52%" else "70%"
+        val subW: String = if (i % 2 == 0) "42%" else "34%"
+        val rowEl: Any = Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("13px 14px")
+                .background("var(--surface, #FFFFFF)")
+                .boxShadow(if (i == count - 1) "none" else "0 1px 0 var(--divider, #EEEEEE)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 12
+        ) {
+            Row(modifier = Modifier.flex(1), verticalAlignment = "center", spacing = 10) {
+                makeSkelBar("24px", 18, 3)
+                Column(modifier = Modifier.flex(1), spacing = 7) {
+                    makeSkelBar(titleW, 15, 4)
+                    makeSkelBar(subW, 11, 4)
+                }
+            }
+            makeSkelBar("64px", 22, 11)
+        }
+        rows.push(rowEl)
+        i = i + 1
+    }
+    val wrapProps: Any = JSON.parse("{\"className\":\"cr-skel-group\",\"aria-busy\":\"true\",\"aria-label\":\"Loading competitions\"}")
+    return jalvinCreateElement("div", wrapProps, rows)
+}
+
+component fun HighlightsSkeleton(count: Int = 4) {
+    val rows: Any = JSON.parse("[]")
+    var i: Int = 0
+    while (i < count) {
+        val nameW: String = if (i % 2 == 0) "54%" else "46%"
+        val rowEl: Any = Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("12px 14px")
+                .background("var(--surface, #FFFFFF)")
+                .boxShadow(if (i == count - 1) "none" else "0 1px 0 var(--divider, #EEEEEE)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 10
+        ) {
+            Row(modifier = Modifier.flex(1), verticalAlignment = "center", spacing = 10) {
+                makeSkelBar("28px", 28, 6)
+                Column(modifier = Modifier.flex(1), spacing = 6) {
+                    makeSkelBar(nameW, 14, 4)
+                    makeSkelBar("38%", 11, 4)
+                }
+            }
+            makeSkelBar("56px", 20, 4)
+        }
+        rows.push(rowEl)
+        i = i + 1
+    }
+    val wrapProps: Any = JSON.parse("{\"className\":\"cr-skel-group\",\"aria-busy\":\"true\",\"aria-label\":\"Loading highlights\"}")
+    return jalvinCreateElement("div", wrapProps, rows)
+}
+
+component fun RoundsSidebarSkeleton() {
+    val rows: Any = JSON.parse("[]")
+    var i: Int = 0
+    while (i < 5) {
+        val pillW: String = if (i % 2 == 0) "100%" else "86%"
+        val itemEl: Any = Column(
+            modifier = Modifier.fillMaxWidth().padding("6px 4px"),
+            spacing = 6
+        ) {
+            Row(verticalAlignment = "center", spacing = 8) {
+                makeSkelBar("18px", 18, 4)
+                makeSkelBar("96px", 13, 4)
+            }
+            makeSkelBar(pillW, 28, 6)
+        }
+        rows.push(itemEl)
+        i = i + 1
+    }
+    val wrapProps: Any = JSON.parse("{\"className\":\"cr-skel-group\",\"aria-busy\":\"true\",\"aria-label\":\"Loading rounds\"}")
+    return jalvinCreateElement("div", wrapProps, rows)
+}
+
+component fun ResultsTableSkeleton(count: Int = 8) {
+    val rows: Any = JSON.parse("[]")
+    val headerEl: Any = Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("10px 12px")
+            .background("var(--surface-alt, #F5F5F5)")
+            .boxShadow("0 1px 0 var(--border, #E0E0E0)"),
+        verticalAlignment = "center",
+        spacing = 10
+    ) {
+        makeSkelBar("24px", 12, 3)
+        makeSkelBar("110px", 12, 3)
+        Box(modifier = Modifier.flex(1)) {}
+        makeSkelBar("56px", 12, 3)
+        makeSkelBar("52px", 12, 3)
+    }
+    rows.push(headerEl)
+    var i: Int = 0
+    while (i < count) {
+        val nameW: String = if (i % 3 == 0) "148px" else if (i % 3 == 1) "122px" else "168px"
+        val rowEl: Any = Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("11px 12px")
+                .background("var(--surface, #FFFFFF)")
+                .boxShadow(if (i == count - 1) "none" else "0 1px 0 var(--divider, #EEEEEE)"),
+            verticalAlignment = "center",
+            spacing = 10
+        ) {
+            makeSkelBar("28px", 22, 4)
+            makeSkelBar(nameW, 14, 4)
+            makeSkelBar("20px", 14, 2)
+            Box(modifier = Modifier.flex(1)) {}
+            makeSkelBar("48px", 14, 4, "results-solve-col")
+            makeSkelBar("48px", 14, 4, "results-solve-col")
+            makeSkelBar("48px", 14, 4, "results-solve-col")
+            makeSkelBar("58px", 15, 4)
+            makeSkelBar("52px", 15, 4)
+        }
+        rows.push(rowEl)
+        i = i + 1
+    }
+    val cardProps: Any = JSON.parse("{}")
+    cardProps["className"] = "cr-skel-group"
+    cardProps["aria-busy"] = "true"
+    cardProps["aria-label"] = "Loading round results"
+    val st: Any = JSON.parse("{}")
+    st["width"] = "100%"
+    st["background"] = "var(--surface, #FFFFFF)"
+    st["border"] = "1px solid var(--border, #E0E0E0)"
+    st["borderRadius"] = "6px"
+    st["overflow"] = "hidden"
+    cardProps["style"] = st
+    return jalvinCreateElement("div", cardProps, rows)
+}
+
+component fun CompetitorsListSkeleton(count: Int = 8) {
+    val rows: Any = JSON.parse("[]")
+    var i: Int = 0
+    while (i < count) {
+        val nameW: String = if (i % 2 == 0) "160px" else "130px"
+        val rowEl: Any = Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("12px 14px")
+                .background("var(--surface, #FFFFFF)")
+                .boxShadow(if (i == count - 1) "none" else "0 1px 0 var(--divider, #EEEEEE)"),
+            horizontalArrangement = "spaceBetween",
+            verticalAlignment = "center",
+            spacing = 10
+        ) {
+            Column(spacing = 6) {
+                Row(verticalAlignment = "center", spacing = 8) {
+                    makeSkelBar(nameW, 15, 4)
+                    makeSkelBar("20px", 14, 2)
+                }
+                makeSkelBar("96px", 11, 4)
+            }
+            makeSkelBar("16px", 16, 4)
+        }
+        rows.push(rowEl)
+        i = i + 1
+    }
+    val wrapProps: Any = JSON.parse("{}")
+    wrapProps["className"] = "cr-skel-group"
+    wrapProps["aria-busy"] = "true"
+    wrapProps["aria-label"] = "Loading competitors"
+    val st: Any = JSON.parse("{}")
+    st["width"] = "100%"
+    st["background"] = "var(--surface, #FFFFFF)"
+    st["border"] = "1px solid var(--border, #E0E0E0)"
+    st["borderRadius"] = "6px"
+    st["overflow"] = "hidden"
+    wrapProps["style"] = st
+    return jalvinCreateElement("div", wrapProps, rows)
+}
+
+component fun CompetitorProfileSkeleton() {
+    val cardProps: Any = JSON.parse("{}")
+    cardProps["className"] = "cr-skel-group"
+    cardProps["aria-busy"] = "true"
+    cardProps["aria-label"] = "Loading competitor profile"
+    val body: Any = Column(modifier = Modifier.fillMaxWidth(), spacing = 14) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18)
+                .background("var(--surface, #FFFFFF)")
+                .border("1px solid var(--border, #E0E0E0)")
+                .borderRadius(6)
+        ) {
+            Column(spacing = 10) {
+                makeSkelBar("210px", 22, 5)
+                Row(spacing = 10, verticalAlignment = "center") {
+                    makeSkelBar("22px", 16, 2)
+                    makeSkelBar("90px", 13, 4)
+                    makeSkelBar("84px", 13, 4)
+                }
+            }
+        }
+        ResultsTableSkeleton(count = 4)
+    }
+    return jalvinCreateElement("div", cardProps, body)
+}

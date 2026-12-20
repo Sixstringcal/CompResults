@@ -22,6 +22,10 @@ import src.utils.WcaEvents.isOfficialRecordTag
 import src.utils.WcaEvents.recordTagBg
 import src.utils.WcaEvents.localizedCountryName
 import src.components.CountryFlag.CountryFlag
+import src.components.LoadingIndicators.TopProgressBar
+import src.components.LoadingIndicators.InlineSpinner
+import src.components.LoadingIndicators.HomeListSkeleton
+import src.components.LoadingIndicators.HighlightsSkeleton
 import src.utils.WcaFormat.formatAttemptValue
 import src.utils.WcaFormat.formatShowsAverage
 import src.utils.WcaFormat.formatShortName
@@ -378,6 +382,7 @@ component fun HomePage(
     locale: String,
     theme: String,
     isLoadingHome: Boolean,
+    isRevalidatingHome: Boolean = false,
     homeError: String,
     isLoadingHighlights: Boolean,
     inProgressComps: List<CompetitionSummary>,
@@ -497,14 +502,9 @@ component fun HomePage(
                     .overflow("hidden")
             ) {
                 Column(modifier = Modifier.fillMaxWidth(), spacing = 0) {
+                    TopProgressBar(active = isRevalidatingHome)
                     if (isLoadingHome && inProgressComps.length == 0 && pastComps.length == 0 && upcomingComps.length == 0) {
-                        Box(modifier = Modifier.fillMaxWidth().padding("24px 16px")) {
-                            Text(
-                                text = tr(locale, "loading_competitions"),
-                                style = TextStyle.bodySmall,
-                                color = "#757575"
-                            )
-                        }
+                        HomeListSkeleton(count = 5)
                     }
 
                     if (!isLoadingHome && !hasAnyVisibleComp) {
@@ -680,12 +680,16 @@ component fun HomePage(
                     variant = "text",
                     modifier = Modifier.padding("4px 8px").borderRadius(4).cursor("pointer")
                 ) {
-                    Text(
-                        text = if (isLoadingHome || isLoadingHighlights) "..." else tr(locale, "refresh"),
-                        style = TextStyle.labelSmall,
-                        color = "#1565C0",
-                        modifier = Modifier.Default.fontWeight(500).fontSize(13)
-                    )
+                    if (isLoadingHome || isRevalidatingHome || isLoadingHighlights) {
+                        InlineSpinner(size = 13, color = "var(--accent, #1565C0)")
+                    } else {
+                        Text(
+                            text = tr(locale, "refresh"),
+                            style = TextStyle.labelSmall,
+                            color = "#1565C0",
+                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                        )
+                    }
                 }
             }
 
@@ -712,9 +716,7 @@ component fun HomePage(
                     }
 
                     if (isLoadingHighlights && filteredHighlights.length == 0) {
-                        Box(modifier = Modifier.fillMaxWidth().padding("20px 14px")) {
-                            Text(text = tr(locale, "loading_competitions"), style = TextStyle.bodySmall, color = "#757575")
-                        }
+                        HighlightsSkeleton(count = 4)
                     } else if (filteredHighlights.length == 0) {
                         Box(modifier = Modifier.fillMaxWidth().padding("20px 14px")) {
                             Text(text = tr(locale, "no_matching_results"), style = TextStyle.bodySmall, color = "#757575")

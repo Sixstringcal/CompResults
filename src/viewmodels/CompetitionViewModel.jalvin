@@ -30,6 +30,9 @@ import src.services.WcaApiService.hasAnyEditableStaffRole
 import src.services.WcaApiService.fetchCompetitionScoretakerIds
 import src.services.WcaApiService.fetchUserRolesForCompetition
 import src.services.WcaApiService.fetchCompetitionCompetitorsFromWcif
+import src.services.WcaApiService.fetchPublicWcifCached
+import src.services.WcaApiService.extractWcifRoundGroupAssignments
+import src.services.WcaApiService.extractWcifCompetitorPrMap
 import src.services.WcaApiService.findMyRegistrationIdInRoundPayloads
 import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionDetails
 import src.services.ExternalPlatformsService.fetchWcaLiveCompetitionSchedule
@@ -77,7 +80,10 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     val currentCompetitionSchedule: Any = MutableStateFlow(null)
     val selectedRoundId = MutableStateFlow("")
     val isLoadingRound = MutableStateFlow(false)
+    val isRevalidatingRound = MutableStateFlow(false)
     val currentRoundPayload: Any = MutableStateFlow(null)
+    val wcifPrMap: Any = MutableStateFlow(JSON.parse("{}"))
+    val currentRoundGroupMap: Any = MutableStateFlow(JSON.parse("{}"))
     val linkedPayloads = MutableStateFlow(listOf<RoundPayload>())
     val h2hRounds = MutableStateFlow(listOf<H2hRoundData>())
     val compPodiums = MutableStateFlow(listOf<PodiumRoundSummary>())
@@ -107,6 +113,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     val selectedPersonRegId = MutableStateFlow(0)
     val personProjectedRanks: Any = MutableStateFlow(JSON.parse("{}"))
     val isLoadingPerson = MutableStateFlow(false)
+    val isRevalidatingPerson = MutableStateFlow(false)
     val myCompetitionRegId = MutableStateFlow(0)
     private var inspectedRankSeq: Int = 0
     private var personRankSeq: Int = 0
@@ -117,6 +124,11 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
     val cubingChinaManualRound = MutableStateFlow("1")
 
     private var ccPayloadsCache: Any = JSON.parse("{}")
+    private var roundPayloadsCache: Any = JSON.parse("{}")
+    private var roundPayloadsCachedAt: Any = JSON.parse("{}")
+    private var personProfileCache: Any = JSON.parse("{}")
+    private var personProfileCachedAt: Any = JSON.parse("{}")
+    private var cachedRawWcif: Any = null
     private var pendingDesiredTab: String = ""
     private var roundRequestSeq: Int = 0
     private var personReturnTab: String = "results"
@@ -145,6 +157,56 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             return true
         }
         return this.h2hRounds.value.length > 0
+    }
+
+    fun isRoundLockedById(roundId: String): Boolean {
+        for (ri in this.compRounds.value) {
+            if (ri.id == roundId) {
+                return ri.state == "locked"
+            }
+        }
+        return false
+    }
+
+    fun cacheRoundPayload(roundId: String, payload: RoundPayload, linked: List<RoundPayload>) {
+        if (roundId.length == 0 || payload == null) {
+            return
+        }
+        val entry: Any = JSON.parse("{}")
+        entry["payload"] = payload
+        entry["linked"] = linked
+        this.roundPayloadsCache[roundId] = entry
+        this.roundPayloadsCachedAt[roundId] = Date().getTime()
+    }
+
+    fun invalidateRoundCache(roundId: String = "") {
+        if (roundId.length == 0) {
+            this.roundPayloadsCache = JSON.parse("{}")
+            this.roundPayloadsCachedAt = JSON.parse("{}")
+        } else {
+            this.roundPayloadsCache[roundId] = null
+            this.roundPayloadsCachedAt[roundId] = 0.0
+        }
+    }
+
+    fun getCachedRoundEntry(roundId: String): Any {
+        if (!this.roundPayloadsCache.hasOwnProperty(roundId) || this.roundPayloadsCache[roundId] == null) {
+            return null
+        }
+        val ts: Double = if (this.roundPayloadsCachedAt.hasOwnProperty(roundId)) this.roundPayloadsCachedAt[roundId] else 0.0
+        val maxAgeMs: Double = if (this.isRoundLockedById(roundId)) 120000.0 else 30000.0
+        if (ts <= 0.0 || (Date().getTime() - ts) > maxAgeMs) {
+            return null
+        }
+        return this.roundPayloadsCache[roundId]
+    }
+
+    fun syncCurrentRoundGroupsFromWcif(roundId: String) {
+        if (this.cachedRawWcif != null && roundId.length > 0) {
+            this.currentRoundGroupMap.value = extractWcifRoundGroupAssignments(this.cachedRawWcif, roundId)
+        } else {
+            this.currentRoundGroupMap.value = JSON.parse("{}")
+        }
     }
 
     fun scrollToTop() {
@@ -587,6 +649,15 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.lastPodiumsRefreshAtMs = 0.0
         this.liveClockTick.value = this.lastRoundsRefreshAtMs
         this.ccPayloadsCache = JSON.parse("{}")
+        this.roundPayloadsCache = JSON.parse("{}")
+        this.roundPayloadsCachedAt = JSON.parse("{}")
+        this.personProfileCache = JSON.parse("{}")
+        this.personProfileCachedAt = JSON.parse("{}")
+        this.cachedRawWcif = null
+        this.wcifPrMap.value = JSON.parse("{}")
+        this.currentRoundGroupMap.value = JSON.parse("{}")
+        this.isRevalidatingRound.value = false
+        this.isRevalidatingPerson.value = false
         this.onCompetitionReset()
         if (initialTab != "person") {
             this.setHash(this.buildCompetitionHash(comp.id, initialTab, initialRoundId, 0))
@@ -679,21 +750,21 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         if (comp.source == "wca_live") {
             return withSoftTimeout(
                 fetchWcaLiveCompetitionSchedule(comp.externalId, comp.startDate, comp.endDate),
-                3000,
+                400,
                 null
             )
         }
         if (comp.source == "cubingchina") {
             return withSoftTimeout(
                 fetchCompetitionSchedule("prod", comp.externalId, comp.startDate, comp.endDate),
-                3000,
+                400,
                 null
             )
         }
         if (comp.source == "ilr") {
             return withSoftTimeout(
                 fetchCompetitionSchedule(this.auth.apiEnv.value, comp.id, comp.startDate, comp.endDate),
-                3000,
+                400,
                 null
             )
         }
@@ -991,6 +1062,19 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         }
 
         this.isLoadingCompetitors.value = true
+        fetchPublicWcifCached(this.auth.apiEnv.value, comp.id)
+            .then { rawWcif ->
+                val curC: Any = this.selectedCompetition.value
+                if (curC != null && curC.id == comp.id && rawWcif != null) {
+                    this.cachedRawWcif = rawWcif
+                    this.wcifPrMap.value = extractWcifCompetitorPrMap(rawWcif)
+                    if (this.selectedRoundId.value.length > 0) {
+                        this.syncCurrentRoundGroupsFromWcif(this.selectedRoundId.value)
+                    }
+                }
+                return null
+            }
+            .catch { _ -> null }
         fetchCompetitionCompetitorsFromWcif(this.auth.apiEnv.value, comp.id)
             .then { wcifComps ->
                 val curC: Any = this.selectedCompetition.value
@@ -1086,6 +1170,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         this.mobileRoundDrawerOpen.value = false
         this.liveJumpMenuOpen.value = false
         this.compError.value = ""
+        this.syncCurrentRoundGroupsFromWcif(roundId)
         this.onRoundChanged(roundId)
         val comp: Any = this.selectedCompetition.value
         if (comp != null) {
@@ -1325,12 +1410,33 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         }
     }
 
-    fun loadRoundData(comp: CompetitionSummary, roundId: String, silent: Boolean) {
+    fun loadRoundData(comp: CompetitionSummary, roundId: String, silent: Boolean, forceRefresh: Boolean = false) {
         this.roundRequestSeq = this.roundRequestSeq + 1
         val reqSeq: Int = this.roundRequestSeq
-        if (!silent) {
-            this.isLoadingRound.value = true
+        if (forceRefresh) {
+            this.invalidateRoundCache(roundId)
+        }
+        val cachedEntry: Any = if (!comp.isDemo && !forceRefresh) this.getCachedRoundEntry(roundId) else null
+        if (cachedEntry != null) {
+            val cachedPl: RoundPayload = cachedEntry["payload"]
+            val cachedLk: List<RoundPayload> = cachedEntry["linked"]
+            this.currentRoundPayload.value = cachedPl
+            this.linkedPayloads.value = cachedLk
+            this.onRoundPayloadLoaded(cachedPl)
+            this.isLoadingRound.value = false
             this.compError.value = ""
+            if (this.isRoundLockedById(roundId) && !forceRefresh) {
+                this.isRevalidatingRound.value = false
+                return
+            }
+            // Live/open round: ALWAYS fetch fresh data right away so we never leave stale results on screen
+            this.isRevalidatingRound.value = true
+        } else if (!silent) {
+            this.isLoadingRound.value = true
+            this.isRevalidatingRound.value = this.currentRoundPayload.value != null
+            this.compError.value = ""
+        } else {
+            this.isRevalidatingRound.value = true
         }
 
         if (comp.isDemo) {
@@ -1349,6 +1455,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             this.onRoundPayloadLoaded(hydratedDemo)
             this.lastUpdatedAt.value = Date().toISOString()
             this.isLoadingRound.value = false
+            this.isRevalidatingRound.value = false
             return
         }
 
@@ -1366,11 +1473,13 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                         }
                         this.currentRoundPayload.value = payload
                         this.linkedPayloads.value = listOf(payload)
+                        this.cacheRoundPayload(roundId, payload, listOf(payload))
                         this.syncRoundProgressFromPayload(payload)
                         this.refreshMyCompetitionRegId()
                         this.onRoundPayloadLoaded(payload)
                         this.lastUpdatedAt.value = Date().toISOString()
                         this.isLoadingRound.value = false
+                        this.isRevalidatingRound.value = false
                         return null
                     }
                     .catch { err ->
@@ -1379,6 +1488,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                             return null
                         }
                         this.isLoadingRound.value = false
+                        this.isRevalidatingRound.value = false
                         if (!silent) {
                             this.compError.value = "Could not load WCA Live round (${err})."
                         }
@@ -1386,6 +1496,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     }
             } else {
                 this.isLoadingRound.value = false
+                this.isRevalidatingRound.value = false
             }
             return
         }
@@ -1415,17 +1526,20 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                                 this.ccPayloadsCache[roundId] = livePayload
                                 this.currentRoundPayload.value = livePayload
                                 this.linkedPayloads.value = listOf(livePayload)
+                                this.cacheRoundPayload(roundId, livePayload, listOf(livePayload))
                                 this.syncRoundProgressFromPayload(livePayload)
                                 this.refreshMyCompetitionRegId()
                                 this.onRoundPayloadLoaded(livePayload)
                                 this.lastUpdatedAt.value = Date().toISOString()
                             }
                             this.isLoadingRound.value = false
+                            this.isRevalidatingRound.value = false
                             return null
                         }
                         .catch { err ->
                             if (reqSeq == this.roundRequestSeq) {
                                 this.isLoadingRound.value = false
+                                this.isRevalidatingRound.value = false
                             }
                             return null
                         }
@@ -1448,17 +1562,20 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                                 this.ccPayloadsCache[roundId] = livePayload
                                 this.currentRoundPayload.value = livePayload
                                 this.linkedPayloads.value = listOf(livePayload)
+                                this.cacheRoundPayload(roundId, livePayload, listOf(livePayload))
                                 this.syncRoundProgressFromPayload(livePayload)
                                 this.refreshMyCompetitionRegId()
                                 this.onRoundPayloadLoaded(livePayload)
                                 this.lastUpdatedAt.value = Date().toISOString()
                             }
                             this.isLoadingRound.value = false
+                            this.isRevalidatingRound.value = false
                             return null
                         }
                         .catch { err ->
                             if (reqSeq == this.roundRequestSeq) {
                                 this.isLoadingRound.value = false
+                                this.isRevalidatingRound.value = false
                             }
                             return null
                         }
@@ -1589,16 +1706,20 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                         }
                         this.currentRoundPayload.value = hydrated
                         this.linkedPayloads.value = hydratedList
+                        this.cacheRoundPayload(roundId, hydrated, hydratedList)
                         this.refreshMyCompetitionRegId()
                         this.onRoundPayloadLoaded(hydrated)
                         this.isLoadingRound.value = false
+                        this.isRevalidatingRound.value = false
                         return null
                     }
                 } else {
                     this.linkedPayloads.value = listOf(payload)
+                    this.cacheRoundPayload(roundId, payload, listOf(payload))
                     this.refreshMyCompetitionRegId()
                     this.onRoundPayloadLoaded(payload)
                     this.isLoadingRound.value = false
+                    this.isRevalidatingRound.value = false
                     return null
                 }
             }
@@ -1608,6 +1729,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     return null
                 }
                 this.isLoadingRound.value = false
+                this.isRevalidatingRound.value = false
                 if ("${err}".includes("429")) {
                     this.noteWcaRateLimit()
                     if (!silent) {
@@ -1655,13 +1777,21 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
             this.personReturnH2hMatch = this.selectedH2hMatchNumber.value
             this.personReturnMobileH2hStage = this.mobileH2hStage.value
         }
-        this.selectedPerson.value = null
+        val personCacheKey: String = "${registrationId}"
+        val personCacheTs: Double = if (this.personProfileCachedAt.hasOwnProperty(personCacheKey)) this.personProfileCachedAt[personCacheKey] else 0.0
+        val hasFreshPersonCache: Boolean = !comp.isDemo &&
+            this.personProfileCache.hasOwnProperty(personCacheKey) &&
+            this.personProfileCache[personCacheKey] != null &&
+            personCacheTs > 0.0 &&
+            (Date().getTime() - personCacheTs) < 20000.0
+        this.selectedPerson.value = if (hasFreshPersonCache) this.personProfileCache[personCacheKey] else null
         this.personProjectedRanks.value = JSON.parse("{}")
         this.selectedPersonRegId.value = registrationId
         this.inspectedResult.value = null
         this.inspectedProjectedRanks.value = null
         this.competitionTab.value = "person"
-        this.isLoadingPerson.value = true
+        this.isLoadingPerson.value = !hasFreshPersonCache
+        this.isRevalidatingPerson.value = hasFreshPersonCache
         if (updateHash) {
             this.syncCompetitionHash()
         }
@@ -1669,6 +1799,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
         if (comp.isDemo) {
             this.selectedPerson.value = demoSandbox.getPersonOverview(registrationId)
             this.isLoadingPerson.value = false
+            this.isRevalidatingPerson.value = false
             this.syncDocumentTitle()
             return
         }
@@ -1680,6 +1811,8 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                         return null
                     }
                     if (person != null) {
+                        this.personProfileCache[personCacheKey] = person
+                        this.personProfileCachedAt[personCacheKey] = Date().getTime()
                         this.selectedPerson.value = person
                         this.loadProjectedRanksForPerson(person)
                     } else {
@@ -1705,6 +1838,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                         }
                     }
                     this.isLoadingPerson.value = false
+                    this.isRevalidatingPerson.value = false
                     this.syncDocumentTitle()
                     return null
                 }
@@ -1732,6 +1866,7 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                         this.selectedPerson.value = null
                     }
                     this.isLoadingPerson.value = false
+                    this.isRevalidatingPerson.value = false
                     return null
                 }
             return
@@ -1743,9 +1878,14 @@ class CompetitionViewModel(val auth: AuthViewModel, val home: HomeViewModel) : V
                     if (activeComp == null || activeComp.id != comp.id || this.selectedPersonRegId.value != registrationId) {
                         return null
                     }
+                    if (person != null) {
+                        this.personProfileCache[personCacheKey] = person
+                        this.personProfileCachedAt[personCacheKey] = Date().getTime()
+                    }
                     this.selectedPerson.value = person
                     this.loadProjectedRanksForPerson(person)
                     this.isLoadingPerson.value = false
+                    this.isRevalidatingPerson.value = false
                     this.syncDocumentTitle()
                     return null
                 }

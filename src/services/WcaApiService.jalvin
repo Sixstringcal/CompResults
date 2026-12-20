@@ -1471,20 +1471,149 @@ fun withSoftTimeout(promise: Any, timeoutMs: Int, fallbackValue: Any): Any {
     return PromiseCtor.race(raceList)
 }
 
+private val publicWcifTimestampCache: Any = JSON.parse("{}")
+
 fun fetchPublicWcifCached(env: String, competitionId: String): Any {
     val cacheKey: String = "${env}:${competitionId}"
+    val nowMs: Double = Date().getTime()
     if (publicWcifPromiseCache.hasOwnProperty(cacheKey) && publicWcifPromiseCache[cacheKey] != null) {
-        return publicWcifPromiseCache[cacheKey]
+        val ts: Double = if (publicWcifTimestampCache.hasOwnProperty(cacheKey)) publicWcifTimestampCache[cacheKey] else 0.0
+        if (ts > 0.0 && (nowMs - ts) < 300000.0) {
+            return publicWcifPromiseCache[cacheKey]
+        }
     }
     val client: Any = createClient(env, "")
     val req: Any = client.get("/api/v0/competitions/${encodeURIComponent(competitionId)}/wcif/public")
         .then { res -> res.body() }
         .catch { err ->
             publicWcifPromiseCache[cacheKey] = null
+            publicWcifTimestampCache[cacheKey] = 0.0
             throw err
         }
     publicWcifPromiseCache[cacheKey] = req
+    publicWcifTimestampCache[cacheKey] = nowMs
     return req
+}
+
+fun extractWcifRoundGroupAssignments(rawWcif: Any, roundId: String): Any {
+    val result: Any = JSON.parse("{}")
+    if (!isTruthy(rawWcif) || roundId.length == 0) {
+        return result
+    }
+    val actGroupLabelById: Any = JSON.parse("{}")
+    val sched: Any = jsonObj(rawWcif, "schedule")
+    val venues: Any = jsonArr(sched, "venues")
+    val prefix: String = "${roundId}-g"
+    if (venues != null) {
+        var vi: Int = 0
+        while (vi < venues.length) {
+            val rooms: Any = jsonArr(venues[vi], "rooms")
+            if (rooms != null) {
+                var ri: Int = 0
+                while (ri < rooms.length) {
+                    val acts: Any = jsonArr(rooms[ri], "activities")
+                    if (acts != null) {
+                        var ai: Int = 0
+                        while (ai < acts.length) {
+                            val act: Any = acts[ai]
+                            val childActs: Any = jsonArr(act, "childActivities")
+                            if (childActs != null) {
+                                var ci: Int = 0
+                                while (ci < childActs.length) {
+                                    val ca: Any = childActs[ci]
+                                    val code: String = jsonStr(ca, "activityCode", "")
+                                    val cid: Int = jsonInt(ca, "id", 0)
+                                    if (cid > 0 && code.startsWith(prefix)) {
+                                        val tail: String = code.substring(prefix.length)
+                                        val gNumStr: String = "${tail.split("-")[0]}"
+                                        if (gNumStr.length > 0) {
+                                            actGroupLabelById["${cid}"] = "Group ${gNumStr}"
+                                        }
+                                    }
+                                    ci = ci + 1
+                                }
+                            }
+                            ai = ai + 1
+                        }
+                    }
+                    ri = ri + 1
+                }
+            }
+            vi = vi + 1
+        }
+    }
+    val persons: Any = jsonArr(rawWcif, "persons")
+    if (persons != null) {
+        var pi: Int = 0
+        while (pi < persons.length) {
+            val p: Any = persons[pi]
+            val assigns: Any = jsonArr(p, "assignments")
+            if (assigns != null) {
+                var foundGroup: String = ""
+                var asi: Int = 0
+                while (asi < assigns.length && foundGroup.length == 0) {
+                    val aObj: Any = assigns[asi]
+                    val code: String = jsonStr(aObj, "assignmentCode", "")
+                    val actId: Int = jsonInt(aObj, "activityId", 0)
+                    val actKey: String = "${actId}"
+                    if (code == "competitor" && actGroupLabelById.hasOwnProperty(actKey)) {
+                        foundGroup = "${actGroupLabelById[actKey]}"
+                    }
+                    asi = asi + 1
+                }
+                if (foundGroup.length > 0) {
+                    val regObj: Any = jsonObj(p, "registration")
+                    val wcaRegId: Int = jsonInt(regObj, "wcaRegistrationId", 0)
+                    val regNum: Int = jsonInt(p, "registrantId", 0)
+                    val uid: Int = jsonInt(p, "wcaUserId", 0)
+                    if (wcaRegId > 0) { result["reg:${wcaRegId}"] = foundGroup }
+                    if (regNum > 0) { result["bib:${regNum}"] = foundGroup }
+                    if (uid > 0) { result["uid:${uid}"] = foundGroup }
+                }
+            }
+            pi = pi + 1
+        }
+    }
+    return result
+}
+
+fun extractWcifCompetitorPrMap(rawWcif: Any): Any {
+    val prMap: Any = JSON.parse("{}")
+    val persons: Any = jsonArr(rawWcif, "persons")
+    if (persons == null) {
+        return prMap
+    }
+    var pi: Int = 0
+    while (pi < persons.length) {
+        val p: Any = persons[pi]
+        val pbs: Any = jsonArr(p, "personalBests")
+        if (pbs != null && pbs.length > 0) {
+            val regObj: Any = jsonObj(p, "registration")
+            val wcaRegId: Int = jsonInt(regObj, "wcaRegistrationId", 0)
+            val regNum: Int = jsonInt(p, "registrantId", 0)
+            val uid: Int = jsonInt(p, "wcaUserId", 0)
+            val evMap: Any = JSON.parse("{}")
+            var bi: Int = 0
+            while (bi < pbs.length) {
+                val pb: Any = pbs[bi]
+                val evId: String = jsonStr(pb, "eventId", "")
+                val pbType: String = jsonStr(pb, "type", "")
+                val bestVal: Int = jsonInt(pb, "best", 0)
+                if (evId.length > 0 && bestVal > 0 && (pbType == "single" || pbType == "average")) {
+                    if (!evMap.hasOwnProperty(evId)) {
+                        evMap[evId] = JSON.parse("{\"single\":0,\"average\":0}")
+                    }
+                    evMap[evId][pbType] = bestVal
+                }
+                bi = bi + 1
+            }
+            if (wcaRegId > 0) { prMap["reg:${wcaRegId}"] = evMap }
+            if (regNum > 0) { prMap["bib:${regNum}"] = evMap }
+            if (uid > 0) { prMap["uid:${uid}"] = evMap }
+        }
+        pi = pi + 1
+    }
+    return prMap
 }
 
 fun fetchUserRolesForCompetition(env: String, competitionId: String, userId: Int): Any {

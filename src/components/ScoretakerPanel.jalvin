@@ -821,6 +821,206 @@ component fun QuitCompetitorsModal(
     return jalvinCreateElement("div", overlayProps, cardEl)
 }
 
+component fun RecentEntriesTape(
+    entries: List<SubmissionHistoryEntry>,
+    eventId: String,
+    formatId: String,
+    onUndoLast: () -> Unit,
+    onSelectCompetitor: (Int) -> Unit
+) {
+    if (entries.length == 0) {
+        return Box(modifier = Modifier.Default) {}
+    }
+    val recentChips: Any = JSON.parse("[]")
+    val startIdx: Int = if (entries.length > 5) entries.length - 5 else 0
+    var idx: Int = entries.length - 1
+    while (idx >= startIdx) {
+        val item: SubmissionHistoryEntry = entries[idx]
+        val headlineVal: Int = if (item.average != 0) item.average else item.best
+        val headlineIsAvg: Boolean = item.average != 0
+        val valText: String = if (headlineVal != 0) formatAttemptValue(headlineVal, eventId, headlineIsAvg) else "—"
+        val chipProps: Any = JSON.parse("{}")
+        val cSt: Any = JSON.parse("{}")
+        cSt["padding"] = "4px 9px"
+        cSt["borderRadius"] = "5px"
+        cSt["border"] = "1px solid var(--border, #E0E0E0)"
+        cSt["background"] = "var(--surface, #FFFFFF)"
+        cSt["color"] = "var(--text, #212121)"
+        cSt["fontSize"] = "11px"
+        cSt["cursor"] = "pointer"
+        cSt["display"] = "inline-flex"
+        cSt["alignItems"] = "center"
+        cSt["gap"] = "5px"
+        chipProps["style"] = cSt
+        chipProps["type"] = "button"
+        val targetRegId: Int = item.registrationId
+        chipProps["onClick"] = { _ -> onSelectCompetitor(targetRegId) }
+        recentChips.push(jalvinCreateElement("button", chipProps, "#${item.registrantId} ${item.competitorName} · ${valText}"))
+        idx = idx - 1
+    }
+
+    val wrapProps: Any = JSON.parse("{}")
+    val wSt: Any = JSON.parse("{}")
+    wSt["display"] = "flex"
+    wSt["flexWrap"] = "wrap"
+    wSt["gap"] = "6px"
+    wrapProps["style"] = wSt
+    val chipsRow: Any = jalvinCreateElement("div", wrapProps, recentChips)
+
+    return Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("9px 11px")
+            .background("var(--surface-alt, #F5F5F5)")
+            .border("1px solid var(--border, #E0E0E0)")
+            .borderRadius(5)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 6) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center", spacing = 8) {
+                Text(
+                    text = "Recent entries (${entries.length})",
+                    style = TextStyle.labelSmall,
+                    color = "var(--text-secondary, #616161)",
+                    modifier = Modifier.Default.fontSize(11).fontWeight(700)
+                )
+                Button(
+                    onClick = onUndoLast,
+                    variant = "text",
+                    modifier = Modifier
+                        .padding("3px 8px")
+                        .borderRadius(4)
+                        .background("var(--warn-bg, #FFF8E1)")
+                        .border("1px solid var(--warn-border, #FFE082)")
+                        .cursor("pointer")
+                ) {
+                    Text(
+                        text = "↶ Undo last (Ctrl+Z)",
+                        style = TextStyle.labelSmall,
+                        color = "var(--warn-text, #E65100)",
+                        modifier = Modifier.Default.fontSize(11).fontWeight(600)
+                    )
+                }
+            }
+            chipsRow
+        }
+    }
+}
+
+component fun MissingScorecardsPanel(
+    groups: List<Any>,
+    totalMissing: Int,
+    onSelectCompetitor: (Int) -> Unit,
+    onQuitPerson: (Int) -> Unit
+) {
+    if (totalMissing == 0) {
+        return Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding("10px 12px")
+                .background("var(--success-bg, #E8F5E9)")
+                .border("1px solid var(--success-border, #C8E6C9)")
+                .borderRadius(5)
+        ) {
+            Text(
+                text = "All competitors in this round are completed! ✓",
+                style = TextStyle.bodySmall,
+                color = "var(--success, #2E7D32)",
+                modifier = Modifier.Default.fontSize(12).fontWeight(600)
+            )
+        }
+    }
+
+    val groupBlocks: Any = JSON.parse("[]")
+    var gi: Int = 0
+    while (gi < groups.length) {
+        val gObj: Any = groups[gi]
+        val gName: String = "${gObj["groupName"]}"
+        val items: Any = gObj["items"]
+        val chipNodes: Any = JSON.parse("[]")
+        var ii: Int = 0
+        while (ii < items.length) {
+            val itObj: Any = items[ii]
+            val c: LiveCompetitor = itObj["competitor"]
+            val entCnt: Int = itObj["enteredCount"]
+            val expCnt: Int = itObj["expectedCount"]
+            val chipWrapProps: Any = JSON.parse("{}")
+            val cwSt: Any = JSON.parse("{}")
+            cwSt["display"] = "inline-flex"
+            cwSt["alignItems"] = "center"
+            cwSt["borderRadius"] = "5px"
+            cwSt["border"] = "1px solid var(--border, #E0E0E0)"
+            cwSt["background"] = "var(--surface, #FFFFFF)"
+            cwSt["overflow"] = "hidden"
+            chipWrapProps["style"] = cwSt
+
+            val btnProps: Any = JSON.parse("{}")
+            val bSt: Any = JSON.parse("{}")
+            bSt["padding"] = "4px 8px"
+            bSt["border"] = "none"
+            bSt["background"] = "transparent"
+            bSt["color"] = "var(--text, #212121)"
+            bSt["fontSize"] = "12px"
+            bSt["cursor"] = "pointer"
+            btnProps["style"] = bSt
+            btnProps["type"] = "button"
+            val cid: Int = c.id
+            btnProps["onClick"] = { _ -> onSelectCompetitor(cid) }
+            val progSuffix: String = if (entCnt > 0) " (${entCnt}/${expCnt})" else ""
+            val mainBtn: Any = jalvinCreateElement("button", btnProps, "#${c.registrantId} ${c.name}${progSuffix}")
+
+            val childrenArr: Any = JSON.parse("[]")
+            childrenArr.push(mainBtn)
+            if (entCnt == 0) {
+                val qProps: Any = JSON.parse("{}")
+                val qSt: Any = JSON.parse("{}")
+                qSt["padding"] = "4px 6px"
+                qSt["border"] = "none"
+                qSt["borderLeft"] = "1px solid var(--divider, #EEEEEE)"
+                qSt["background"] = "transparent"
+                qSt["color"] = "var(--danger, #C62828)"
+                qSt["fontSize"] = "11px"
+                qSt["cursor"] = "pointer"
+                qProps["style"] = qSt
+                qProps["type"] = "button"
+                qProps["title"] = "Quit competitor from round"
+                qProps["onClick"] = { _ -> onQuitPerson(cid) }
+                childrenArr.push(jalvinCreateElement("button", qProps, "×"))
+            }
+            chipNodes.push(jalvinCreateElement("span", chipWrapProps, childrenArr))
+            ii = ii + 1
+        }
+        val gTitleProps: Any = JSON.parse("{\"style\":{\"fontSize\":\"11px\",\"fontWeight\":\"700\",\"color\":\"var(--text-secondary, #616161)\",\"marginBottom\":\"5px\"}}")
+        val gTitleEl: Any = jalvinCreateElement("div", gTitleProps, "${gName} (${items.length})")
+        val gListProps: Any = JSON.parse("{\"style\":{\"display\":\"flex\",\"flexWrap\":\"wrap\",\"gap\":\"6px\"}}")
+        val gListEl: Any = jalvinCreateElement("div", gListProps, chipNodes)
+        val gBlockProps: Any = JSON.parse("{\"style\":{\"marginBottom\":\"8px\"}}")
+        groupBlocks.push(jalvinCreateElement("div", gBlockProps, gTitleEl, gListEl))
+        gi = gi + 1
+    }
+
+    val containerProps: Any = JSON.parse("{\"style\":{\"maxHeight\":\"220px\",\"overflowY\":\"auto\"}}")
+    val bodyEl: Any = jalvinCreateElement("div", containerProps, groupBlocks)
+
+    return Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding("10px 12px")
+            .background("var(--surface-alt, #F5F5F5)")
+            .border("1px solid var(--border, #E0E0E0)")
+            .borderRadius(5)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 6) {
+            Text(
+                text = "Missing / Incomplete Scorecards (${totalMissing}) — click a name to enter, or × to quit",
+                style = TextStyle.labelSmall,
+                color = "var(--text-secondary, #616161)",
+                modifier = Modifier.Default.fontSize(11).fontWeight(700)
+            )
+            bodyEl
+        }
+    }
+}
+
 component fun ScoretakerPanel() {
     val authVm: AuthViewModel = viewModel("auth") { appViewModel.auth }
     val compVm: CompetitionViewModel = viewModel("competition") { appViewModel.competition }
@@ -850,6 +1050,13 @@ component fun ScoretakerPanel() {
     val feedbackIsError: Boolean = collectAsState(vm.scoretakeFeedbackIsError)
     val batchModeEnabled: Boolean = collectAsState(vm.batchModeEnabled)
     val batchQueue: List<QueuedSubmission> = collectAsState(vm.batchQueue)
+    val autoSyncEnabled: Boolean = collectAsState(vm.autoSyncEnabled)
+    val syncQueue: List<QueuedSubmission> = collectAsState(vm.syncQueue)
+    val syncStatus: String = collectAsState(vm.syncStatus)
+    val syncErrorDetail: String = collectAsState(vm.syncErrorDetail)
+    val missingPanelOpen: Boolean = collectAsState(vm.missingPanelOpen)
+    val soundEnabled: Boolean = collectAsState(vm.soundEnabled)
+    val currentRoundGroupMap: Any = collectAsState(compVm.currentRoundGroupMap)
     val pendingConfirmPrompt: Any = collectAsState(vm.pendingConfirmPrompt)
     val pendingDestructiveConfirm: Any = collectAsState(vm.pendingDestructiveConfirm)
     val isRunningAdminAction: Boolean = collectAsState(vm.isRunningAdminAction)
@@ -870,6 +1077,16 @@ component fun ScoretakerPanel() {
 
     val parsedValues: List<Int> = vm.parsedCurrentAttemptValues()
     val doubleCheckEntries: List<SubmissionHistoryEntry> = vm.getDoubleCheckEntriesForCurrentRound()
+    val recentForRound: List<SubmissionHistoryEntry> = if (payload != null) submissionHistory.filter { h -> h.roundId == payload.id } else listOf()
+    val missingGroups: List<Any> = if (payload != null) vm.computeMissingCompetitorsGrouped(payload) else listOf()
+    var totalMissingCount: Int = 0
+    for (mg in missingGroups) {
+        totalMissingCount = totalMissingCount + mg["items"].length
+    }
+    val dupAttemptTip: String = if (payload != null) vm.detectConsecutiveDuplicateTip(parsedValues, payload.eventId) else ""
+    val syncBadgeText: String = if (syncQueue.length == 0) "All synced ✓" else if (syncStatus == "offline") "Offline · ${syncQueue.length} saved" else if (syncStatus == "retrying") "Retry sync (${syncQueue.length})" else "Syncing ${syncQueue.length}…"
+    val syncBadgeBg: String = if (syncQueue.length == 0) "var(--success-bg, #E8F5E9)" else if (syncStatus == "offline" || syncStatus == "retrying") "var(--warn-bg, #FFF8E1)" else "var(--accent-soft, #E3F2FD)"
+    val syncBadgeColor: String = if (syncQueue.length == 0) "var(--success, #2E7D32)" else if (syncStatus == "offline" || syncStatus == "retrying") "var(--warn-text, #E65100)" else "var(--accent, #1565C0)"
 
     val onFilterChange: (String) -> Unit = { q -> vm.handleCompSearchChange(q) }
     val onSearchKeyDown: (String) -> Boolean = { k -> vm.handleCompSearchKeyDown(k) }
@@ -1291,41 +1508,123 @@ component fun ScoretakerPanel() {
                                 color = "var(--text, #212121)",
                                 modifier = Modifier.Default.fontWeight(700).fontSize(20)
                             )
-                            if (!doubleCheckActive) {
+                            Row(spacing = 6, verticalAlignment = "center", wrap = true) {
+                                if (!comp.isDemo && autoSyncEnabled && !batchModeEnabled) {
+                                    Button(
+                                        onClick = { vm.flushAutoSyncQueue(true) },
+                                        variant = "text",
+                                        modifier = Modifier
+                                            .padding("4px 9px")
+                                            .borderRadius(4)
+                                            .background(syncBadgeBg)
+                                            .cursor("pointer")
+                                    ) {
+                                        Text(
+                                            text = syncBadgeText,
+                                            style = TextStyle.labelSmall,
+                                            color = syncBadgeColor,
+                                            modifier = Modifier.Default.fontSize(11).fontWeight(600)
+                                        )
+                                    }
+                                }
                                 Button(
-                                    onClick = onEnterDoubleCheck,
+                                    onClick = { vm.missingPanelOpen.value = !vm.missingPanelOpen.value },
                                     variant = "text",
                                     modifier = Modifier
-                                        .padding("4px 10px")
+                                        .padding("4px 9px")
                                         .borderRadius(4)
-                                        .background("var(--accent-soft, #E3F2FD)")
+                                        .background(if (missingPanelOpen) "var(--accent, #1565C0)" else "var(--surface-alt, #EEEEEE)")
                                         .cursor("pointer")
                                 ) {
                                     Text(
-                                        text = "Double Check (${doubleCheckEntries.length})",
+                                        text = "Missing (${totalMissingCount})",
                                         style = TextStyle.labelSmall,
-                                        color = "var(--accent, #1565C0)",
-                                        modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                        color = if (missingPanelOpen) "#FFFFFF" else "var(--text-secondary, #424242)",
+                                        modifier = Modifier.Default.fontSize(11).fontWeight(600)
                                     )
                                 }
-                            } else {
                                 Button(
-                                    onClick = onExitDoubleCheck,
+                                    onClick = { vm.toggleSoundEnabled() },
                                     variant = "text",
                                     modifier = Modifier
-                                        .padding("4px 10px")
+                                        .padding("4px 8px")
                                         .borderRadius(4)
-                                        .background("var(--surface-alt, #EEEEEE)")
+                                        .background(if (soundEnabled) "var(--accent-soft, #E3F2FD)" else "var(--surface-alt, #EEEEEE)")
                                         .cursor("pointer")
                                 ) {
                                     Text(
-                                        text = "Exit",
+                                        text = if (soundEnabled) "🔊" else "🔇",
                                         style = TextStyle.labelSmall,
-                                        color = "var(--text-secondary, #424242)",
-                                        modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                        color = if (soundEnabled) "var(--accent, #1565C0)" else "var(--text-muted, #757575)",
+                                        modifier = Modifier.Default.fontSize(12)
                                     )
+                                }
+                                if (!doubleCheckActive) {
+                                    Button(
+                                        onClick = onEnterDoubleCheck,
+                                        variant = "text",
+                                        modifier = Modifier
+                                            .padding("4px 10px")
+                                            .borderRadius(4)
+                                            .background("var(--accent-soft, #E3F2FD)")
+                                            .cursor("pointer")
+                                    ) {
+                                        Text(
+                                            text = "Double Check (${doubleCheckEntries.length})",
+                                            style = TextStyle.labelSmall,
+                                            color = "var(--accent, #1565C0)",
+                                            modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                        )
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = onExitDoubleCheck,
+                                        variant = "text",
+                                        modifier = Modifier
+                                            .padding("4px 10px")
+                                            .borderRadius(4)
+                                            .background("var(--surface-alt, #EEEEEE)")
+                                            .cursor("pointer")
+                                    ) {
+                                        Text(
+                                            text = "Exit",
+                                            style = TextStyle.labelSmall,
+                                            color = "var(--text-secondary, #424242)",
+                                            modifier = Modifier.Default.fontSize(12).fontWeight(500)
+                                        )
+                                    }
                                 }
                             }
+                        }
+
+                        if (syncErrorDetail.length > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding("7px 10px")
+                                    .background("var(--warn-bg, #FFF8E1)")
+                                    .border("1px solid var(--warn-border, #FFE082)")
+                                    .borderRadius(4)
+                            ) {
+                                Text(
+                                    text = syncErrorDetail,
+                                    style = TextStyle.bodySmall,
+                                    color = "var(--warn-text, #E65100)",
+                                    modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                                )
+                            }
+                        }
+
+                        if (missingPanelOpen) {
+                            MissingScorecardsPanel(
+                                groups = missingGroups,
+                                totalMissing = totalMissingCount,
+                                onSelectCompetitor = { regId ->
+                                    vm.missingPanelOpen.value = false
+                                    onSelectCompetitor(regId)
+                                },
+                                onQuitPerson = onQuitPerson
+                            )
                         }
 
                         // Double Check Stepper Controls
@@ -1660,6 +1959,24 @@ component fun ScoretakerPanel() {
                                 )
                             }
                         }
+                        if (dupAttemptTip.length > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding("7px 10px")
+                                    .background("var(--warn-bg, #FFF8E1)")
+                                    .border("1px solid var(--warn-border, #FFE082)")
+                                    .borderRadius(4)
+                            ) {
+                                Text(
+                                    text = dupAttemptTip,
+                                    style = TextStyle.bodySmall,
+                                    color = "var(--warn-text, #E65100)",
+                                    modifier = Modifier.Default.fontSize(11).fontWeight(500)
+                                )
+                            }
+                        }
+
                         SubmitPrimaryButton(
                             id = "scoretake-submit-btn",
                             label = submitBtnLabel,
@@ -1667,19 +1984,39 @@ component fun ScoretakerPanel() {
                             onClick = onSubmitPrimary
                         )
 
-                        // Batch Mode Checkbox directly below Submit Results (exact screenshot layout!)
+                        // Instant Sync + Batch Mode Checkboxes directly below Submit Results
                         Column(modifier = Modifier.fillMaxWidth(), spacing = 4) {
-                            NativeCheckbox(
-                                id = "scoretake-batch-mode",
-                                checked = batchModeEnabled,
-                                label = "Batch Mode",
-                                onToggle = onToggleBatchMode
-                            )
+                            Row(spacing = 16, wrap = true, verticalAlignment = "center") {
+                                if (!comp.isDemo && !batchModeEnabled) {
+                                    NativeCheckbox(
+                                        id = "scoretake-auto-sync",
+                                        checked = autoSyncEnabled,
+                                        label = "⚡ Instant Sync (offline-safe)",
+                                        onToggle = { vm.toggleAutoSync() }
+                                    )
+                                }
+                                NativeCheckbox(
+                                    id = "scoretake-batch-mode",
+                                    checked = batchModeEnabled,
+                                    label = "Batch Mode",
+                                    onToggle = onToggleBatchMode
+                                )
+                            }
                             Text(
-                                text = "Keys: ↑/↓ + Tab/Enter select · - prev · + / Enter next · d or / DNF · s or * DNS",
+                                text = "Keys: ↑/↓ + Tab/Enter select · - prev · + / Enter next · d or / DNF · s or * DNS · Ctrl+Z undo",
                                 style = TextStyle.bodySmall,
                                 color = "var(--text-faint, #9E9E9E)",
                                 modifier = Modifier.Default.fontSize(11).lineHeight("1.4")
+                            )
+                        }
+
+                        if (recentForRound.length > 0 && !doubleCheckActive) {
+                            RecentEntriesTape(
+                                entries = recentForRound,
+                                eventId = payload.eventId,
+                                formatId = payload.format,
+                                onUndoLast = { vm.undoLastSubmission() },
+                                onSelectCompetitor = onSelectCompetitor
                             )
                         }
 

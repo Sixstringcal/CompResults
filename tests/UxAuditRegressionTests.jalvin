@@ -14,6 +14,8 @@ import src.utils.WcaEvents.projectorClampPage
 import src.utils.WcaEvents.projectorNextPage
 import src.utils.WcaEvents.projectorSliceIndices
 import src.services.WcaApiService.parseCompetitorsFromPublicWcif
+import src.services.WcaApiService.extractWcifRoundGroupAssignments
+import src.services.WcaApiService.extractWcifCompetitorPrMap
 import src.services.ExternalPlatformsService.parseWcaLiveCompetitors
 import src.viewmodels.AppViewModel.AppViewModel
 import src.services.DemoDataService.demoSandbox
@@ -235,7 +237,7 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                     val root: String = "${g["__testRoot"]}"
                     val rrvSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "RoundResultsView.jalvin"), "utf8")}"
                     assertOk(rrvSrc.includes("roundHeaderTitle"), "RoundResultsView must include round name (Round 1 / Final) in heading")
-                    assertOk(rrvSrc.includes("if (isLoadingRound) \"...\""), "Refresh button must show loading feedback when isLoadingRound is true")
+                    assertOk(rrvSrc.includes("InlineSpinner") && rrvSrc.includes("isLoadingRound"), "Refresh button must show loading feedback (InlineSpinner) when isLoadingRound/isRevalidatingRound is true")
                 }
             },
             // #7: Weekday empty In-Progress auto-fallback + localized empty string
@@ -1024,6 +1026,134 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                         assertEqual(vm.competition.isRateLimitBackedOff(), false)
                         vm.competition.noteWcaRateLimit()
                         assertEqual(vm.competition.isRateLimitBackedOff(), true, "HTTP 429 activates rate-limit backoff")
+                        g["fetch"] = origFetch
+                        return null
+                    }.catch { err ->
+                        g["fetch"] = origFetch
+                        throw err
+                    }
+                }
+            },
+            {
+                runner.testAsync("Strict-freshness round cache, WCIF Missing-by-Group, PR typo guard, Ctrl+Z Undo, and Zero-Wait Auto-Sync") {
+                    val g: Any = globalThis
+                    val PromiseCtor: Any = g["Promise"]
+                    val origFetch: Any = g["fetch"]
+
+                    // 1. WCIF group assignments & PR map extractors
+                    val sampleWcif: Any = JSON.parse("{\"schedule\":{\"venues\":[{\"rooms\":[{\"activities\":[{\"id\":10,\"activityCode\":\"333-r1\",\"childActivities\":[{\"id\":11,\"activityCode\":\"333-r1-g1\"},{\"id\":12,\"activityCode\":\"333-r1-g2\"}]}]}]}]},\"persons\":[{\"name\":\"Alice\",\"registrantId\":1,\"wcaUserId\":101,\"registration\":{\"wcaRegistrationId\":501,\"status\":\"accepted\",\"isCompeting\":true},\"assignments\":[{\"activityId\":11,\"assignmentCode\":\"competitor\"}],\"personalBests\":[{\"eventId\":\"333\",\"type\":\"single\",\"best\":1234}]},{\"name\":\"Bob\",\"registrantId\":2,\"wcaUserId\":102,\"registration\":{\"wcaRegistrationId\":502,\"status\":\"accepted\",\"isCompeting\":true},\"assignments\":[{\"activityId\":12,\"assignmentCode\":\"competitor\"}],\"personalBests\":[]}]}")
+                    val grpMap: Any = extractWcifRoundGroupAssignments(sampleWcif, "333-r1")
+                    assertEqual("${grpMap["reg:501"]}", "Group 1")
+                    assertEqual("${grpMap["reg:502"]}", "Group 2")
+                    val prMap: Any = extractWcifCompetitorPrMap(sampleWcif)
+                    assertEqual(prMap["reg:501"]["333"]["single"], 1234)
+
+                    // 2. Live round cache ALWAYS revalidates; locked round skips duplicate fetch unless forceRefresh=true
+                    var openFetches: Int = 0
+                    var lockedFetches: Int = 0
+                    var batchPosts: Int = 0
+                    val openPayloadJson: Any = JSON.parse("{\"id\":\"333-r1\",\"round_id\":1,\"format\":\"a\",\"event_id\":\"333\",\"competitors\":[{\"id\":501,\"user_id\":101,\"registrant_id\":1,\"name\":\"Alice\",\"country_iso2\":\"US\",\"wca_id\":\"2020ALIC01\"},{\"id\":502,\"user_id\":102,\"registrant_id\":2,\"name\":\"Bob\",\"country_iso2\":\"US\",\"wca_id\":\"\"}],\"results\":[{\"global_pos\":0,\"local_pos\":0,\"registration_id\":501,\"best\":0,\"average\":0,\"attempts\":[]},{\"global_pos\":0,\"local_pos\":0,\"registration_id\":502,\"best\":0,\"average\":0,\"attempts\":[]}]}")
+                    val lockedPayloadJson: Any = JSON.parse("{\"id\":\"222-r1\",\"round_id\":2,\"format\":\"a\",\"event_id\":\"222\",\"competitors\":[],\"results\":[]}")
+
+                    g["fetch"] = { url, opts ->
+                        val u: String = "${url}"
+                        val meth: String = if (opts != null && opts["method"] != null) "${opts["method"]}" else "GET"
+                        if (u.includes("/batch") || (meth == "POST" && u.includes("/live/rounds/333-r1"))) {
+                            batchPosts = batchPosts + 1
+                            return PromiseCtor.resolve(makeJsonResponse(JSON.parse("{\"ok\":true}"), 202))
+                        }
+                        if (u.includes("/live/rounds/333-r1")) {
+                            openFetches = openFetches + 1
+                            return PromiseCtor.resolve(makeJsonResponse(openPayloadJson, 200))
+                        }
+                        if (u.includes("/live/rounds/222-r1")) {
+                            lockedFetches = lockedFetches + 1
+                            return PromiseCtor.resolve(makeJsonResponse(lockedPayloadJson, 200))
+                        }
+                        return PromiseCtor.resolve(makeJsonResponse(JSON.parse("[]"), 200))
+                    }
+
+                    val vm: AppViewModel = AppViewModel()
+                    val comp: CompetitionSummary = CompetitionSummary(
+                        id = "CacheTest2026", name = "Cache Test 2026", shortName = "Cache Test 2026",
+                        startDate = "2026-12-19", endDate = "2026-12-20", city = "SF", countryIso2 = "US",
+                        eventIds = listOf("333", "222"), mainEventId = "333", status = "in_progress",
+                        source = "ilr", externalId = "CacheTest2026", externalUrl = "", isDemo = false
+                    )
+                    vm.auth.accessToken.value = "tok-test"
+                    vm.competition.selectedCompetition.value = comp
+                    vm.competition.canEditSelectedComp.value = true
+                    vm.competition.compRounds.value = listOf(
+                        RoundInfo(id = "333-r1", eventId = "333", roundNumber = 1, format = "a", state = "open", totalCompetitors = 2, completedCompetitors = 0, timeLimitCentiseconds = 60000, cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0, linkedRounds = listOf(), participationSourceType = "registrations", advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0),
+                        RoundInfo(id = "222-r1", eventId = "222", roundNumber = 1, format = "a", state = "locked", totalCompetitors = 0, completedCompetitors = 0, timeLimitCentiseconds = 60000, cumulativeRoundIds = listOf(), cutoffAttempts = 0, cutoffResult = 0, linkedRounds = listOf(), participationSourceType = "registrations", advancementType = "", advancementLevel = 0, minCompetitorsToOpen = 0)
+                    )
+                    vm.competition.wcifPrMap.value = prMap
+                    vm.competition.currentRoundGroupMap.value = grpMap
+                    vm.competition.selectedRoundId.value = "333-r1"
+                    vm.competition.loadRoundData(comp, "333-r1", false, false)
+
+                    return sleepMs(40).then { _ ->
+                        assertEqual(openFetches, 1)
+                        // Re-selecting open round MUST revalidate from network (zero stale data!)
+                        vm.competition.loadRoundData(comp, "333-r1", false, false)
+                        return sleepMs(40)
+                    }.then { _ ->
+                        assertEqual(openFetches, 2, "Live/open round cache must always revalidate from network")
+
+                        // Locked round caches for 2 min, but forceRefresh=true bypasses cache
+                        vm.competition.selectedRoundId.value = "222-r1"
+                        vm.competition.loadRoundData(comp, "222-r1", false, false)
+                        return sleepMs(40)
+                    }.then { _ ->
+                        assertEqual(lockedFetches, 1)
+                        vm.competition.loadRoundData(comp, "222-r1", false, false)
+                        return sleepMs(30)
+                    }.then { _ ->
+                        assertEqual(lockedFetches, 1, "Locked round uses fresh short-TTL cache without redundant fetch")
+                        vm.competition.loadRoundData(comp, "222-r1", false, true)
+                        return sleepMs(40)
+                    }.then { _ ->
+                        assertEqual(lockedFetches, 2, "Manual forceRefresh bypasses locked round cache")
+
+                        // Switch back to 333-r1 and verify Missing-by-Group, PR Typo Guard, Duplicate Tip, Zero-Wait Auto-Sync, and Ctrl+Z Undo!
+                        vm.competition.selectedRoundId.value = "333-r1"
+                        vm.competition.loadRoundData(comp, "333-r1", false, false)
+                        return sleepMs(40)
+                    }.then { _ ->
+                        val pl: Any = vm.competition.currentRoundPayload.value
+                        val missGroups: List<Any> = vm.scoretaker.computeMissingCompetitorsGrouped(pl)
+                        assertEqual(missGroups.length, 2, "Missing scorecards grouped into Group 1 and Group 2")
+                        assertEqual("${missGroups[0]["groupName"]}", "Group 1")
+                        assertEqual("${missGroups[1]["groupName"]}", "Group 2")
+
+                        val aliceComp: Any = vm.competition.findCompInPayload(pl, 501)
+                        val prWarn: String = vm.scoretaker.detectPrDeviationWarning(listOf(123, 1200, 1250, 1210, 1240), "333", aliceComp)
+                        assertOk(prWarn.includes("WCA PR"), "Typing 1.23 vs 12.34 PR must trigger PR typo guard")
+                        val dupTip: String = vm.scoretaker.detectConsecutiveDuplicateTip(listOf(1234, 1234, 1250, 0, 0), "333")
+                        assertOk(dupTip.includes("identical"), "Identical back-to-back solves trigger inline tip")
+
+                        // Zero-Wait Instant Auto-Sync submits optimistically in 0ms and queues background flush
+                        vm.scoretaker.autoSyncEnabled.value = true
+                        vm.scoretaker.selectCompetitorForScoretaking(501, false)
+                        vm.scoretaker.attemptInputs.value = listOf("12.10", "12.20", "12.30", "12.40", "12.50")
+                        vm.scoretaker.submitCurrentResult(true)
+                        assertEqual(vm.scoretaker.syncQueue.value.length, 1, "Queued for background sync immediately")
+                        val optPl: Any = vm.competition.currentRoundPayload.value
+                        assertEqual(optPl.results[0].average, 1230, "Optimistic local update reflected in 0ms")
+
+                        // Ctrl+Z Undo restores previous attempts (empty for Alice before first submit)
+                        val undone: Boolean = vm.scoretaker.undoLastSubmission()
+                        assertEqual(undone, true)
+                        assertEqual(vm.scoretaker.scoretakeRegId.value, 501)
+                        assertEqual(vm.scoretaker.attemptInputs.value[0], "", "Undo restored empty prior attempts")
+
+                        // Flush auto-sync queue immediately and verify it posts & clears queue
+                        vm.scoretaker.flushAutoSyncQueue(true)
+                        return sleepMs(60)
+                    }.then { _ ->
+                        assertEqual(batchPosts, 1, "Background auto-sync flushed to WCA API")
+                        assertEqual(vm.scoretaker.syncQueue.value.length, 0, "Sync queue emptied after flush")
+                        assertEqual(vm.scoretaker.syncStatus.value, "synced")
                         g["fetch"] = origFetch
                         return null
                     }.catch { err ->

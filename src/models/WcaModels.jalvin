@@ -218,7 +218,8 @@ data class SubmissionHistoryEntry(
     val best: Int,
     val average: Int,
     val submittedAt: String,
-    val verified: Boolean = false
+    val verified: Boolean = false,
+    val previousAttempts: List<LiveAttemptItem> = listOf()
 )
 
 data class AdvancementStatus(

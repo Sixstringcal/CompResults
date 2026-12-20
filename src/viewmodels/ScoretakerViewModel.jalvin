@@ -27,6 +27,8 @@ import src.utils.WcaFormat.formatMbldTimeTypingInput
 import src.utils.WcaFormat.formatFmcTypingInput
 import src.utils.WcaFormat.computeBest
 import src.utils.WcaFormat.computeAverage
+import src.utils.WcaFormat.compareLiveResults
+import src.utils.WcaFormat.isResultFinalized
 import src.utils.WcaFormat.filterAndRankCompetitors
 import src.utils.WcaFormat.resolveAttemptKeyAction
 import src.utils.WcaFormat.detectOutlierAttemptWarning
@@ -67,6 +69,12 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
     val scoretakeFeedbackIsError = MutableStateFlow(false)
     val batchModeEnabled = MutableStateFlow(false)
     val batchQueue = MutableStateFlow(listOf<QueuedSubmission>())
+    val autoSyncEnabled = MutableStateFlow(true)
+    val syncQueue = MutableStateFlow(listOf<QueuedSubmission>())
+    val syncStatus = MutableStateFlow("synced") // "synced" | "syncing" | "retrying" | "offline"
+    val syncErrorDetail = MutableStateFlow("")
+    val missingPanelOpen = MutableStateFlow(false)
+    val soundEnabled = MutableStateFlow(false)
     val pendingConfirmPrompt: Any = MutableStateFlow(null)
     val pendingDestructiveConfirm: Any = MutableStateFlow(null)
     val isRunningAdminAction = MutableStateFlow(false)
@@ -88,9 +96,630 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
 
     var globalRecordsSnapshot: Any = null
     private var loadingGlobalRecords: Boolean = false
+    private var syncFlushTimerId: Any = null
+    private var isFlushingAutoSync: Boolean = false
+    private var syncRetryAttempts: Int = 0
+    private var audioCtx: Any = null
+
+    fun loadSavedScoretakerPrefs() {
+        try {
+            val ls: Any = localStorage
+            val savedAuto: Any = ls.getItem("wca_scoretake_autosync")
+            if (savedAuto == "false") {
+                this.autoSyncEnabled.value = false
+            } else if (savedAuto == "true") {
+                this.autoSyncEnabled.value = true
+            }
+            val savedSound: Any = ls.getItem("wca_scoretake_sound")
+            if (savedSound == "true") {
+                this.soundEnabled.value = true
+            }
+        } catch (e: Error) {}
+    }
+
+    fun toggleAutoSync() {
+        val next: Boolean = !this.autoSyncEnabled.value
+        this.autoSyncEnabled.value = next
+        try {
+            localStorage.setItem("wca_scoretake_autosync", if (next) "true" else "false")
+        } catch (e: Error) {}
+        if (next && this.syncQueue.value.length > 0) {
+            this.flushAutoSyncQueue(true)
+        }
+    }
+
+    fun toggleSoundEnabled() {
+        val next: Boolean = !this.soundEnabled.value
+        this.soundEnabled.value = next
+        try {
+            localStorage.setItem("wca_scoretake_sound", if (next) "true" else "false")
+        } catch (e: Error) {}
+        if (next) {
+            this.playFeedbackTone("save")
+        }
+    }
+
+    fun playFeedbackTone(kind: String) {
+        if (!this.soundEnabled.value) {
+            return
+        }
+        try {
+            val g: Any = globalThis
+            val Ctor: Any = if (g["AudioContext"] != null) g["AudioContext"] else g["webkitAudioContext"]
+            if (Ctor == null || Ctor == g["undefined"]) {
+                return
+            }
+            if (this.audioCtx == null) {
+                val reflectObj: Any = g["Reflect"]
+                this.audioCtx = reflectObj.construct(Ctor, JSON.parse("[]"))
+            }
+            val ctx: Any = this.audioCtx
+            if (ctx.state == "suspended" && ctx.resume != null) {
+                ctx.resume()
+            }
+            val now: Double = ctx.currentTime
+            val osc: Any = ctx.createOscillator()
+            val gain: Any = ctx.createGain()
+            osc.connect(gain)
+            gain.connect(ctx.destination)
+            if (kind == "error") {
+                osc.type = "triangle"
+                osc.frequency.setValueAtTime(220.0, now)
+                gain.gain.setValueAtTime(0.08, now)
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
+                osc.start(now)
+                osc.stop(now + 0.15)
+            } else if (kind == "warn") {
+                osc.type = "sine"
+                osc.frequency.setValueAtTime(520.0, now)
+                osc.frequency.setValueAtTime(420.0, now + 0.06)
+                gain.gain.setValueAtTime(0.07, now)
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13)
+                osc.start(now)
+                osc.stop(now + 0.14)
+            } else {
+                osc.type = "sine"
+                osc.frequency.setValueAtTime(880.0, now)
+                gain.gain.setValueAtTime(0.055, now)
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06)
+                osc.start(now)
+                osc.stop(now + 0.065)
+            }
+        } catch (e: Error) {}
+    }
+
+    fun syncQueueStorageKey(compId: String): String {
+        return "wca_scoretake_sync_queue_v1:${compId}"
+    }
+
+    fun persistSyncQueueForComp(compId: String) {
+        if (compId.length == 0) {
+            return
+        }
+        try {
+            val ls: Any = localStorage
+            val key: String = this.syncQueueStorageKey(compId)
+            if (this.syncQueue.value.length == 0) {
+                ls.removeItem(key)
+            } else {
+                ls.setItem(key, JSON.stringify(this.syncQueue.value))
+            }
+        } catch (e: Error) {}
+    }
+
+    fun restoreSyncQueueForCurrentComp() {
+        val comp: Any = this.compVm.selectedCompetition.value
+        if (comp == null || comp.isDemo) {
+            this.syncQueue.value = listOf()
+            this.syncStatus.value = "synced"
+            return
+        }
+        try {
+            val ls: Any = localStorage
+            val raw: Any = ls.getItem(this.syncQueueStorageKey(comp.id))
+            if (raw != null && "${raw}".length > 2) {
+                val parsed: Any = JSON.parse("${raw}")
+                if (parsed != null && parsed.length > 0) {
+                    var restored: List<QueuedSubmission> = listOf()
+                    var i: Int = 0
+                    while (i < parsed.length) {
+                        val item: Any = parsed[i]
+                        var atts: List<LiveAttemptItem> = listOf()
+                        val rawAtts: Any = item["attempts"]
+                        if (rawAtts != null) {
+                            var ai: Int = 0
+                            while (ai < rawAtts.length) {
+                                atts = atts.concat(
+                                    listOf(
+                                        LiveAttemptItem(
+                                            attemptNumber = rawAtts[ai]["attemptNumber"],
+                                            value = rawAtts[ai]["value"]
+                                        )
+                                    )
+                                )
+                                ai = ai + 1
+                            }
+                        }
+                        restored = restored.concat(
+                            listOf(
+                                QueuedSubmission(
+                                    registrationId = item["registrationId"],
+                                    competitorName = "${item["competitorName"]}",
+                                    registrantId = item["registrantId"],
+                                    roundId = "${item["roundId"]}",
+                                    attempts = atts,
+                                    bestPreview = "${item["bestPreview"]}",
+                                    averagePreview = "${item["averagePreview"]}"
+                                )
+                            )
+                        )
+                        i = i + 1
+                    }
+                    this.syncQueue.value = restored
+                    if (restored.length > 0) {
+                        this.syncStatus.value = "retrying"
+                        this.scheduleAutoSyncFlush(800)
+                    }
+                    return
+                }
+            }
+        } catch (e: Error) {}
+        this.syncQueue.value = listOf()
+        this.syncStatus.value = "synced"
+    }
+
+    fun applyOptimisticResultToPayload(
+        regId: Int,
+        items: List<LiveAttemptItem>,
+        bestVal: Int,
+        avgVal: Int
+    ) {
+        val pl: Any = this.compVm.currentRoundPayload.value
+        if (pl == null) {
+            return
+        }
+        val nowIso: String = Date().toISOString()
+        var found: Boolean = false
+        var updatedList: List<LiveResultItem> = listOf()
+        for (r in pl.results) {
+            if (r.registrationId == regId) {
+                found = true
+                updatedList = updatedList.concat(
+                    listOf(
+                        LiveResultItem(
+                            globalPos = r.globalPos,
+                            localPos = r.localPos,
+                            registrationId = r.registrationId,
+                            best = bestVal,
+                            average = avgVal,
+                            singleRecordTag = r.singleRecordTag,
+                            averageRecordTag = r.averageRecordTag,
+                            advancing = r.advancing,
+                            advancingQuestionable = r.advancingQuestionable,
+                            lastAttemptEnteredAt = nowIso,
+                            eventId = pl.eventId,
+                            roundWcifId = pl.id,
+                            attempts = items,
+                            forecastBest = 0,
+                            forecastWorst = 0,
+                            forecastProjected = 0,
+                            hasForecast = false
+                        )
+                    )
+                )
+            } else {
+                updatedList = updatedList.concat(listOf(r))
+            }
+        }
+        if (!found) {
+            updatedList = updatedList.concat(
+                listOf(
+                    LiveResultItem(
+                        globalPos = 0,
+                        localPos = 0,
+                        registrationId = regId,
+                        best = bestVal,
+                        average = avgVal,
+                        singleRecordTag = "",
+                        averageRecordTag = "",
+                        advancing = false,
+                        advancingQuestionable = false,
+                        lastAttemptEnteredAt = nowIso,
+                        eventId = pl.eventId,
+                        roundWcifId = pl.id,
+                        attempts = items,
+                        forecastBest = 0,
+                        forecastWorst = 0,
+                        forecastProjected = 0,
+                        hasForecast = false
+                    )
+                )
+            )
+        }
+        val sorted: List<LiveResultItem> = updatedList.slice().sort { a, b -> compareLiveResults(a, b, pl.format) }
+        var ranked: List<LiveResultItem> = listOf()
+        var idx: Int = 0
+        var prevPos: Int = 0
+        while (idx < sorted.length) {
+            val item: LiveResultItem = sorted[idx]
+            var pos: Int = 0
+            if (item.attempts.length > 0 || item.best != 0) {
+                if (idx > 0 && compareLiveResults(sorted[idx - 1], item, pl.format) == 0) {
+                    pos = prevPos
+                } else {
+                    pos = idx + 1
+                }
+                prevPos = pos
+            }
+            ranked = ranked.concat(
+                listOf(
+                    LiveResultItem(
+                        globalPos = pos,
+                        localPos = pos,
+                        registrationId = item.registrationId,
+                        best = item.best,
+                        average = item.average,
+                        singleRecordTag = item.singleRecordTag,
+                        averageRecordTag = item.averageRecordTag,
+                        advancing = item.advancing,
+                        advancingQuestionable = item.advancingQuestionable,
+                        lastAttemptEnteredAt = item.lastAttemptEnteredAt,
+                        eventId = item.eventId,
+                        roundWcifId = item.roundWcifId,
+                        attempts = item.attempts,
+                        forecastBest = item.forecastBest,
+                        forecastWorst = item.forecastWorst,
+                        forecastProjected = item.forecastProjected,
+                        hasForecast = item.hasForecast
+                    )
+                )
+            )
+            idx = idx + 1
+        }
+        val nextPl: RoundPayload = RoundPayload(
+            id = pl.id,
+            roundId = pl.roundId,
+            format = pl.format,
+            eventId = pl.eventId,
+            timeLimitCentiseconds = pl.timeLimitCentiseconds,
+            cumulativeRoundIds = pl.cumulativeRoundIds,
+            cutoffAttempts = pl.cutoffAttempts,
+            cutoffResult = pl.cutoffResult,
+            linkedRounds = pl.linkedRounds,
+            completedCompetitors = ranked.filter { x -> isResultFinalized(x, pl.format, pl.cutoffAttempts, pl.cutoffResult) }.length,
+            stateHash = "opt-${Date().getTime()}",
+            competitors = pl.competitors,
+            results = ranked
+        )
+        this.compVm.currentRoundPayload.value = nextPl
+        this.compVm.invalidateRoundCache(pl.id)
+        this.compVm.syncRoundProgressFromPayload(nextPl)
+    }
+
+    fun scheduleAutoSyncFlush(delayMs: Int = 1200) {
+        val g: Any = globalThis
+        try {
+            if (this.syncFlushTimerId != null && g.clearTimeout != null) {
+                g.clearTimeout(this.syncFlushTimerId)
+                this.syncFlushTimerId = null
+            }
+            if (g.setTimeout != null) {
+                this.syncFlushTimerId = g.setTimeout({
+                    this.syncFlushTimerId = null
+                    this.flushAutoSyncQueue(false)
+                }, delayMs)
+            }
+        } catch (e: Error) {}
+    }
+
+    fun flushAutoSyncQueue(immediate: Boolean = false) {
+        val comp: Any = this.compVm.selectedCompetition.value
+        if (comp == null || comp.isDemo) {
+            return
+        }
+        val queue: List<QueuedSubmission> = this.syncQueue.value
+        if (queue.length == 0) {
+            this.syncStatus.value = "synced"
+            this.syncErrorDetail.value = ""
+            this.syncRetryAttempts = 0
+            return
+        }
+        if (this.isFlushingAutoSync) {
+            return
+        }
+        if (this.auth.accessToken.value.length == 0) {
+            this.syncStatus.value = "retrying"
+            this.syncErrorDetail.value = "Sign in with WCA to sync ${queue.length} pending scorecard(s)."
+            return
+        }
+        if (!immediate && this.compVm.isRateLimitBackedOff()) {
+            this.syncStatus.value = "retrying"
+            this.scheduleAutoSyncFlush(10000)
+            return
+        }
+        val targetRoundId: String = queue[0].roundId
+        val batchForRound: List<QueuedSubmission> = queue.filter { q -> q.roundId == targetRoundId }
+        this.isFlushingAutoSync = true
+        this.syncStatus.value = "syncing"
+        this.syncErrorDetail.value = ""
+
+        val sendPromise: Any = if (batchForRound.length == 1) submitLiveResult(
+            this.auth.apiEnv.value,
+            this.auth.accessToken.value,
+            comp.id,
+            targetRoundId,
+            batchForRound[0].registrationId,
+            batchForRound[0].attempts
+        ) else batchSubmitLiveResults(
+            this.auth.apiEnv.value,
+            this.auth.accessToken.value,
+            comp.id,
+            targetRoundId,
+            batchForRound
+        )
+
+        sendPromise
+            .then { _ ->
+                this.isFlushingAutoSync = false
+                this.syncRetryAttempts = 0
+                val sentKeys: Any = JSON.parse("{}")
+                for (item in batchForRound) {
+                    sentKeys["${item.roundId}:${item.registrationId}:${JSON.stringify(item.attempts)}"] = true
+                }
+                val remaining: List<QueuedSubmission> = this.syncQueue.value.filter { q ->
+                    !sentKeys.hasOwnProperty("${q.roundId}:${q.registrationId}:${JSON.stringify(q.attempts)}")
+                }
+                this.syncQueue.value = remaining
+                this.persistSyncQueueForComp(comp.id)
+                if (remaining.length > 0) {
+                    this.syncStatus.value = "syncing"
+                    this.scheduleAutoSyncFlush(400)
+                } else {
+                    this.syncStatus.value = "synced"
+                    this.syncErrorDetail.value = ""
+                    this.schedulePostSubmitRoundReload(comp, targetRoundId, 1600)
+                }
+                return null
+            }
+            .catch { err ->
+                this.isFlushingAutoSync = false
+                val errStr: String = "${err}"
+                if (errStr.includes("401")) {
+                    this.auth.handleExpiredToken()
+                    this.auth.authModalOpen.value = true
+                    this.syncStatus.value = "retrying"
+                    this.syncErrorDetail.value = "Session expired — reconnect WCA to sync ${this.syncQueue.value.length} saved card(s)."
+                    this.playFeedbackTone("error")
+                } else {
+                    if (errStr.includes("429")) {
+                        this.compVm.noteWcaRateLimit()
+                    }
+                    this.syncRetryAttempts = this.syncRetryAttempts + 1
+                    val isOffline: Boolean = globalThis["navigator"] != null && globalThis["navigator"].onLine == false
+                    this.syncStatus.value = if (isOffline) "offline" else "retrying"
+                    this.syncErrorDetail.value = if (isOffline) "Offline — ${this.syncQueue.value.length} card(s) saved locally, will auto-sync when online." else "Retrying sync (${this.syncQueue.value.length} saved locally): ${errStr}"
+                    val backoffMs: Int = if (this.syncRetryAttempts == 1) 3000 else if (this.syncRetryAttempts == 2) 6000 else if (this.syncRetryAttempts == 3) 12000 else 20000
+                    this.scheduleAutoSyncFlush(backoffMs)
+                }
+                return null
+            }
+    }
+
+    fun getExistingAttemptsForCompetitor(payload: Any, regId: Int): List<LiveAttemptItem> {
+        if (payload == null) {
+            return listOf()
+        }
+        for (r in payload.results) {
+            if (r.registrationId == regId) {
+                return r.attempts
+            }
+        }
+        return listOf()
+    }
+
+    fun detectPrDeviationWarning(values: List<Int>, eventId: String, compObj: Any): String {
+        if (compObj == null || eventId == "333fm" || eventId == "333mbf") {
+            return ""
+        }
+        val prMap: Any = this.compVm.wcifPrMap.value
+        if (prMap == null) {
+            return ""
+        }
+        val kReg: String = "reg:${compObj.id}"
+        val kBib: String = "bib:${compObj.registrantId}"
+        val kUid: String = "uid:${compObj.userId}"
+        val evMap: Any = if (prMap.hasOwnProperty(kReg)) prMap[kReg] else if (prMap.hasOwnProperty(kBib)) prMap[kBib] else if (prMap.hasOwnProperty(kUid)) prMap[kUid] else null
+        if (evMap == null || !evMap.hasOwnProperty(eventId)) {
+            return ""
+        }
+        val prSingle: Int = evMap[eventId]["single"]
+        if (prSingle <= 0) {
+            return ""
+        }
+        val fastThresh: Int = Math.floor(prSingle * 0.55)
+        val slowThresh: Int = Math.floor(prSingle * 4.5)
+        var i: Int = 0
+        while (i < values.length) {
+            val v: Int = values[i]
+            if (v > 0) {
+                if (prSingle >= 500 && v < fastThresh) {
+                    return "Attempt #${i + 1} (${formatAttemptValue(v, eventId, false)}) is much faster than ${compObj.name}'s WCA PR (${formatAttemptValue(prSingle, eventId, false)}) — check for a missing digit."
+                }
+                if (prSingle >= 300 && v > slowThresh) {
+                    return "Attempt #${i + 1} (${formatAttemptValue(v, eventId, false)}) is >4.5× slower than ${compObj.name}'s WCA PR (${formatAttemptValue(prSingle, eventId, false)}) — check for an extra digit."
+                }
+            }
+            i = i + 1
+        }
+        return ""
+    }
+
+    fun detectConsecutiveDuplicateTip(values: List<Int>, eventId: String): String {
+        if (eventId == "333fm" || eventId == "333mbf") {
+            return ""
+        }
+        var i: Int = 1
+        while (i < values.length) {
+            val prev: Int = values[i - 1]
+            val cur: Int = values[i]
+            if (prev > 0 && cur == prev) {
+                return "Tip: Attempts #${i} and #${i + 1} are identical (${formatAttemptValue(cur, eventId, false)}) — double-check for an accidental repeat."
+            }
+            i = i + 1
+        }
+        return ""
+    }
+
+    fun computeMissingCompetitorsGrouped(payload: Any): List<Any> {
+        if (payload == null || payload.competitors == null) {
+            return listOf()
+        }
+        val resById: Any = JSON.parse("{}")
+        for (r in payload.results) {
+            resById["${r.registrationId}"] = r
+        }
+        val groupMap: Any = this.compVm.currentRoundGroupMap.value
+        val byGroup: Any = JSON.parse("{}")
+        var groupNames: List<String> = listOf()
+        val expected: Int = expectedSolveCount(payload.format)
+
+        for (c in payload.competitors) {
+            val ck: String = "${c.id}"
+            val resObj: Any = if (resById.hasOwnProperty(ck)) resById[ck] else null
+            val done: Boolean = resObj != null && isResultFinalized(resObj, payload.format, payload.cutoffAttempts, payload.cutoffResult)
+            if (!done) {
+                var grp: String = "Unassigned"
+                if (groupMap != null) {
+                    val kReg: String = "reg:${c.id}"
+                    val kBib: String = "bib:${c.registrantId}"
+                    val kUid: String = "uid:${c.userId}"
+                    if (groupMap.hasOwnProperty(kReg)) {
+                        grp = "${groupMap[kReg]}"
+                    } else if (groupMap.hasOwnProperty(kBib)) {
+                        grp = "${groupMap[kBib]}"
+                    } else if (groupMap.hasOwnProperty(kUid)) {
+                        grp = "${groupMap[kUid]}"
+                    }
+                }
+                if (!byGroup.hasOwnProperty(grp)) {
+                    byGroup[grp] = JSON.parse("[]")
+                    groupNames = groupNames.concat(listOf(grp))
+                }
+                val item: Any = JSON.parse("{}")
+                item["competitor"] = c
+                item["enteredCount"] = if (resObj != null) resObj.attempts.length else 0
+                item["expectedCount"] = expected
+                byGroup[grp].push(item)
+            }
+        }
+
+        val sortedGroups: List<String> = groupNames.slice().sort { a, b ->
+            if (a == "Unassigned") { return 1 }
+            if (b == "Unassigned") { return -1 }
+            return a.localeCompare(b)
+        }
+        var out: List<Any> = listOf()
+        for (gn in sortedGroups) {
+            val entry: Any = JSON.parse("{}")
+            entry["groupName"] = gn
+            entry["items"] = byGroup[gn]
+            out = out.concat(listOf(entry))
+        }
+        return out
+    }
+
+    fun undoLastSubmission(): Boolean {
+        val payload: Any = this.compVm.currentRoundPayload.value
+        if (payload == null) {
+            return false
+        }
+        val forRound: List<SubmissionHistoryEntry> = this.submissionHistory.value.filter { h -> h.roundId == payload.id }
+        if (forRound.length == 0) {
+            this.scoretakeFeedback.value = "Nothing to undo in this round yet."
+            this.scoretakeFeedbackIsError.value = false
+            return false
+        }
+        val last: SubmissionHistoryEntry = forRound[forRound.length - 1]
+        this.selectCompetitorForScoretaking(last.registrationId, true)
+        this.populateInputsFromAttemptItems(last.previousAttempts, payload.eventId, payload.format)
+        this.scoretakeFeedback.value = if (last.previousAttempts.length > 0) "Undo ready for #${last.registrantId} ${last.competitorName}: restored previous attempts — press Enter to save." else "Undo ready for #${last.registrantId} ${last.competitorName}: had no prior solves — press Clear or edit."
+        this.scoretakeFeedbackIsError.value = false
+        this.playFeedbackTone("warn")
+        return true
+    }
+
+    fun populateInputsFromAttemptItems(items: List<LiveAttemptItem>, eventId: String, formatId: String) {
+        val count: Int = expectedSolveCount(formatId)
+        val valsByNum: Any = JSON.parse("{}")
+        for (a in items) {
+            valsByNum["${a.attemptNumber}"] = a.value
+        }
+        if (eventId == "333mbf") {
+            var sArr: List<String> = listOf()
+            var aArr: List<String> = listOf()
+            var tArr: List<String> = listOf()
+            var i: Int = 1
+            while (i <= 3) {
+                val k: String = "${i}"
+                val v: Int = if (valsByNum.hasOwnProperty(k)) valsByNum[k] else 0
+                if (v == DNF_VALUE) {
+                    sArr = sArr.concat(listOf("DNF"))
+                    aArr = aArr.concat(listOf(""))
+                    tArr = tArr.concat(listOf(""))
+                } else if (v == DNS_VALUE) {
+                    sArr = sArr.concat(listOf("DNS"))
+                    aArr = aArr.concat(listOf(""))
+                    tArr = tArr.concat(listOf(""))
+                } else if (v > 0) {
+                    val d: Any = decodeMbld(v)
+                    val mins: Int = Math.floor(d.timeSeconds / 60)
+                    val secs: Int = d.timeSeconds % 60
+                    sArr = sArr.concat(listOf("${d.solved}"))
+                    aArr = aArr.concat(listOf("${d.attempted}"))
+                    tArr = tArr.concat(listOf("${mins}:${padTwo(secs)}"))
+                } else {
+                    sArr = sArr.concat(listOf(""))
+                    aArr = aArr.concat(listOf(""))
+                    tArr = tArr.concat(listOf(""))
+                }
+                i = i + 1
+            }
+            this.mbldSolvedInputs.value = sArr
+            this.mbldAttemptedInputs.value = aArr
+            this.mbldTimeInputs.value = tArr
+        } else {
+            var nextInputs: List<String> = listOf()
+            var j: Int = 1
+            while (j <= 5) {
+                val k: String = "${j}"
+                val v: Int = if (j <= count && valsByNum.hasOwnProperty(k)) valsByNum[k] else 0
+                if (v == DNF_VALUE) {
+                    nextInputs = nextInputs.concat(listOf("DNF"))
+                } else if (v == DNS_VALUE) {
+                    nextInputs = nextInputs.concat(listOf("DNS"))
+                } else if (v > 0) {
+                    nextInputs = nextInputs.concat(listOf(if (eventId == "333fm") "${v}" else formatTimedEditableValue(v)))
+                } else {
+                    nextInputs = nextInputs.concat(listOf(""))
+                }
+                j = j + 1
+            }
+            this.attemptInputs.value = nextInputs
+        }
+    }
 
     fun resetForCompetitionChange() {
+        val g: Any = globalThis
+        try {
+            if (this.syncFlushTimerId != null && g.clearTimeout != null) {
+                g.clearTimeout(this.syncFlushTimerId)
+                this.syncFlushTimerId = null
+            }
+        } catch (e: Error) {}
+        this.isFlushingAutoSync = false
+        this.syncRetryAttempts = 0
         this.batchQueue.value = listOf()
+        this.missingPanelOpen.value = false
         this.scoretakeFeedback.value = ""
         this.pendingConfirmPrompt.value = null
         this.pendingDestructiveConfirm.value = null
@@ -106,6 +735,7 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         this.scoretakerSearchQuery.value = ""
         this.scoretakerSearchResults.value = listOf()
         this.adminActionStatus.value = ""
+        this.restoreSyncQueueForCurrentComp()
     }
 
     private var pendingReloadTimerId: Any = null
@@ -662,10 +1292,16 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             isOut = true
             reasons = reasons.concat(listOf(outlierMsg))
         }
+        val prWarnMsg: String = this.detectPrDeviationWarning(values, payload.eventId, compObj)
+        if (prWarnMsg.length > 0) {
+            isOut = true
+            reasons = reasons.concat(listOf(prWarnMsg))
+        }
 
         if (reasons.length == 0) {
             return null
         }
+        this.playFeedbackTone("warn")
         val titleStr: String = if (isRec && isOut) "Confirm Record & Unusual Solve" else if (isRec) "Confirm Potential Official Record" else "Double-Check Unusual Solve"
         return ConfirmPromptInfo(
             title = titleStr,
@@ -707,7 +1343,8 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         compObj: LiveCompetitor,
         attempts: List<LiveAttemptItem>,
         bestVal: Int,
-        avgVal: Int
+        avgVal: Int,
+        previousAttempts: List<LiveAttemptItem> = listOf()
     ) {
         val entry: SubmissionHistoryEntry = SubmissionHistoryEntry(
             roundId = roundId,
@@ -718,7 +1355,8 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             best = bestVal,
             average = avgVal,
             submittedAt = Date().toISOString(),
-            verified = false
+            verified = false,
+            previousAttempts = previousAttempts
         )
         // During Double Check, update in-place preserving original timestamp/position so stack indices never shift!
         if (this.doubleCheckActive.value) {
@@ -738,7 +1376,8 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
                                 best = bestVal,
                                 average = avgVal,
                                 submittedAt = h.submittedAt,
-                                verified = h.verified
+                                verified = h.verified,
+                                previousAttempts = h.previousAttempts
                             )
                         )
                     )
@@ -1034,24 +1673,22 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
         }
 
         val compObj: Any = this.compVm.findCompInPayload(payload, regId)
+        val prevAttempts: List<LiveAttemptItem> = this.getExistingAttemptsForCompetitor(payload, regId)
         val bestVal: Int = computeBest(values)
         val avgVal: Int = computeAverage(values, payload.format, payload.eventId)
         val inDoubleCheck: Boolean = this.doubleCheckActive.value
 
-        this.isSubmittingResult.value = true
-        this.scoretakeFeedback.value = "Submitting via ILR POST /live/rounds/${payload.id}..."
-        this.scoretakeFeedbackIsError.value = false
-
         if (comp.isDemo) {
             demoSandbox.updateDemoResult(payload.id, regId, items)
             if (compObj != null) {
-                this.recordSubmissionHistoryEntry(payload.id, compObj, items, bestVal, avgVal)
+                this.recordSubmissionHistoryEntry(payload.id, compObj, items, bestVal, avgVal, prevAttempts)
             }
             this.compVm.loadRoundData(comp, payload.id, true)
             this.compVm.compPodiums.value = demoSandbox.getPodiums()
             this.scoretakeFeedback.value = if (compObj != null) "Saved #${compObj.registrantId} ${compObj.name}!" else "Saved to Demo Sandbox!"
             this.scoretakeFeedbackIsError.value = false
             this.isSubmittingResult.value = false
+            this.playFeedbackTone("save")
             if (!inDoubleCheck) {
                 this.scoretakeRegId.value = 0
                 this.scoretakeCompFilter.value = ""
@@ -1061,15 +1698,55 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             return
         }
 
-        val g: Any = globalThis
+        // Zero-Wait Instant Auto-Sync mode: save optimistically in 0ms, persist offline, flush in background via /batch!
+        if (this.autoSyncEnabled.value && compObj != null) {
+            this.applyOptimisticResultToPayload(regId, items, bestVal, avgVal)
+            this.recordSubmissionHistoryEntry(payload.id, compObj, items, bestVal, avgVal, prevAttempts)
+            val bestStr: String = formatAttemptValue(bestVal, payload.eventId, false)
+            val avgStr: String = formatAttemptValue(avgVal, payload.eventId, true)
+            val queued: QueuedSubmission = QueuedSubmission(
+                registrationId = regId,
+                competitorName = compObj.name,
+                registrantId = compObj.registrantId,
+                roundId = payload.id,
+                attempts = items,
+                bestPreview = bestStr,
+                averagePreview = avgStr
+            )
+            val dedupedQueue: List<QueuedSubmission> = this.syncQueue.value.filter { q ->
+                !(q.registrationId == regId && q.roundId == payload.id)
+            }
+            this.syncQueue.value = dedupedQueue.concat(listOf(queued))
+            this.persistSyncQueueForComp(comp.id)
+            this.syncStatus.value = "syncing"
+            this.scoretakeFeedback.value = "Saved #${compObj.registrantId} ${compObj.name} (syncing…)"
+            this.scoretakeFeedbackIsError.value = false
+            this.isSubmittingResult.value = false
+            this.playFeedbackTone("save")
+            if (!inDoubleCheck) {
+                this.scoretakeRegId.value = 0
+                this.scoretakeCompFilter.value = ""
+                this.resetAttemptInputs()
+                this.focusElementById("scoretake-comp-search")
+            }
+            this.scheduleAutoSyncFlush(1200)
+            return
+        }
+
+        this.isSubmittingResult.value = true
+        this.scoretakeFeedback.value = "Submitting via ILR POST /live/rounds/${payload.id}..."
+        this.scoretakeFeedbackIsError.value = false
+
         submitLiveResult(this.auth.apiEnv.value, this.auth.accessToken.value, comp.id, payload.id, regId, items)
             .then { ok ->
+                this.compVm.invalidateRoundCache(payload.id)
                 if (compObj != null) {
-                    this.recordSubmissionHistoryEntry(payload.id, compObj, items, bestVal, avgVal)
+                    this.recordSubmissionHistoryEntry(payload.id, compObj, items, bestVal, avgVal, prevAttempts)
                 }
                 this.scoretakeFeedback.value = if (compObj != null) "Submitted #${compObj.registrantId} ${compObj.name}!" else "Accepted (202) by ILR API!"
                 this.scoretakeFeedbackIsError.value = false
                 this.isSubmittingResult.value = false
+                this.playFeedbackTone("save")
                 if (!inDoubleCheck) {
                     this.scoretakeRegId.value = 0
                     this.scoretakeCompFilter.value = ""
@@ -1080,13 +1757,14 @@ class ScoretakerViewModel(val auth: AuthViewModel, val compVm: CompetitionViewMo
             }
             .catch { err ->
                 this.isSubmittingResult.value = false
+                this.playFeedbackTone("error")
                 if ("${err}".includes("401")) {
                     this.auth.handleExpiredToken()
                     this.auth.authModalOpen.value = true
                     this.scoretakeFeedback.value = "WCA session expired — please reconnect with WCA to submit."
                 } else if ("${err}".includes("429")) {
                     this.compVm.noteWcaRateLimit()
-                    this.scoretakeFeedback.value = "WCA API rate limit reached (HTTP 429). Wait a few seconds and retry, or enable Batch Mode to submit multiple scorecards in one request."
+                    this.scoretakeFeedback.value = "WCA API rate limit reached (HTTP 429). Wait a few seconds and retry, or enable Instant Sync / Batch Mode."
                 } else {
                     this.scoretakeFeedback.value = "ILR API error: ${err}"
                 }
