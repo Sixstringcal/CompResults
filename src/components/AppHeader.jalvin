@@ -1,4 +1,5 @@
 import @jalvin/runtime.jalvinCreateElement
+import @jalvin/runtime.listOf
 import @jalvin/ui.Box
 import @jalvin/ui.Row
 import @jalvin/ui.Column
@@ -136,7 +137,7 @@ component fun HeaderBellButton(
     dotSt["backgroundColor"] = "#4ADE80"
     dotSt["border"] = "1.5px solid #0D47A1"
     dotProps["style"] = dotSt
-    return jalvinCreateElement("button", props, listOf(imgNode, jalvinCreateElement("span", dotProps)))
+    return jalvinCreateElement("button", props, imgNode, jalvinCreateElement("span", dotProps))
 }
 
 component fun AppHeader(

@@ -1187,6 +1187,10 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                     assertEqual(decodedVapid.length, 65, "VAPID public key decodes to 65-byte P-256 point")
                     assertEqual(decodedVapid[0], 4, "Uncompressed P-256 key starts with 0x04")
 
+                    // Static guard: any src/*.jalvin file calling listOf(...) must import @jalvin/runtime.listOf
+                    val appHdrSrc: String = "${fs.readFileSync(path.join(root, "src", "components", "AppHeader.jalvin"), "utf8")}"
+                    assertOk(!appHdrSrc.includes("listOf(") || appHdrSrc.includes("import @jalvin/runtime.listOf"), "AppHeader must import listOf if calling it")
+
                     // Mock clean localStorage to test one-time bottom banner persistence
                     val store: Any = JSON.parse("{}")
                     val fakeLs: Any = JSON.parse("{}")
