@@ -8,6 +8,24 @@ if (!fs.existsSync(distIndexPath)) {
   process.exit(0);
 }
 
+// Copy public static assets (sw.js, manifest.webmanifest, icons/*.png) into dist/
+const publicDir = path.join(root, "public");
+if (fs.existsSync(publicDir)) {
+  const copyDirRecursive = (src, dst) => {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+      const srcPath = path.join(src, entry.name);
+      const dstPath = path.join(dst, entry.name);
+      if (entry.isDirectory()) {
+        copyDirRecursive(srcPath, dstPath);
+      } else {
+        fs.copyFileSync(srcPath, dstPath);
+      }
+    }
+  };
+  copyDirRecursive(publicDir, distDir);
+}
+
 // Copy crisp 4:3 SVG country flags from flag-icons into dist/flags/ (works offline & on GitHub Pages)
 const flagSrcDir = path.join(root, "node_modules", "flag-icons", "flags", "4x3");
 if (fs.existsSync(flagSrcDir)) {
@@ -57,6 +75,9 @@ if (!html.includes('id="compresults-favicon"')) {
     '<link rel="preconnect" href="https://compresults-wca-oauth.compresults.workers.dev" crossorigin />',
     '<link rel="preconnect" href="https://www.worldcubeassociation.org" crossorigin />',
     '<link rel="preconnect" href="https://live.worldcubeassociation.org" crossorigin />',
+    '<link rel="manifest" href="./manifest.webmanifest" />',
+    '<link rel="apple-touch-icon" href="./icons/icon-192.png" />',
+    '<meta name="theme-color" content="#1565C0" />',
   ].join("");
   const favTag = `${preconnectTags}<link id="compresults-favicon" rel="icon" type="image/svg+xml" href="${faviconHref}" />`;
   html = html.includes("</head>") ? html.replace("</head>", `${favTag}</head>`) : `${favTag}${html}`;

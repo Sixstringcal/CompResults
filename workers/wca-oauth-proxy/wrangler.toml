@@ -2,9 +2,18 @@ name = "compresults-wca-oauth"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
 
+[[kv_namespaces]]
+binding = "ALERTS_KV"
+id = "1b97c6a62608435e87ff083b26880f14"
+
+[triggers]
+crons = ["*/2 * * * *"]
+
 [vars]
-# Comma-separated browser origins allowed to call /oauth/exchange and /oauth/refresh
+# Comma-separated browser origins allowed to call /oauth/exchange, /oauth/refresh, and /push/*
 ALLOWED_ORIGINS = "https://results.calvinnielson.com,http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:5173"
+VAPID_PUBLIC_KEY = "BFf5n0PgCG23344aBijxhE6R2YBOZ_9z8B4F6nW_I1VP2DFBiECsYNpvMnbmEEDJfcQuYLuqrhZs4MHU5iMKQGo"
+VAPID_SUBJECT = "mailto:alerts@calvinnielson.com"
 
 # Set your public WCA OAuth Application UID (Client ID) here or via `wrangler secret put WCA_CLIENT_ID`
 # WCA_CLIENT_ID = "your-wca-oauth-client-id"
@@ -12,6 +21,7 @@ ALLOWED_ORIGINS = "https://results.calvinnielson.com,http://localhost:3000,http:
 # Secrets (NEVER commit these — upload with `npx wrangler secret put`):
 #   npx wrangler secret put WCA_CLIENT_ID
 #   npx wrangler secret put WCA_CLIENT_SECRET
+#   npx wrangler secret put VAPID_PRIVATE_KEY
 # Optional staging secrets:
 #   npx wrangler secret put WCA_STAGING_CLIENT_ID
 #   npx wrangler secret put WCA_STAGING_CLIENT_SECRET

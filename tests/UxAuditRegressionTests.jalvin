@@ -8,6 +8,9 @@ import tests.TestHarness.runSequential
 import src.models.WcaModels.CompetitionSummary
 import src.models.WcaModels.LiveCompetitor
 import src.models.WcaModels.RoundInfo
+import src.models.WcaModels.NewResultHighlight
+import src.viewmodels.AlertsViewModel.alertRuleMatchesHighlight
+import src.viewmodels.AlertsViewModel.BANNER_SEEN_STORAGE_KEY
 import src.utils.WcaEvents.filterCompetitorsDirectory
 import src.utils.WcaEvents.projectorTotalPages
 import src.utils.WcaEvents.projectorClampPage
@@ -1159,6 +1162,91 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                     }.catch { err ->
                         g["fetch"] = origFetch
                         throw err
+                    }
+                }
+            },
+            {
+                runner.testSync("Record Alerts: one-time bottom banner, stacked rules, WCA hierarchy matching, in-app live toast, and consistent PWA icons") {
+                    val g: Any = globalThis
+                    val fs: Any = g["__testFs"]
+                    val path: Any = g["__testPath"]
+                    val root: String = "${g["__testRoot"]}"
+
+                    // Verify SW, manifest, and PNG icons exist with consistent CompResults icon paths
+                    val swSrc: String = "${fs.readFileSync(path.join(root, "public", "sw.js"), "utf8")}"
+                    assertOk(swSrc.includes("./icons/icon-192.png"), "Service worker must always use consistent PNG icon")
+                    assertOk(swSrc.includes("./icons/badge-96.png"), "Service worker must include monochrome badge PNG")
+                    assertOk(fs.existsSync(path.join(root, "public", "icons", "icon-192.png")), "192x192 PNG icon exists")
+                    assertOk(fs.existsSync(path.join(root, "public", "icons", "icon-512.png")), "512x512 PNG icon exists")
+                    assertOk(fs.existsSync(path.join(root, "public", "manifest.webmanifest")), "PWA manifest exists")
+
+                    // Mock clean localStorage to test one-time bottom banner persistence
+                    val store: Any = JSON.parse("{}")
+                    val fakeLs: Any = JSON.parse("{}")
+                    fakeLs["getItem"] = { k ->
+                        if (store.hasOwnProperty("${k}")) {
+                            return store["${k}"]
+                        }
+                        return null
+                    }
+                    fakeLs["setItem"] = { k, v -> store["${k}"] = "${v}" }
+                    fakeLs["removeItem"] = { k -> store["${k}"] = null }
+                    val origLs: Any = g["localStorage"]
+                    g["localStorage"] = fakeLs
+
+                    try {
+                        val vm1: AppViewModel = AppViewModel()
+                        vm1.alerts.loadSavedAlertState()
+                        assertEqual(vm1.alerts.bannerDismissed.value, false, "First-time visitor sees bottom alerts banner")
+
+                        // Dismissing once persists flag so reload NEVER shows banner again
+                        vm1.alerts.dismissBannerForever()
+                        assertEqual(vm1.alerts.bannerDismissed.value, true)
+                        assertEqual("${store[BANNER_SEEN_STORAGE_KEY]}", "1")
+
+                        val vm2: AppViewModel = AppViewModel()
+                        vm2.alerts.loadSavedAlertState()
+                        assertEqual(vm2.alerts.bannerDismissed.value, true, "Reload never shows banner more than once")
+
+                        // Stacked rules + deduplication + removal
+                        assertEqual(vm2.alerts.addRule("WR", "WORLD", listOf(), "both"), true)
+                        assertEqual(vm2.alerts.addRule("WR", "WORLD", listOf(), "both"), false, "Duplicate rule ignored")
+                        assertEqual(vm2.alerts.addRule("NR", "US", listOf("333fm"), "average"), true)
+                        assertEqual(vm2.alerts.rules.value.length, 2)
+
+                        // WCA hierarchy matching: US NR FMC average matches a US WR FMC average!
+                        val cMap: Any = JSON.parse("{\"US\":\"_North America\",\"PL\":\"_Europe\"}")
+                        val usWrFmc: NewResultHighlight = NewResultHighlight(
+                            competitionId = "FMC2026", competitionName = "FMC 2026",
+                            eventId = "333fm", roundId = "333fm-r1", format = "m",
+                            competitorName = "Calvin Nielson", countryIso2 = "US", wcaId = "2018NIEL01",
+                            registrationId = 1, best = 19, average = 2033,
+                            singleRecordTag = "", averageRecordTag = "WR",
+                            enteredAt = "2026-12-20T00:00:00Z", kind = "record", source = "ilr"
+                        )
+                        val plCrFto: NewResultHighlight = NewResultHighlight(
+                            competitionId = "Warsaw2027", competitionName = "Warsaw 2027",
+                            eventId = "fto", roundId = "fto-r1", format = "a",
+                            competitorName = "Tymon", countryIso2 = "PL", wcaId = "2016KOLA02",
+                            registrationId = 2, best = 1104, average = 1350,
+                            singleRecordTag = "CR", averageRecordTag = "",
+                            enteredAt = "2026-12-20T00:00:00Z", kind = "record", source = "wca_live"
+                        )
+                        assertEqual(alertRuleMatchesHighlight(vm2.alerts.rules.value[1], usWrFmc, cMap), true, "US NR rule matches US WR")
+                        assertEqual(alertRuleMatchesHighlight(vm2.alerts.rules.value[0], plCrFto, cMap), false, "WR rule ignores CR")
+
+                        // Live in-app toast: first seed stays quiet, new matching record triggers toast
+                        vm2.alerts.alertsEnabled.value = true
+                        vm2.alerts.checkHighlightsForInAppAlerts(listOf(plCrFto), cMap)
+                        assertEqual(vm2.alerts.liveToastRecord.value, null, "Initial highlight seed must not spam toast")
+                        vm2.alerts.checkHighlightsForInAppAlerts(listOf(plCrFto, usWrFmc), cMap)
+                        assertOk(vm2.alerts.liveToastRecord.value != null, "Brand-new matching record shows in-app toast")
+                        assertEqual("${vm2.alerts.liveToastRecord.value["tag"]}", "WR")
+                        assertEqual("${vm2.alerts.liveToastRecord.value["competitionId"]}", "FMC2026")
+                        vm2.alerts.dismissLiveToast()
+                        assertEqual(vm2.alerts.liveToastRecord.value, null)
+                    } finally {
+                        g["localStorage"] = origLs
                     }
                 }
             }

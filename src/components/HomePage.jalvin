@@ -410,7 +410,8 @@ component fun HomePage(
     onShowMorePast: () -> Unit,
     onRefresh: () -> Unit,
     onOpenComp: (CompetitionSummary) -> Unit,
-    onOpenHighlight: (NewResultHighlight) -> Unit
+    onOpenHighlight: (NewResultHighlight) -> Unit,
+    onOpenAlerts: () -> Unit = {}
 ) {
     val filteredInProg: List<CompetitionSummary> = filterCompetitions(inProgressComps, compSearchQuery, platformFilter, locale)
     val filteredPast: List<CompetitionSummary> = filterCompetitions(pastComps, compSearchQuery, platformFilter, locale)
@@ -675,20 +676,38 @@ component fun HomePage(
                     color = "#212121",
                     modifier = Modifier.Default.fontWeight(500).fontSize(18)
                 )
-                Button(
-                    onClick = onRefresh,
-                    variant = "text",
-                    modifier = Modifier.padding("4px 8px").borderRadius(4).cursor("pointer")
-                ) {
-                    if (isLoadingHome || isRevalidatingHome || isLoadingHighlights) {
-                        InlineSpinner(size = 13, color = "var(--accent, #1565C0)")
-                    } else {
+                Row(spacing = 6, verticalAlignment = "center") {
+                    Button(
+                        onClick = onOpenAlerts,
+                        variant = "text",
+                        modifier = Modifier
+                            .padding("4px 9px")
+                            .borderRadius(4)
+                            .background("var(--accent-soft, #E3F2FD)")
+                            .cursor("pointer")
+                    ) {
                         Text(
-                            text = tr(locale, "refresh"),
+                            text = "🔔 ${tr(locale, "alerts")}",
                             style = TextStyle.labelSmall,
-                            color = "#1565C0",
-                            modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            color = "var(--accent, #1565C0)",
+                            modifier = Modifier.Default.fontWeight(600).fontSize(12)
                         )
+                    }
+                    Button(
+                        onClick = onRefresh,
+                        variant = "text",
+                        modifier = Modifier.padding("4px 8px").borderRadius(4).cursor("pointer")
+                    ) {
+                        if (isLoadingHome || isRevalidatingHome || isLoadingHighlights) {
+                            InlineSpinner(size = 13, color = "var(--accent, #1565C0)")
+                        } else {
+                            Text(
+                                text = tr(locale, "refresh"),
+                                style = TextStyle.labelSmall,
+                                color = "#1565C0",
+                                modifier = Modifier.Default.fontWeight(500).fontSize(13)
+                            )
+                        }
                     }
                 }
             }

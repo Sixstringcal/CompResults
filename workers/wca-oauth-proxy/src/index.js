@@ -1,3 +1,11 @@
+import { sendWebPushNotification } from "./webpush.js";
+import {
+  subscriptionIdForEndpoint,
+  sanitizeSubscription,
+  sanitizeRules,
+  runAlertsCron,
+} from "./alerts.js";
+
 const DEFAULT_ALLOWED_ORIGINS = [
   "https://results.calvinnielson.com",
   "http://localhost:3000",
@@ -322,6 +330,7 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch, ctx = 
         configured: Boolean((env.WCA_CLIENT_ID || "").trim() && (env.WCA_CLIENT_SECRET || "").trim()),
         cubingChinaProxy: true,
         homeBootstrap: true,
+        pushAlerts: Boolean((env.VAPID_PUBLIC_KEY || "").trim() && (env.VAPID_PRIVATE_KEY || "").trim() && env.ALERTS_KV),
       },
       200,
       corsHeaders
@@ -774,6 +783,133 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch, ctx = 
     return jsonResponse({ error: "not_found" }, 404, corsHeaders);
   }
 
+  // Web Push Record Alert endpoints
+  if (request.method === "GET" && url.pathname === "/push/vapid-public-key") {
+    if (!isAllowed) {
+      return jsonResponse(
+        { error: "forbidden_origin", error_description: "Origin is missing or not in ALLOWED_ORIGINS." },
+        403,
+        corsHeaders
+      );
+    }
+    const pubKey = (env.VAPID_PUBLIC_KEY || "").trim();
+    const configured = Boolean(pubKey && (env.VAPID_PRIVATE_KEY || "").trim() && env.ALERTS_KV);
+    return jsonResponse(
+      { ok: true, publicKey: pubKey, configured },
+      200,
+      corsHeaders,
+      "public, max-age=3600"
+    );
+  }
+
+  if (request.method === "POST" && url.pathname.startsWith("/push/")) {
+    if (!isAllowed) {
+      return jsonResponse(
+        { error: "forbidden_origin", error_description: "Origin is missing or not in ALLOWED_ORIGINS." },
+        403,
+        corsHeaders
+      );
+    }
+    const pushContentLen = Number(request.headers.get("Content-Length") || "0");
+    if (Number.isFinite(pushContentLen) && pushContentLen > 16384) {
+      return jsonResponse({ error: "payload_too_large" }, 413, corsHeaders);
+    }
+    let pushBody;
+    try {
+      const raw = await request.text();
+      if (raw.length > 16384) {
+        return jsonResponse({ error: "payload_too_large" }, 413, corsHeaders);
+      }
+      pushBody = JSON.parse(raw);
+    } catch {
+      return jsonResponse({ error: "invalid_json", error_description: "Expected JSON body." }, 400, corsHeaders);
+    }
+
+    if (url.pathname === "/push/subscribe") {
+      if (!env.ALERTS_KV) {
+        return jsonResponse({ error: "alerts_not_configured", error_description: "ALERTS_KV binding missing." }, 503, corsHeaders);
+      }
+      const subscription = sanitizeSubscription(pushBody?.subscription);
+      if (!subscription) {
+        return jsonResponse({ error: "invalid_subscription", error_description: "Valid HTTPS PushSubscription required." }, 400, corsHeaders);
+      }
+      const rules = sanitizeRules(pushBody?.rules);
+      const paused = Boolean(pushBody?.paused);
+      const subId = await subscriptionIdForEndpoint(subscription.endpoint);
+      await env.ALERTS_KV.put(
+        `sub:${subId}`,
+        JSON.stringify({
+          id: subId,
+          subscription,
+          rules,
+          paused,
+          updatedAt: Date.now(),
+        })
+      );
+      return jsonResponse({ ok: true, id: subId, ruleCount: rules.length, paused }, 200, corsHeaders);
+    }
+
+    if (url.pathname === "/push/unsubscribe") {
+      if (!env.ALERTS_KV) {
+        return jsonResponse({ error: "alerts_not_configured" }, 503, corsHeaders);
+      }
+      const endpoint = typeof pushBody?.endpoint === "string"
+        ? pushBody.endpoint.trim()
+        : typeof pushBody?.subscription?.endpoint === "string"
+          ? pushBody.subscription.endpoint.trim()
+          : "";
+      if (!endpoint) {
+        return jsonResponse({ error: "invalid_request", error_description: "Missing subscription endpoint." }, 400, corsHeaders);
+      }
+      const subId = await subscriptionIdForEndpoint(endpoint);
+      await env.ALERTS_KV.delete(`sub:${subId}`);
+      return jsonResponse({ ok: true, id: subId }, 200, corsHeaders);
+    }
+
+    if (url.pathname === "/push/test") {
+      const vapidPublic = (env.VAPID_PUBLIC_KEY || "").trim();
+      const vapidPrivate = (env.VAPID_PRIVATE_KEY || "").trim();
+      if (!vapidPublic || !vapidPrivate) {
+        return jsonResponse({ error: "alerts_not_configured", error_description: "VAPID keys missing on Worker." }, 503, corsHeaders);
+      }
+      const subscription = sanitizeSubscription(pushBody?.subscription);
+      if (!subscription) {
+        return jsonResponse({ error: "invalid_subscription", error_description: "Valid HTTPS PushSubscription required." }, 400, corsHeaders);
+      }
+      try {
+        const res = await sendWebPushNotification(
+          fetchImpl,
+          subscription,
+          {
+            title: "🔴 CompResults Alerts Active!",
+            body: "Test alert succeeded — you'll be notified right away when matching records are set.",
+            url: "./",
+            tag: "compresults-test-alert",
+            icon: "./icons/icon-192.png",
+            badge: "./icons/badge-96.png",
+          },
+          {
+            publicKey: vapidPublic,
+            privateKey: vapidPrivate,
+            subject: (env.VAPID_SUBJECT || "mailto:alerts@calvinnielson.com").trim(),
+          }
+        );
+        if (!res.ok) {
+          return jsonResponse(
+            { ok: false, error: "push_delivery_failed", status: res.status, expired: res.expired, detail: res.error },
+            res.expired ? 410 : 502,
+            corsHeaders
+          );
+        }
+        return jsonResponse({ ok: true, status: res.status }, 200, corsHeaders);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: "push_error", error_description: String(err?.message || err) }, 500, corsHeaders);
+      }
+    }
+
+    return jsonResponse({ error: "not_found" }, 404, corsHeaders);
+  }
+
   if (request.method !== "POST") {
     return jsonResponse({ error: "method_not_allowed" }, 405, corsHeaders);
   }
@@ -893,5 +1029,13 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch, ctx = 
 export default {
   async fetch(request, env, ctx) {
     return handleRequest(request, env, fetch, ctx);
+  },
+  async scheduled(event, env, ctx) {
+    const task = runAlertsCron(env, fetch);
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(task);
+    } else {
+      await task;
+    }
   },
 };

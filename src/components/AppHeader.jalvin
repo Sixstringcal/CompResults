@@ -84,6 +84,61 @@ component fun HeaderLangTrigger(
     return jalvinCreateElement("button", props, "${locale.toUpperCase()} ▾")
 }
 
+fun bellIconDataUri(): String {
+    val svg: String = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='#FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9'/><path d='M13.73 21a2 2 0 0 1-3.46 0'/></svg>"
+    return "data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"
+}
+
+component fun HeaderBellButton(
+    alertsActive: Boolean,
+    onClick: () -> Unit
+) {
+    val props: Any = JSON.parse("{}")
+    props["type"] = "button"
+    props["aria-label"] = if (alertsActive) "Record alerts (active)" else "Record alerts"
+    props["title"] = if (alertsActive) "Record alerts (active)" else "Record alerts"
+    props["onClick"] = { e -> onClick() }
+    val st: Any = JSON.parse("{}")
+    st["position"] = "relative"
+    st["padding"] = "6px 8px"
+    st["borderRadius"] = "4px"
+    st["backgroundColor"] = if (alertsActive) "rgba(255,255,255,0.18)" else "rgba(255,255,255,0.1)"
+    st["cursor"] = "pointer"
+    st["display"] = "inline-flex"
+    st["alignItems"] = "center"
+    st["justifyContent"] = "center"
+    st["flexShrink"] = "0"
+    props["style"] = st
+
+    val imgProps: Any = JSON.parse("{}")
+    imgProps["src"] = bellIconDataUri()
+    imgProps["alt"] = ""
+    imgProps["aria-hidden"] = "true"
+    val imgSt: Any = JSON.parse("{}")
+    imgSt["width"] = "16px"
+    imgSt["height"] = "16px"
+    imgSt["display"] = "block"
+    imgProps["style"] = imgSt
+    val imgNode: Any = jalvinCreateElement("img", imgProps)
+
+    if (!alertsActive) {
+        return jalvinCreateElement("button", props, imgNode)
+    }
+
+    val dotProps: Any = JSON.parse("{}")
+    val dotSt: Any = JSON.parse("{}")
+    dotSt["position"] = "absolute"
+    dotSt["top"] = "3px"
+    dotSt["right"] = "3px"
+    dotSt["width"] = "7px"
+    dotSt["height"] = "7px"
+    dotSt["borderRadius"] = "999px"
+    dotSt["backgroundColor"] = "#4ADE80"
+    dotSt["border"] = "1.5px solid #0D47A1"
+    dotProps["style"] = dotSt
+    return jalvinCreateElement("button", props, listOf(imgNode, jalvinCreateElement("span", dotProps)))
+}
+
 component fun AppHeader(
     currentView: String,
     apiEnv: String,
@@ -93,8 +148,10 @@ component fun AppHeader(
     theme: String,
     locale: String,
     langMenuOpen: Boolean,
+    alertsActive: Boolean = false,
     onGoHome: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenAlerts: () -> Unit = {},
     onToggleTheme: () -> Unit,
     onToggleLangMenu: () -> Unit,
     onSelectLocale: (String) -> Unit
@@ -258,6 +315,11 @@ component fun AppHeader(
                         }
                     }
                 }
+
+                HeaderBellButton(
+                    alertsActive = alertsActive,
+                    onClick = onOpenAlerts
+                )
 
                 HeaderIconButton(
                     ariaLabel = if (theme == "dark") tr(locale, "light_mode") else tr(locale, "dark_mode"),

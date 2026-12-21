@@ -16,9 +16,13 @@ import src.viewmodels.AppViewModel.appViewModel
 import src.viewmodels.AuthViewModel.AuthViewModel
 import src.viewmodels.HomeViewModel.HomeViewModel
 import src.viewmodels.CompetitionViewModel.CompetitionViewModel
+import src.viewmodels.AlertsViewModel.AlertsViewModel
 import src.components.AppHeader.AppHeader
 import src.components.AuthModal.AuthModal
 import src.components.LegalModal.LegalModal
+import src.components.AlertsModal.AlertsModal
+import src.components.AlertsModal.RecordAlertsBanner
+import src.components.AlertsModal.LiveRecordToast
 import src.components.HomePage.HomePage
 import src.components.CompetitionPage.CompetitionPage
 import src.utils.WcaEvents.COMPRESULTS_LOGO_DATA_URI
@@ -956,6 +960,7 @@ component fun CompResultsApp() {
     val authVm: AuthViewModel = viewModel("auth") { appViewModel.auth }
     val homeVm: HomeViewModel = viewModel("home") { appViewModel.home }
     val compVm: CompetitionViewModel = viewModel("competition") { appViewModel.competition }
+    val alertsVm: AlertsViewModel = viewModel("alerts") { appViewModel.alerts }
 
     val theme: String = collectAsState(authVm.theme)
     val locale: String = collectAsState(authVm.locale)
@@ -968,6 +973,16 @@ component fun CompResultsApp() {
 
     val currentView: String = collectAsState(compVm.currentView)
     val selectedCompetition: Any = collectAsState(compVm.selectedCompetition)
+    val competitionTab: String = collectAsState(compVm.competitionTab)
+    val projectorMode: Boolean = collectAsState(compVm.projectorMode)
+
+    val alertsModalOpen: Boolean = collectAsState(alertsVm.alertsModalOpen)
+    val bannerDismissed: Boolean = collectAsState(alertsVm.bannerDismissed)
+    val alertsEnabled: Boolean = collectAsState(alertsVm.alertsEnabled)
+    val alertsPaused: Boolean = collectAsState(alertsVm.alertsPaused)
+    val liveToastRecord: Any = collectAsState(alertsVm.liveToastRecord)
+    val alertsActiveDot: Boolean = alertsEnabled && !alertsPaused
+    val showAlertsBanner: Boolean = !bannerDismissed && !alertsModalOpen && !projectorMode && !(currentView == "competition" && competitionTab == "scoretake")
 
     val isLoadingHome: Boolean = collectAsState(homeVm.isLoadingHome)
     val isRevalidatingHome: Boolean = collectAsState(homeVm.isRevalidatingHome)
@@ -1003,8 +1018,10 @@ component fun CompResultsApp() {
             theme = theme,
             locale = locale,
             langMenuOpen = langMenuOpen,
+            alertsActive = alertsActiveDot,
             onGoHome = { compVm.navigateHome() },
             onOpenAuth = { authVm.authModalOpen.value = true },
+            onOpenAlerts = { alertsVm.openAlertsModal() },
             onToggleTheme = { authVm.toggleTheme() },
             onToggleLangMenu = { authVm.langMenuOpen.value = !authVm.langMenuOpen.value },
             onSelectLocale = { loc ->
@@ -1058,14 +1075,29 @@ component fun CompResultsApp() {
                         onShowMorePast = { homeVm.pastVisibleLimit.value = homeVm.pastVisibleLimit.value + 60 },
                         onRefresh = { homeVm.loadHomeData() },
                         onOpenComp = { c -> compVm.openCompetition(c, "", "results") },
-                        onOpenHighlight = { h -> compVm.openCompetitionById(h.competitionId, h.roundId, "results") }
+                        onOpenHighlight = { h -> compVm.openCompetitionById(h.competitionId, h.roundId, "results") },
+                        onOpenAlerts = { alertsVm.openAlertsModal() }
                     )
                 }
             }
 
             AppFooter(onOpenLegal = { authVm.legalModalOpen.value = true })
 
+            RecordAlertsBanner(
+                visible = showAlertsBanner,
+                onSetupClick = { alertsVm.openAlertsModal() },
+                onDismiss = { alertsVm.dismissBannerForever() }
+            )
+
+            LiveRecordToast(
+                toast = liveToastRecord,
+                onOpenRecord = { cId, rId -> compVm.openCompetitionById(cId, rId, "results") },
+                onDismiss = { alertsVm.dismissLiveToast() }
+            )
+
             AuthModal()
+
+            AlertsModal()
 
             LegalModal(
                 isOpen = legalModalOpen,

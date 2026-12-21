@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleRequest } from "../src/index.js";
+import {
+  generateVapidKeyPair,
+  buildVapidAuthHeader,
+  encryptWebPushPayload,
+  base64UrlEncode,
+  base64UrlDecode,
+} from "../src/webpush.js";
+import {
+  recordMatchesRule,
+  buildRecordPushPayload,
+  runAlertsCron,
+} from "../src/alerts.js";
 
 const TEST_ENV = {
   WCA_CLIENT_ID: "test-client-id",
@@ -511,4 +523,298 @@ test("GET /home/bootstrap and /home/records-snapshot aggregate & slim upstream p
   assert.equal(snap.records.world_records["333"].single, 305);
   assert.equal(snap.countries[0].iso2, "US");
   assert.equal(snap.countries[0].extra, undefined);
+});
+
+function createMockKv() {
+  const store = new Map();
+  return {
+    store,
+    async get(key, type) {
+      if (!store.has(key)) return null;
+      const val = store.get(key);
+      return type === "json" ? JSON.parse(val) : val;
+    },
+    async put(key, value) {
+      store.set(key, String(value));
+    },
+    async delete(key) {
+      store.delete(key);
+    },
+    async list({ prefix = "" } = {}) {
+      const keys = [];
+      for (const k of store.keys()) {
+        if (k.startsWith(prefix)) keys.push({ name: k });
+      }
+      return { keys, list_complete: true };
+    },
+  };
+}
+
+test("Web Push RFC 8291 encryption and VAPID ES256 JWT verify cleanly", async () => {
+  const vapid = await generateVapidKeyPair();
+  assert.equal(base64UrlDecode(vapid.publicKey).length, 65);
+  const authHeader = await buildVapidAuthHeader(
+    "https://fcm.googleapis.com/fcm/send/test-token",
+    vapid.publicKey,
+    vapid.privateKey,
+    "mailto:alerts@calvinnielson.com"
+  );
+  assert.ok(authHeader.startsWith("vapid t="));
+  const jwt = authHeader.split("t=")[1].split(",")[0];
+  const [h, p, s] = jwt.split(".");
+  assert.equal(JSON.parse(new TextDecoder().decode(base64UrlDecode(h))).alg, "ES256");
+  const claims = JSON.parse(new TextDecoder().decode(base64UrlDecode(p)));
+  assert.equal(claims.aud, "https://fcm.googleapis.com");
+
+  // Verify ES256 signature with VAPID public key
+  const pubKey = await crypto.subtle.importKey(
+    "raw",
+    base64UrlDecode(vapid.publicKey),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"]
+  );
+  const sigValid = await crypto.subtle.verify(
+    { name: "ECDSA", hash: "SHA-256" },
+    pubKey,
+    base64UrlDecode(s),
+    new TextEncoder().encode(`${h}.${p}`)
+  );
+  assert.equal(sigValid, true, "VAPID JWT signature must verify");
+
+  // Encrypt Web Push payload for a generated browser ECDH keypair
+  const clientKp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const clientPub = base64UrlEncode(new Uint8Array(await crypto.subtle.exportKey("raw", clientKp.publicKey)));
+  const authSecret = base64UrlEncode(crypto.getRandomValues(new Uint8Array(16)));
+  const encrypted = await encryptWebPushPayload(JSON.stringify({ title: "WR!" }), clientPub, authSecret);
+  // Header: 16B salt + 4B rs(4096) + 1B idlen(65) + 65B as_public = 86 bytes + ciphertext + 16B GCM tag
+  assert.ok(encrypted.length > 86 + 16);
+  assert.equal(encrypted[20], 65, "aes128gcm header idlen must be 65");
+  assert.equal(encrypted[21], 4, "as_public must start with uncompressed 0x04");
+});
+
+test("Record alert rule matching enforces WCA WR/CR/NR hierarchy, regions, events, and consistent PNG icon", () => {
+  const usWrFmc = {
+    key: "ilr:FMC2026:333fm:average:2033:Calvin",
+    tag: "WR",
+    eventId: "333fm",
+    resultType: "average",
+    value: 2033,
+    personName: "Calvin Nielson",
+    countryIso2: "US",
+    continentId: "_North America",
+    competitionId: "FMC2026",
+    competitionName: "FMC Mistletoe 2026",
+    roundId: "333fm-r1",
+  };
+  const plCrFto = {
+    key: "wl:Warsaw2027:fto:single:1104:Tymon",
+    tag: "CR",
+    eventId: "fto",
+    resultType: "single",
+    value: 1104,
+    personName: "Tymon",
+    countryIso2: "PL",
+    continentId: "_Europe",
+    competitionId: "Warsaw2027",
+    competitionName: "Warsaw Open 2027",
+    roundId: "fto-r1",
+  };
+  const jpNr333 = {
+    key: "wl:Tokyo2026:333:single:398:Ruihang",
+    tag: "NR",
+    eventId: "333",
+    resultType: "single",
+    value: 398,
+    personName: "Test Cuber",
+    countryIso2: "JP",
+    continentId: "_Asia",
+    competitionId: "Tokyo2026",
+    competitionName: "Tokyo Open 2026",
+    roundId: "333-r1",
+  };
+
+  assert.equal(recordMatchesRule({ tier: "WR", region: "WORLD", events: [], resultType: "both" }, usWrFmc), true);
+  assert.equal(recordMatchesRule({ tier: "WR", region: "WORLD", events: [], resultType: "both" }, plCrFto), false);
+  // WCA hierarchy: US NR rule MUST match a US WR!
+  assert.equal(recordMatchesRule({ tier: "NR", region: "US", events: ["333fm"], resultType: "average" }, usWrFmc), true);
+  assert.equal(recordMatchesRule({ tier: "NR", region: "US", events: ["333fm"], resultType: "single" }, usWrFmc), false);
+  // NA CR rule matches US WR, rejects Europe CR
+  assert.equal(recordMatchesRule({ tier: "CR", region: "_North America", events: [], resultType: "both" }, usWrFmc), true);
+  assert.equal(recordMatchesRule({ tier: "CR", region: "_North America", events: [], resultType: "both" }, plCrFto), false);
+  assert.equal(recordMatchesRule({ tier: "CR", region: "_Europe", events: ["fto"], resultType: "single" }, plCrFto), true);
+  assert.equal(recordMatchesRule({ tier: "NR", region: "JP", events: ["333"], resultType: "both" }, jpNr333), true);
+
+  const payload = buildRecordPushPayload(usWrFmc);
+  assert.equal(payload.icon, "./icons/icon-192.png");
+  assert.equal(payload.badge, "./icons/badge-96.png");
+  assert.ok(payload.title.includes("WR"));
+  assert.ok(payload.title.includes("FMC Mean"));
+  assert.ok(payload.body.includes("20.33"));
+  assert.equal(payload.url, "./#/comp/FMC2026/round/333fm-r1");
+});
+
+test("Push subscribe/test/unsubscribe endpoints and Cron seeding + delivery + 410 cleanup", async () => {
+  const vapid = await generateVapidKeyPair();
+  const kv = createMockKv();
+  const pushEnv = {
+    ...TEST_ENV,
+    ALERTS_KV: kv,
+    VAPID_PUBLIC_KEY: vapid.publicKey,
+    VAPID_PRIVATE_KEY: vapid.privateKey,
+  };
+
+  const clientKp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const p256dh = base64UrlEncode(new Uint8Array(await crypto.subtle.exportKey("raw", clientKp.publicKey)));
+  const auth = base64UrlEncode(crypto.getRandomValues(new Uint8Array(16)));
+  const sub = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/sub-active-1",
+    keys: { p256dh, auth },
+  };
+  const expiredSub = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/sub-expired-2",
+    keys: { p256dh, auth },
+  };
+
+  // GET /push/vapid-public-key
+  const keyRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/push/vapid-public-key", {
+      method: "GET",
+      headers: { Origin: "https://results.calvinnielson.com" },
+    }),
+    pushEnv
+  );
+  assert.equal(keyRes.status, 200);
+  const keyBody = await keyRes.json();
+  assert.equal(keyBody.configured, true);
+  assert.equal(keyBody.publicKey, vapid.publicKey);
+
+  // Subscribe both active and soon-to-be-expired subs
+  const subRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/push/subscribe", {
+      method: "POST",
+      headers: { Origin: "https://results.calvinnielson.com", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subscription: sub,
+        rules: [{ id: "r1", tier: "WR", region: "WORLD", events: [], resultType: "both" }],
+        paused: false,
+      }),
+    }),
+    pushEnv
+  );
+  assert.equal(subRes.status, 200);
+  const subBody = await subRes.json();
+  assert.equal(subBody.ok, true);
+  assert.equal(subBody.ruleCount, 1);
+
+  await handleRequest(
+    new Request("https://oauth.example.workers.dev/push/subscribe", {
+      method: "POST",
+      headers: { Origin: "https://results.calvinnielson.com", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subscription: expiredSub,
+        rules: [{ id: "r1", tier: "WR", region: "WORLD", events: [], resultType: "both" }],
+        paused: false,
+      }),
+    }),
+    pushEnv
+  );
+
+  // Cron Run 1 (first seed): records exist, must NOT spam subscribers
+  let pushedEndpoints = [];
+  let recordStage = 1;
+  const cronFetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("/api/v0/countries")) {
+      return new Response(JSON.stringify([{ iso2: "CN", continentId: "_Asia" }, { iso2: "US", continentId: "_North America" }]), { status: 200 });
+    }
+    if (u.includes("live.worldcubeassociation.org/api")) {
+      const recs = [
+        {
+          id: "rec-old",
+          type: "average",
+          tag: "WR",
+          attemptResult: 395,
+          result: {
+            enteredAt: new Date().toISOString(),
+            person: { name: "Old WR", wcaId: "2019OLD01", country: { iso2: "CN" } },
+            round: { number: 1, competitionEvent: { event: { id: "333" }, competition: { wcaId: "OldComp2026", name: "Old Comp 2026" } } },
+          },
+        },
+      ];
+      if (recordStage >= 2) {
+        recs.push({
+          id: "rec-new",
+          type: "single",
+          tag: "WR",
+          attemptResult: 301,
+          result: {
+            enteredAt: new Date().toISOString(),
+            person: { name: "New WR Cuber", wcaId: "2020NEW01", country: { iso2: "US" } },
+            round: { number: 2, competitionEvent: { event: { id: "333" }, competition: { wcaId: "NewComp2026", name: "New Comp 2026" } } },
+          },
+        });
+      }
+      return new Response(JSON.stringify({ data: { recentRecords: recs } }), { status: 200 });
+    }
+    if (u.includes("api.cubing.com/live-records/recent")) {
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }
+    if (u.includes("/api/v1/competitions/live")) {
+      return new Response(JSON.stringify({ in_progress: [] }), { status: 200 });
+    }
+    if (u.includes("fcm.googleapis.com")) {
+      pushedEndpoints.push({ url: u, encoding: init?.headers?.["Content-Encoding"], auth: init?.headers?.["Authorization"] });
+      if (u.includes("sub-expired-2")) {
+        return new Response("Gone", { status: 410 });
+      }
+      return new Response("", { status: 201 });
+    }
+    return new Response("Not found", { status: 404 });
+  };
+
+  const run1 = await runAlertsCron(pushEnv, cronFetch);
+  assert.equal(run1.seeded, true);
+  assert.equal(run1.sent, 0, "first seed must never spam historical records");
+  assert.equal(pushedEndpoints.length, 0);
+
+  // Cron Run 2: brand new WR appears -> sends encrypted push to active sub, cleans up 410 expired sub
+  recordStage = 2;
+  const run2 = await runAlertsCron(pushEnv, cronFetch);
+  assert.equal(run2.newRecords, 1);
+  assert.equal(run2.sent, 1);
+  assert.equal(run2.expiredRemoved, 1);
+  assert.equal(pushedEndpoints.length, 2);
+  assert.equal(pushedEndpoints[0].encoding, "aes128gcm");
+  assert.ok(pushedEndpoints[0].auth.startsWith("vapid t="));
+
+  // Expired subscription was removed from KV; active remains
+  const remaining = await kv.list({ prefix: "sub:" });
+  assert.equal(remaining.keys.length, 1);
+
+  // Test /push/test endpoint
+  pushedEndpoints = [];
+  const testRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/push/test", {
+      method: "POST",
+      headers: { Origin: "https://results.calvinnielson.com", "Content-Type": "application/json" },
+      body: JSON.stringify({ subscription: sub }),
+    }),
+    pushEnv,
+    cronFetch
+  );
+  assert.equal(testRes.status, 200);
+  assert.equal(pushedEndpoints.length, 1);
+
+  // Unsubscribe removes remaining sub
+  const unsubRes = await handleRequest(
+    new Request("https://oauth.example.workers.dev/push/unsubscribe", {
+      method: "POST",
+      headers: { Origin: "https://results.calvinnielson.com", "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: sub.endpoint }),
+    }),
+    pushEnv
+  );
+  assert.equal(unsubRes.status, 200);
+  assert.equal((await kv.list({ prefix: "sub:" })).keys.length, 0);
 });

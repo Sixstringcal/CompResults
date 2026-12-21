@@ -1,0 +1,775 @@
+import @jalvin/runtime.ViewModel
+import @jalvin/runtime.MutableStateFlow
+import @jalvin/runtime.listOf
+import src.viewmodels.AuthViewModel.AuthViewModel
+import src.models.WcaModels.NewResultHighlight
+import src.utils.WcaEvents.eventName
+import src.utils.WcaEvents.eventShortName
+
+const val DEFAULT_ALERTS_WORKER_URL: String = "https://compresults-wca-oauth.compresults.workers.dev"
+const val FALLBACK_VAPID_PUBLIC_KEY: String = "BFf5n0PgCG23344aBijxhE6R2YBOZ_9z8B4F6nW_I1VP2DFBiECsYNpvMnbmEEDJfcQuYLuqrhZs4MHU5iMKQGo"
+const val BANNER_SEEN_STORAGE_KEY: String = "compresults_notif_banner_seen_v1"
+const val RULES_STORAGE_KEY: String = "compresults_alert_rules_v1"
+const val ENABLED_STORAGE_KEY: String = "compresults_alerts_enabled_v1"
+const val PAUSED_STORAGE_KEY: String = "compresults_alerts_paused_v1"
+
+val ALERT_CONTINENT_OPTIONS: List<Any> = listOf(
+    JSON.parse("{\"id\":\"ANY\",\"label\":\"All continents\"}"),
+    JSON.parse("{\"id\":\"_Africa\",\"label\":\"Africa\"}"),
+    JSON.parse("{\"id\":\"_Asia\",\"label\":\"Asia\"}"),
+    JSON.parse("{\"id\":\"_Europe\",\"label\":\"Europe\"}"),
+    JSON.parse("{\"id\":\"_North America\",\"label\":\"North America\"}"),
+    JSON.parse("{\"id\":\"_Oceania\",\"label\":\"Oceania\"}"),
+    JSON.parse("{\"id\":\"_South America\",\"label\":\"South America\"}")
+)
+
+val ALERT_EVENT_IDS: List<String> = listOf(
+    "333", "222", "444", "555", "666", "777",
+    "333bf", "333fm", "333oh", "clock", "minx", "pyram", "skewb", "sq1", "fto",
+    "444bf", "555bf", "333mbf"
+)
+
+val ALERT_COMMON_COUNTRIES: List<String> = listOf(
+    "US", "CN", "PL", "AU", "CA", "GB", "DE", "FR", "JP", "KR",
+    "IN", "BR", "MX", "ES", "IT", "NL", "SE", "NO", "DK", "FI",
+    "NZ", "SG", "MY", "PH", "ID", "TH", "VN", "TW", "HK", "AR",
+    "CL", "CO", "PE", "BO", "EC", "VE", "UY", "PY", "CR", "GT",
+    "PA", "SV", "HN", "NI", "DO", "PR", "ZA", "EG", "MA", "NG",
+    "KE", "IL", "TR", "SA", "AE", "IR", "PK", "BD", "UA", "CZ",
+    "SK", "HU", "RO", "BG", "GR", "PT", "BE", "CH", "AT", "IE",
+    "HR", "RS", "SI", "LT", "LV", "EE", "IS", "KZ", "RU", "BY"
+)
+
+fun normalizeAlertRecordTag(rawTag: String): String {
+    val t: String = rawTag.trim().toUpperCase()
+    if (t == "WR") { return "WR" }
+    if (t == "CR" || t == "AFR" || t == "ASR" || t == "ER" || t == "NAR" || t == "OCR" || t == "SAR") { return "CR" }
+    if (t == "NR") { return "NR" }
+    return ""
+}
+
+fun continentLabelForId(contId: String): String {
+    if (contId == "ANY" || contId == "WORLD" || contId.length == 0) { return "All continents" }
+    if (contId == "_Africa") { return "Africa" }
+    if (contId == "_Asia") { return "Asia" }
+    if (contId == "_Europe") { return "Europe" }
+    if (contId == "_North America") { return "North America" }
+    if (contId == "_Oceania") { return "Oceania" }
+    if (contId == "_South America") { return "South America" }
+    return contId
+}
+
+fun alertRuleMatchesHighlight(rule: Any, hl: NewResultHighlight, countryContinentMap: Any): Boolean {
+    if (rule == null || hl.kind != "record") { return false }
+    val tag: String = normalizeAlertRecordTag(if (hl.singleRecordTag.length > 0) hl.singleRecordTag else hl.averageRecordTag)
+    if (tag.length == 0) { return false }
+
+    val rType: String = if (hl.averageRecordTag.length > 0 && hl.singleRecordTag.length == 0) "average" else "single"
+    val ruleType: String = if (rule["resultType"] != null) "${rule["resultType"]}" else "both"
+    if (ruleType == "single" && rType != "single") { return false }
+    if (ruleType == "average" && rType != "average") { return false }
+
+    val ruleEvents: Any = rule["events"]
+    if (ruleEvents != null) {
+        var evTotal: Int = 0
+        var evHit: Boolean = false
+        for (evItem in ruleEvents) {
+            evTotal = evTotal + 1
+            if ("${evItem}".toLowerCase() == hl.eventId.toLowerCase()) {
+                evHit = true
+            }
+        }
+        if (evTotal > 0 && !evHit) { return false }
+    }
+
+    val tier: String = if (rule["tier"] != null) "${rule["tier"]}".toUpperCase() else "WR"
+    val region: String = if (rule["region"] != null) "${rule["region"]}".trim() else "WORLD"
+    val recCountry: String = hl.countryIso2.trim().toUpperCase()
+    var recContinent: String = ""
+    if (countryContinentMap != null && recCountry.length > 0 && countryContinentMap.hasOwnProperty(recCountry)) {
+        recContinent = "${countryContinentMap[recCountry]}"
+    }
+
+    if (tier == "WR") {
+        return tag == "WR"
+    }
+    if (tier == "CR") {
+        if (tag != "CR" && tag != "WR") { return false }
+        if (region.length == 0 || region == "ANY" || region == "WORLD") { return true }
+        return recContinent.toLowerCase() == region.toLowerCase()
+    }
+    if (tier == "NR") {
+        if (tag != "NR" && tag != "CR" && tag != "WR") { return false }
+        if (region.length == 0 || region == "ANY" || region == "WORLD") { return true }
+        return recCountry == region.toUpperCase()
+    }
+    if (region.length == 0 || region == "ANY" || region == "WORLD") { return true }
+    if (region.startsWith("_")) {
+        return recContinent.toLowerCase() == region.toLowerCase()
+    }
+    return recCountry == region.toUpperCase()
+}
+
+fun urlBase64ToUint8Array(base64String: String): Any {
+    val g: Any = globalThis
+    val paddingLen: Int = (4 - (base64String.length % 4)) % 4
+    var pad: String = ""
+    var pi: Int = 0
+    while (pi < paddingLen) {
+        pad = "${pad}="
+        pi = pi + 1
+    }
+    val base64: String = "${base64String}${pad}".split("-").join("+").split("_").join("/")
+    val rawStr: String = g["atob"](base64)
+    val Uint8Ctor: Any = g["Uint8Array"]
+    val outArr: Any = Uint8Ctor(rawStr.length)
+    var i: Int = 0
+    while (i < rawStr.length) {
+        outArr[i] = rawStr.charCodeAt(i)
+        i = i + 1
+    }
+    return outArr
+}
+
+class AlertsViewModel(val auth: AuthViewModel) : ViewModel() {
+    val alertsModalOpen = MutableStateFlow(false)
+    val bannerDismissed = MutableStateFlow(true)
+    val alertsEnabled = MutableStateFlow(false)
+    val alertsPaused = MutableStateFlow(false)
+    val rules = MutableStateFlow(listOf<Any>())
+    val pushSupported = MutableStateFlow(false)
+    val notificationPermission = MutableStateFlow("default")
+    val isIosNonStandalone = MutableStateFlow(false)
+    val isSyncingSubscription = MutableStateFlow(false)
+    val statusMessage = MutableStateFlow("")
+    val statusIsError = MutableStateFlow(false)
+    val liveToastRecord: Any = MutableStateFlow(null)
+
+    // Draft rule form fields
+    val draftTier = MutableStateFlow("NR")
+    val draftRegion = MutableStateFlow("US")
+    val draftEvent = MutableStateFlow("ALL")
+    val draftResultType = MutableStateFlow("both")
+
+    private var seenSessionHighlights: Any = JSON.parse("{}")
+    private var highlightsSeeded: Boolean = false
+    private var toastTimerId: Any = null
+    private var swListenerAttached: Boolean = false
+
+    fun workerBaseUrl(): String {
+        var configured: String = this.auth.oauthProxyUrl.value.trim()
+        if (configured.length > 0) {
+            while (configured.endsWith("/")) {
+                configured = configured.slice(0, configured.length - 1)
+            }
+            return configured
+        }
+        return DEFAULT_ALERTS_WORKER_URL
+    }
+
+    fun loadSavedAlertState() {
+        try {
+            val ls: Any = localStorage
+            val savedRulesRaw: Any = ls.getItem(RULES_STORAGE_KEY)
+            if (savedRulesRaw != null && "${savedRulesRaw}".length > 0) {
+                val parsed: Any = JSON.parse("${savedRulesRaw}")
+                if (parsed != null && parsed.length != null) {
+                    this.rules.value = parsed
+                }
+            }
+            val savedEnabled: Any = ls.getItem(ENABLED_STORAGE_KEY)
+            val isEn: Boolean = savedEnabled == "1" || savedEnabled == "true"
+            this.alertsEnabled.value = isEn
+
+            val savedPaused: Any = ls.getItem(PAUSED_STORAGE_KEY)
+            this.alertsPaused.value = savedPaused == "1" || savedPaused == "true"
+
+            val seenBanner: Any = ls.getItem(BANNER_SEEN_STORAGE_KEY)
+            val alreadySeen: Boolean = (seenBanner != null && "${seenBanner}".length > 0) || isEn
+            this.bannerDismissed.value = alreadySeen
+        } catch (e: Error) {
+            this.bannerDismissed.value = false
+        }
+
+        this.detectBrowserPushCapabilities()
+        this.attachServiceWorkerMessageListener()
+    }
+
+    fun detectBrowserPushCapabilities() {
+        try {
+            val g: Any = globalThis
+            val w: Any = g["window"]
+            val nav: Any = g["navigator"]
+            val notifApi: Any = g["Notification"]
+
+            if (notifApi != null && notifApi.permission != null) {
+                this.notificationPermission.value = "${notifApi.permission}"
+            } else {
+                this.notificationPermission.value = "unsupported"
+            }
+
+            val hasSw: Boolean = nav != null && nav["serviceWorker"] != null
+            val hasPush: Boolean = w != null && w["PushManager"] != null
+            val hasNotif: Boolean = notifApi != null
+            this.pushSupported.value = hasSw && hasPush && hasNotif
+
+            // Detect iOS Safari not installed as Home Screen PWA
+            if (nav != null && nav["userAgent"] != null) {
+                val ua: String = "${nav["userAgent"]}"
+                val isIos: Boolean = ua.includes("iPhone") || ua.includes("iPad") || ua.includes("iPod")
+                val isStandalone: Boolean = nav["standalone"] == true || (w != null && w["matchMedia"] != null && w.matchMedia("(display-mode: standalone)").matches == true)
+                this.isIosNonStandalone.value = isIos && !isStandalone
+            }
+
+            // Reconcile existing SW PushSubscription if available
+            if (hasSw && hasPush && this.alertsEnabled.value) {
+                nav.serviceWorker.getRegistration("./").then { reg ->
+                    if (reg != null && reg.pushManager != null) {
+                        reg.pushManager.getSubscription().then { existingSub ->
+                            if (existingSub == null && this.notificationPermission.value != "granted") {
+                                this.alertsEnabled.value = false
+                            }
+                            return null
+                        }.catch { _ -> null }
+                    }
+                    return null
+                }.catch { _ -> null }
+            }
+        } catch (e: Error) {
+            this.pushSupported.value = false
+        }
+    }
+
+    fun attachServiceWorkerMessageListener() {
+        if (this.swListenerAttached) { return }
+        try {
+            val g: Any = globalThis
+            val nav: Any = g["navigator"]
+            if (nav != null && nav["serviceWorker"] != null && nav.serviceWorker["addEventListener"] != null) {
+                this.swListenerAttached = true
+                nav.serviceWorker.addEventListener("message", { ev ->
+                    try {
+                        val msg: Any = ev["data"]
+                        if (msg != null && "${msg["type"]}" == "COMPRESULTS_RECORD_PUSH" && msg["payload"] != null) {
+                            val p: Any = msg["payload"]
+                            val rec: Any = p["record"]
+                            val tagStr: String = if (rec != null && rec["tag"] != null) "${rec["tag"]}" else "WR"
+                            val compIdStr: String = if (rec != null && rec["competitionId"] != null) "${rec["competitionId"]}" else ""
+                            val roundIdStr: String = if (rec != null && rec["roundId"] != null) "${rec["roundId"]}" else ""
+                            this.showLiveToast(
+                                tag = tagStr,
+                                title = if (p["title"] != null) "${p["title"]}" else "New WCA Record",
+                                body = if (p["body"] != null) "${p["body"]}" else "",
+                                competitionId = compIdStr,
+                                roundId = roundIdStr
+                            )
+                        }
+                    } catch (err: Error) {}
+                })
+            }
+        } catch (e: Error) {}
+    }
+
+    fun persistLocalState() {
+        try {
+            val ls: Any = localStorage
+            ls.setItem(RULES_STORAGE_KEY, JSON.stringify(this.rules.value))
+            ls.setItem(ENABLED_STORAGE_KEY, if (this.alertsEnabled.value) "1" else "0")
+            ls.setItem(PAUSED_STORAGE_KEY, if (this.alertsPaused.value) "1" else "0")
+        } catch (e: Error) {}
+    }
+
+    fun dismissBannerForever() {
+        this.bannerDismissed.value = true
+        try {
+            val ls: Any = localStorage
+            ls.setItem(BANNER_SEEN_STORAGE_KEY, "1")
+        } catch (e: Error) {}
+    }
+
+    fun openAlertsModal() {
+        this.dismissBannerForever()
+        this.statusMessage.value = ""
+        this.statusIsError.value = false
+        this.detectBrowserPushCapabilities()
+        val u: Any = this.auth.currentUser.value
+        if (u != null && u.countryIso2 != null && "${u.countryIso2}".length == 2 && this.draftTier.value == "NR" && this.draftRegion.value == "US") {
+            this.draftRegion.value = "${u.countryIso2}".toUpperCase()
+        }
+        this.alertsModalOpen.value = true
+    }
+
+    fun closeAlertsModal() {
+        this.alertsModalOpen.value = false
+    }
+
+    fun setDraftTier(tier: String) {
+        this.draftTier.value = tier
+        if (tier == "WR") {
+            this.draftRegion.value = "WORLD"
+        } else if (tier == "CR") {
+            this.draftRegion.value = "_North America"
+        } else if (tier == "NR") {
+            val u: Any = this.auth.currentUser.value
+            val userCountry: String = if (u != null && u.countryIso2 != null && "${u.countryIso2}".length == 2) "${u.countryIso2}".toUpperCase() else "US"
+            this.draftRegion.value = userCountry
+        } else {
+            this.draftRegion.value = "ANY"
+        }
+    }
+
+    fun addRule(tier: String, region: String, events: List<String>, resultType: String): Boolean {
+        val cleanTier: String = tier.trim().toUpperCase()
+        val cleanRegion: String = if (cleanTier == "WR") "WORLD" else region.trim()
+        val cleanType: String = if (resultType == "single" || resultType == "average") resultType else "both"
+        val cleanEvents: Any = JSON.parse("[]")
+        for (ev in events) {
+            cleanEvents.push("${ev}".trim().toLowerCase())
+        }
+        val eventsKey: String = cleanEvents.join(",")
+
+        // Avoid exact duplicate rules
+        val current: List<Any> = this.rules.value
+        for (existing in current) {
+            val exArr: Any = JSON.parse("[]")
+            if (existing["events"] != null) {
+                for (exEvItem in existing["events"]) {
+                    exArr.push("${exEvItem}".trim().toLowerCase())
+                }
+            }
+            val exEv: String = exArr.join(",")
+            if ("${existing["tier"]}" == cleanTier && "${existing["region"]}" == cleanRegion && exEv == eventsKey && "${existing["resultType"]}" == cleanType) {
+                this.statusIsError.value = false
+                this.statusMessage.value = "That alert rule is already in your list."
+                return false
+            }
+        }
+
+        val ruleObj: Any = JSON.parse("{}")
+        ruleObj["id"] = "rule_${Date().getTime()}_${Math.floor(Math.random() * 10000)}"
+        ruleObj["tier"] = cleanTier
+        ruleObj["region"] = cleanRegion
+        ruleObj["events"] = cleanEvents
+        ruleObj["resultType"] = cleanType
+
+        this.rules.value = current.concat(listOf(ruleObj))
+        this.persistLocalState()
+        this.statusIsError.value = false
+        this.statusMessage.value = ""
+        if (this.alertsEnabled.value) {
+            this.syncRulesToWorker()
+        }
+        return true
+    }
+
+    fun addDraftRule(): Boolean {
+        val ev: String = this.draftEvent.value
+        val evList: List<String> = if (ev == "ALL" || ev.length == 0) listOf() else listOf(ev)
+        return this.addRule(this.draftTier.value, this.draftRegion.value, evList, this.draftResultType.value)
+    }
+
+    fun removeRule(ruleId: String) {
+        val current: List<Any> = this.rules.value
+        val next: List<Any> = current.filter { r -> "${r["id"]}" != ruleId }
+        this.rules.value = next
+        this.persistLocalState()
+        if (this.alertsEnabled.value) {
+            this.syncRulesToWorker()
+        }
+    }
+
+    fun enableAndSubscribePush(): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        this.dismissBannerForever()
+
+        // Ensure user has at least 1 rule when enabling
+        if (this.rules.value.length == 0) {
+            this.addRule("WR", "WORLD", listOf(), "both")
+        }
+
+        this.isSyncingSubscription.value = true
+        this.statusMessage.value = ""
+        this.statusIsError.value = false
+
+        val notifApi: Any = g["Notification"]
+        if (notifApi == null) {
+            // Fallback: in-app toast alerts only
+            this.alertsEnabled.value = true
+            this.alertsPaused.value = false
+            this.isSyncingSubscription.value = false
+            this.persistLocalState()
+            this.statusIsError.value = false
+            this.statusMessage.value = "In-app alerts enabled! (This browser doesn't support background Web Push.)"
+            return PromiseCtor.resolve(true)
+        }
+
+        var requestPermPromise: Any = null
+        if ("${notifApi.permission}" == "granted") {
+            requestPermPromise = PromiseCtor.resolve("granted")
+        } else {
+            requestPermPromise = PromiseCtor.resolve(notifApi.requestPermission())
+        }
+
+        return requestPermPromise.then { perm ->
+            val permStr: String = "${perm}"
+            this.notificationPermission.value = permStr
+            if (permStr != "granted") {
+                this.isSyncingSubscription.value = false
+                this.statusIsError.value = true
+                this.statusMessage.value = "Notification permission was denied. Allow notifications for this site in browser settings and try again."
+                return false
+            }
+
+            val nav: Any = g["navigator"]
+            val w: Any = g["window"]
+            val canPush: Boolean = nav != null && nav["serviceWorker"] != null && w != null && w["PushManager"] != null
+            if (!canPush) {
+                this.alertsEnabled.value = true
+                this.alertsPaused.value = false
+                this.isSyncingSubscription.value = false
+                this.persistLocalState()
+                this.statusIsError.value = false
+                this.statusMessage.value = "Browser alerts enabled while CompResults is open."
+                return true
+            }
+
+            return nav.serviceWorker.register("./sw.js").then { _ ->
+                return nav.serviceWorker.ready
+            }.then { swReg ->
+                return swReg.pushManager.getSubscription().then { existingSub ->
+                    if (existingSub != null) {
+                        return existingSub
+                    }
+                    return this.fetchVapidPublicKey().then { pubKey ->
+                        val subOpts: Any = JSON.parse("{}")
+                        subOpts["userVisibleOnly"] = true
+                        subOpts["applicationServerKey"] = urlBase64ToUint8Array(pubKey)
+                        return swReg.pushManager.subscribe(subOpts)
+                    }
+                }
+            }.then { pushSub ->
+                return this.postSubscriptionToWorker(pushSub, this.rules.value, false).then { ok ->
+                    this.isSyncingSubscription.value = false
+                    if (ok) {
+                        this.alertsEnabled.value = true
+                        this.alertsPaused.value = false
+                        this.persistLocalState()
+                        this.statusIsError.value = false
+                        this.statusMessage.value = "Push alerts enabled! You'll be notified even when this tab is closed."
+                        return true
+                    }
+                    this.statusIsError.value = true
+                    this.statusMessage.value = "Could not register push subscription with server. Please try again."
+                    return false
+                }
+            }
+        }.catch { err ->
+            this.isSyncingSubscription.value = false
+            this.statusIsError.value = true
+            this.statusMessage.value = "Could not enable push alerts (${err})."
+            return false
+        }
+    }
+
+    fun fetchVapidPublicKey(): Any {
+        val g: Any = globalThis
+        val fetchFn: Any = g["fetch"]
+        val url: String = "${this.workerBaseUrl()}/push/vapid-public-key"
+        return fetchFn(url).then { res ->
+            if (!res.ok) {
+                return FALLBACK_VAPID_PUBLIC_KEY
+            }
+            return res.json().then { body ->
+                if (body != null && body["publicKey"] != null && "${body["publicKey"]}".length > 20) {
+                    return "${body["publicKey"]}"
+                }
+                return FALLBACK_VAPID_PUBLIC_KEY
+            }
+        }.catch { _ -> FALLBACK_VAPID_PUBLIC_KEY }
+    }
+
+    fun postSubscriptionToWorker(pushSub: Any, rulesList: List<Any>, paused: Boolean): Any {
+        val g: Any = globalThis
+        val fetchFn: Any = g["fetch"]
+        val subJson: Any = if (pushSub != null && pushSub["toJSON"] != null) pushSub.toJSON() else pushSub
+        val bodyObj: Any = JSON.parse("{}")
+        bodyObj["subscription"] = subJson
+        bodyObj["rules"] = rulesList
+        bodyObj["paused"] = paused
+
+        val reqOpts: Any = JSON.parse("{}")
+        reqOpts["method"] = "POST"
+        val hdrs: Any = JSON.parse("{}")
+        hdrs["Content-Type"] = "application/json"
+        reqOpts["headers"] = hdrs
+        reqOpts["body"] = JSON.stringify(bodyObj)
+
+        return fetchFn("${this.workerBaseUrl()}/push/subscribe", reqOpts).then { res ->
+            return res.ok == true
+        }.catch { _ -> false }
+    }
+
+    fun syncRulesToWorker(): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        val nav: Any = g["navigator"]
+        if (nav == null || nav["serviceWorker"] == null) {
+            return PromiseCtor.resolve(false)
+        }
+        this.isSyncingSubscription.value = true
+        return nav.serviceWorker.getRegistration("./").then { reg ->
+            if (reg == null || reg.pushManager == null) {
+                this.isSyncingSubscription.value = false
+                return false
+            }
+            return reg.pushManager.getSubscription().then { sub ->
+                if (sub == null) {
+                    this.isSyncingSubscription.value = false
+                    return false
+                }
+                return this.postSubscriptionToWorker(sub, this.rules.value, this.alertsPaused.value).then { ok ->
+                    this.isSyncingSubscription.value = false
+                    if (!ok) {
+                        this.statusIsError.value = true
+                        this.statusMessage.value = "Could not sync alert rules to push server."
+                    }
+                    return ok
+                }
+            }
+        }.catch { _ ->
+            this.isSyncingSubscription.value = false
+            return false
+        }
+    }
+
+    fun togglePauseAlerts() {
+        this.alertsPaused.value = !this.alertsPaused.value
+        this.persistLocalState()
+        this.statusIsError.value = false
+        this.statusMessage.value = if (this.alertsPaused.value) "Alerts paused." else "Alerts resumed."
+        if (this.alertsEnabled.value) {
+            this.syncRulesToWorker()
+        }
+    }
+
+    fun disableAlerts(): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        val fetchFn: Any = g["fetch"]
+        val nav: Any = g["navigator"]
+        this.isSyncingSubscription.value = true
+        this.alertsEnabled.value = false
+        this.alertsPaused.value = false
+        this.persistLocalState()
+
+        if (nav == null || nav["serviceWorker"] == null) {
+            this.isSyncingSubscription.value = false
+            this.statusIsError.value = false
+            this.statusMessage.value = "Record alerts turned off."
+            return PromiseCtor.resolve(true)
+        }
+
+        return nav.serviceWorker.getRegistration("./").then { reg ->
+            if (reg == null || reg.pushManager == null) {
+                this.isSyncingSubscription.value = false
+                this.statusIsError.value = false
+                this.statusMessage.value = "Record alerts turned off."
+                return true
+            }
+            return reg.pushManager.getSubscription().then { sub ->
+                if (sub == null) {
+                    this.isSyncingSubscription.value = false
+                    this.statusIsError.value = false
+                    this.statusMessage.value = "Record alerts turned off."
+                    return true
+                }
+                val ep: String = if (sub.endpoint != null) "${sub.endpoint}" else ""
+                val reqOpts: Any = JSON.parse("{}")
+                reqOpts["method"] = "POST"
+                val hdrs: Any = JSON.parse("{}")
+                hdrs["Content-Type"] = "application/json"
+                reqOpts["headers"] = hdrs
+                val b: Any = JSON.parse("{}")
+                b["endpoint"] = ep
+                reqOpts["body"] = JSON.stringify(b)
+                return fetchFn("${this.workerBaseUrl()}/push/unsubscribe", reqOpts).catch { _ -> null }.then { _ ->
+                    return sub.unsubscribe().catch { _ -> false }.then { _ ->
+                        this.isSyncingSubscription.value = false
+                        this.statusIsError.value = false
+                        this.statusMessage.value = "Record alerts turned off."
+                        return true
+                    }
+                }
+            }
+        }.catch { _ ->
+            this.isSyncingSubscription.value = false
+            return true
+        }
+    }
+
+    fun sendTestAlert(): Any {
+        val g: Any = globalThis
+        val PromiseCtor: Any = g["Promise"]
+        val fetchFn: Any = g["fetch"]
+        val nav: Any = g["navigator"]
+
+        this.statusIsError.value = false
+        this.statusMessage.value = "Sending test alert..."
+        this.showLiveToast(
+            tag = "WR",
+            title = "WR · 3x3x3 Cube Average — 3.89",
+            body = "Test notification — alerts are working cleanly!",
+            competitionId = "",
+            roundId = ""
+        )
+
+        if (nav != null && nav["serviceWorker"] != null && this.alertsEnabled.value) {
+            return nav.serviceWorker.getRegistration("./").then { reg ->
+                if (reg != null && reg.pushManager != null) {
+                    return reg.pushManager.getSubscription().then { sub ->
+                        if (sub != null) {
+                            val reqOpts: Any = JSON.parse("{}")
+                            reqOpts["method"] = "POST"
+                            val hdrs: Any = JSON.parse("{}")
+                            hdrs["Content-Type"] = "application/json"
+                            reqOpts["headers"] = hdrs
+                            val b: Any = JSON.parse("{}")
+                            b["subscription"] = sub.toJSON()
+                            reqOpts["body"] = JSON.stringify(b)
+                            return fetchFn("${this.workerBaseUrl()}/push/test", reqOpts).then { res ->
+                                if (res.ok) {
+                                    this.statusIsError.value = false
+                                    this.statusMessage.value = "Real Web Push test sent! Check your OS notifications."
+                                    return true
+                                }
+                                this.statusIsError.value = true
+                                this.statusMessage.value = "Server push test failed (HTTP ${res.status}). Showing in-app toast instead."
+                                return false
+                            }
+                        }
+                        this.statusIsError.value = false
+                        this.statusMessage.value = "Preview toast shown! Enable Push Alerts above to also receive OS lockscreen pushes."
+                        return true
+                    }
+                }
+                this.statusIsError.value = false
+                this.statusMessage.value = "Preview toast shown! Enable Push Alerts above to also receive OS lockscreen pushes."
+                return true
+            }.catch { _ ->
+                this.statusIsError.value = false
+                this.statusMessage.value = "Preview toast shown."
+                return false
+            }
+        }
+
+        this.statusIsError.value = false
+        this.statusMessage.value = "Preview toast shown! Enable Push Alerts to also receive OS lockscreen pushes."
+        return PromiseCtor.resolve(true)
+    }
+
+    fun showLiveToast(tag: String, title: String, body: String, competitionId: String, roundId: String) {
+        val obj: Any = JSON.parse("{}")
+        obj["tag"] = tag
+        obj["title"] = title
+        obj["body"] = body
+        obj["competitionId"] = competitionId
+        obj["roundId"] = roundId
+        this.liveToastRecord.value = obj
+
+        try {
+            val g: Any = globalThis
+            if (this.toastTimerId != null) {
+                g["clearTimeout"](this.toastTimerId)
+            }
+            this.toastTimerId = g["setTimeout"]({
+                this.liveToastRecord.value = null
+            }, 9000)
+        } catch (e: Error) {}
+    }
+
+    fun dismissLiveToast() {
+        this.liveToastRecord.value = null
+        try {
+            val g: Any = globalThis
+            if (this.toastTimerId != null) {
+                g["clearTimeout"](this.toastTimerId)
+                this.toastTimerId = null
+            }
+        } catch (e: Error) {}
+    }
+
+    fun highlightDedupKey(hl: NewResultHighlight): String {
+        return "${hl.competitionId}|${hl.eventId}|${hl.competitorName}|${hl.singleRecordTag}|${hl.averageRecordTag}|${hl.best}|${hl.average}"
+    }
+
+    fun checkHighlightsForInAppAlerts(highlights: List<NewResultHighlight>, countryContinentMap: Any) {
+        if (!this.highlightsSeeded) {
+            for (hl in highlights) {
+                if (hl.kind == "record") {
+                    this.seenSessionHighlights[this.highlightDedupKey(hl)] = true
+                }
+            }
+            this.highlightsSeeded = true
+            return
+        }
+
+        val activeRules: List<Any> = this.rules.value
+        val shouldAlert: Boolean = this.alertsEnabled.value && !this.alertsPaused.value && activeRules.length > 0
+        for (hl in highlights) {
+            if (hl.kind != "record") { continue }
+            val dKey: String = this.highlightDedupKey(hl)
+            if (this.seenSessionHighlights.hasOwnProperty(dKey)) { continue }
+            this.seenSessionHighlights[dKey] = true
+            if (!shouldAlert) { continue }
+
+            var matched: Boolean = false
+            for (r in activeRules) {
+                if (alertRuleMatchesHighlight(r, hl, countryContinentMap)) {
+                    matched = true
+                }
+            }
+            if (matched) {
+                val tag: String = normalizeAlertRecordTag(if (hl.singleRecordTag.length > 0) hl.singleRecordTag else hl.averageRecordTag)
+                val isAvg: Boolean = hl.averageRecordTag.length > 0 && hl.singleRecordTag.length == 0
+                val metric: String = if (isAvg) "Average" else "Single"
+                val headline: String = "${tag} · ${eventName(hl.eventId)} ${metric}"
+                val detail: String = "${hl.competitorName} (${hl.countryIso2}) at ${hl.competitionName}"
+                this.showLiveToast(
+                    tag = tag,
+                    title = headline,
+                    body = detail,
+                    competitionId = hl.competitionId,
+                    roundId = hl.roundId
+                )
+            }
+        }
+    }
+
+    fun formatRuleSummary(rule: Any): String {
+        val tier: String = if (rule["tier"] != null) "${rule["tier"]}" else "WR"
+        val region: String = if (rule["region"] != null) "${rule["region"]}" else "WORLD"
+        var regionText: String = region
+        if (tier == "WR") {
+            regionText = "World"
+        } else if (tier == "CR") {
+            regionText = continentLabelForId(region)
+        } else if (region == "ANY" || region == "WORLD" || region.length == 0) {
+            regionText = "Any country"
+        }
+        val evArr: Any = rule["events"]
+        var evText: String = "All events"
+        if (evArr != null) {
+            val names: Any = JSON.parse("[]")
+            for (evItem in evArr) {
+                names.push(eventShortName("${evItem}"))
+            }
+            if (names.length > 0) {
+                evText = names.join(", ")
+            }
+        }
+        val rt: String = if (rule["resultType"] != null) "${rule["resultType"]}" else "both"
+        val rtText: String = if (rt == "single") "Single only" else if (rt == "average") "Average/Mean only" else "Single & Avg"
+        return "${regionText} · ${evText} · ${rtText}"
+    }
+}

@@ -9,6 +9,7 @@ import src.viewmodels.AuthViewModel.AuthViewModel
 import src.viewmodels.HomeViewModel.HomeViewModel
 import src.viewmodels.CompetitionViewModel.CompetitionViewModel
 import src.viewmodels.ScoretakerViewModel.ScoretakerViewModel
+import src.viewmodels.AlertsViewModel.AlertsViewModel
 
 class AppViewModel : ViewModel() {
     // Dedicated per-feature ViewModels (Jalvin MVVM)
@@ -17,6 +18,7 @@ class AppViewModel : ViewModel() {
     val comp: CompetitionViewModel = CompetitionViewModel(this.auth, this.home)
     val competition: CompetitionViewModel = this.comp
     val scoretaker: ScoretakerViewModel = ScoretakerViewModel(this.auth, this.comp)
+    val alerts: AlertsViewModel = AlertsViewModel(this.auth)
 
     // Delegated StateFlow references (backwards-compatible facade for tests & root bindings)
     val theme: Any = this.auth.theme
@@ -124,6 +126,7 @@ class AppViewModel : ViewModel() {
     fun wireSubViewModels(): Boolean {
         this.home.isHomeActive = { this.comp.currentView.value == "home" }
         this.home.onHomeCompetitionsLoaded = { this.comp.hydrateSelectedCompetitionFromHome() }
+        this.home.onHighlightsUpdated = { hlList, cMap -> this.alerts.checkHighlightsForInAppAlerts(hlList, cMap) }
         this.auth.onAuthStateChanged = {
             this.comp.refreshMyCompetitionRegId()
             this.comp.refreshEditPermissionsForSelectedComp()
@@ -144,6 +147,7 @@ class AppViewModel : ViewModel() {
         this.auth.loadSavedSettings()
         this.comp.loadSavedPreferences()
         this.scoretaker.loadSavedScoretakerPrefs()
+        this.alerts.loadSavedAlertState()
         this.auth.handleOAuthCallbackFromHash()
         this.setupHashListener()
         this.setupGlobalInteractionListeners()
@@ -182,6 +186,9 @@ class AppViewModel : ViewModel() {
                         e.preventDefault()
                     } else if (this.scoretaker.quitModalOpen.value) {
                         this.scoretaker.closeQuitModal()
+                        e.preventDefault()
+                    } else if (this.alerts.alertsModalOpen.value) {
+                        this.alerts.closeAlertsModal()
                         e.preventDefault()
                     } else if (this.auth.authModalOpen.value) {
                         this.auth.authModalOpen.value = false

@@ -63,6 +63,7 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
 
     var isHomeActive: () -> Boolean = { true }
     var onHomeCompetitionsLoaded: () -> Unit = {}
+    var onHighlightsUpdated: (List<NewResultHighlight>, Any) -> Unit = { _a, _b -> }
     var globalRecordsSnapshot: Any = null
     private var homeLoadSeq: Int = 0
 
@@ -821,9 +822,12 @@ class HomeViewModel(val auth: AuthViewModel) : ViewModel() {
         PromiseCtor.all(taskPromises).then { done ->
             val allH: List<NewResultHighlight> = stateObj["highlights"]
             val allB: List<CompetitionActivityBadge> = stateObj["badges"]
-            this.newResultHighlights.value = this.dedupeAndSortHighlights(allH)
+            val dedupedH: List<NewResultHighlight> = this.dedupeAndSortHighlights(allH)
+            this.newResultHighlights.value = dedupedH
             this.activityBadges.value = allB
             this.saveHomeToLocalCache()
+            val cMap: Any = if (this.globalRecordsSnapshot != null && this.globalRecordsSnapshot.hasOwnProperty("countryToContinent")) this.globalRecordsSnapshot["countryToContinent"] else JSON.parse("{}")
+            this.onHighlightsUpdated(dedupedH, cMap)
 
             val maxRecComps: Int = if (ilrPast.length < 4) ilrPast.length else 4
             this.scanOfficialRecordsBatches(ilrPast, 0, maxRecComps, stateObj)
