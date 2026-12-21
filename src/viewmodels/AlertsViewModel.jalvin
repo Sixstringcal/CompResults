@@ -121,14 +121,13 @@ fun urlBase64ToUint8Array(base64String: String): Any {
     }
     val base64: String = "${base64String}${pad}".split("-").join("+").split("_").join("/")
     val rawStr: String = g["atob"](base64)
-    val Uint8Ctor: Any = g["Uint8Array"]
-    val outArr: Any = Uint8Ctor(rawStr.length)
+    val bytes: Any = JSON.parse("[]")
     var i: Int = 0
     while (i < rawStr.length) {
-        outArr[i] = rawStr.charCodeAt(i)
+        bytes.push(rawStr.charCodeAt(i))
         i = i + 1
     }
-    return outArr
+    return g["Uint8Array"].from(bytes)
 }
 
 class AlertsViewModel(val auth: AuthViewModel) : ViewModel() {

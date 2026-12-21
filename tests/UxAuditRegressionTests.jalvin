@@ -11,6 +11,8 @@ import src.models.WcaModels.RoundInfo
 import src.models.WcaModels.NewResultHighlight
 import src.viewmodels.AlertsViewModel.alertRuleMatchesHighlight
 import src.viewmodels.AlertsViewModel.BANNER_SEEN_STORAGE_KEY
+import src.viewmodels.AlertsViewModel.FALLBACK_VAPID_PUBLIC_KEY
+import src.viewmodels.AlertsViewModel.urlBase64ToUint8Array
 import src.utils.WcaEvents.filterCompetitorsDirectory
 import src.utils.WcaEvents.projectorTotalPages
 import src.utils.WcaEvents.projectorClampPage
@@ -1179,6 +1181,11 @@ fun runUxAuditRegressionTests(runner: TestSuiteRunner): Any {
                     assertOk(fs.existsSync(path.join(root, "public", "icons", "icon-192.png")), "192x192 PNG icon exists")
                     assertOk(fs.existsSync(path.join(root, "public", "icons", "icon-512.png")), "512x512 PNG icon exists")
                     assertOk(fs.existsSync(path.join(root, "public", "manifest.webmanifest")), "PWA manifest exists")
+
+                    // Verify VAPID public key decodes into a real 65-byte Uint8Array without calling Uint8Array without 'new'
+                    val decodedVapid: Any = urlBase64ToUint8Array(FALLBACK_VAPID_PUBLIC_KEY)
+                    assertEqual(decodedVapid.length, 65, "VAPID public key decodes to 65-byte P-256 point")
+                    assertEqual(decodedVapid[0], 4, "Uncompressed P-256 key starts with 0x04")
 
                     // Mock clean localStorage to test one-time bottom banner persistence
                     val store: Any = JSON.parse("{}")
