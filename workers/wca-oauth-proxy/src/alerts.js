@@ -3,6 +3,7 @@ import { sendWebPushNotification } from "./webpush.js";
 
 const VALID_TIERS = new Set(["WR", "CR", "NR", "ANY"]);
 const VALID_RESULT_TYPES = new Set(["both", "single", "average"]);
+const SUBS_INDEX_KEY = "subs_index_v1";
 const SEEN_KEY = "seen_records_v1";
 const COUNTRIES_CACHE_KEY = "countries_continent_map_v1";
 const MAX_RULES_PER_SUB = 25;
@@ -498,6 +499,70 @@ export async function fetchLiveRecordsForAlerts(fetchImpl, countryToContinent = 
   return records;
 }
 
+export async function loadSubscriptionsIndex(kv) {
+  let index = null;
+  try {
+    index = await kv.get(SUBS_INDEX_KEY, "json");
+  } catch {
+    index = null;
+  }
+  if (index && typeof index === "object" && index.subs && typeof index.subs === "object") {
+    return index.subs;
+  }
+
+  // One-time migration from legacy per-key `sub:*` entries so `kv.list()` is never needed again
+  const migrated = {};
+  const legacyKeys = [];
+  if (typeof kv.list === "function") {
+    try {
+      const page = await kv.list({ prefix: "sub:", limit: 500 });
+      for (const k of page?.keys || []) {
+        legacyKeys.push(k.name);
+      }
+      if (legacyKeys.length > 0) {
+        const vals = await Promise.all(legacyKeys.map((name) => kv.get(name, "json").catch(() => null)));
+        for (const v of vals) {
+          if (v && v.id && v.subscription) {
+            migrated[v.id] = v;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  try {
+    await kv.put(SUBS_INDEX_KEY, JSON.stringify({ version: 1, updatedAt: Date.now(), subs: migrated }));
+    if (legacyKeys.length > 0) {
+      await Promise.all(legacyKeys.map((k) => kv.delete(k).catch(() => {})));
+    }
+  } catch {}
+  return migrated;
+}
+
+export async function upsertSubscriptionInIndex(kv, record) {
+  const subs = await loadSubscriptionsIndex(kv);
+  const next = { ...subs, [record.id]: record };
+  await kv.put(SUBS_INDEX_KEY, JSON.stringify({ version: 1, updatedAt: Date.now(), subs: next }));
+  return Object.keys(next).length;
+}
+
+export async function removeSubscriptionsFromIndex(kv, subIds) {
+  if (!Array.isArray(subIds) || subIds.length === 0) return 0;
+  const subs = await loadSubscriptionsIndex(kv);
+  let removed = 0;
+  const next = { ...subs };
+  for (const id of subIds) {
+    if (Object.prototype.hasOwnProperty.call(next, id)) {
+      delete next[id];
+      removed++;
+    }
+  }
+  if (removed > 0) {
+    await kv.put(SUBS_INDEX_KEY, JSON.stringify({ version: 1, updatedAt: Date.now(), subs: next }));
+  }
+  return removed;
+}
+
 export async function runAlertsCron(env, fetchImpl = fetch) {
   const kv = env?.ALERTS_KV;
   const vapidPublic = (env?.VAPID_PUBLIC_KEY || "").trim();
@@ -506,18 +571,12 @@ export async function runAlertsCron(env, fetchImpl = fetch) {
     return { ok: false, skipped: true, reason: "alerts_not_configured" };
   }
 
-  // Load subscribers list first
-  const subKeys = [];
-  let cursor = undefined;
-  do {
-    const page = await kv.list({ prefix: "sub:", cursor, limit: 500 });
-    for (const k of page.keys || []) {
-      subKeys.push(k.name);
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor && subKeys.length < 2000);
+  // Single KV read (`get`, 100k/day free limit) — zero `kv.list()` calls (1k/day limit)!
+  const subsMap = await loadSubscriptionsIndex(kv);
+  const allSubs = Object.values(subsMap);
+  const activeSubs = allSubs.filter((s) => s && !s.paused && Array.isArray(s.rules) && s.rules.length > 0);
 
-  if (subKeys.length === 0) {
+  if (activeSubs.length === 0) {
     return { ok: true, checked: 0, sent: 0, reason: "no_subscribers" };
   }
 
@@ -565,18 +624,6 @@ export async function runAlertsCron(env, fetchImpl = fetch) {
     return { ok: true, seeded: isFirstSeed, checked: liveRecords.length, newRecords: brandNewRecords.length, sent: 0 };
   }
 
-  // Load all subscriptions and deliver matching pushes
-  const subs = (
-    await Promise.all(
-      subKeys.map((name) =>
-        kv
-          .get(name, "json")
-          .then((val) => (val ? { kvKey: name, ...val } : null))
-          .catch(() => null)
-      )
-    )
-  ).filter((s) => s && !s.paused && Array.isArray(s.rules) && s.rules.length > 0);
-
   const vapidConfig = {
     publicKey: vapidPublic,
     privateKey: vapidPrivate,
@@ -585,12 +632,12 @@ export async function runAlertsCron(env, fetchImpl = fetch) {
 
   let sentCount = 0;
   let expiredCount = 0;
-  const expiredKeys = new Set();
+  const expiredIds = new Set();
 
   for (const rec of brandNewRecords) {
     const pushPayload = buildRecordPushPayload(rec);
-    for (const sub of subs) {
-      if (expiredKeys.has(sub.kvKey)) continue;
+    for (const sub of activeSubs) {
+      if (expiredIds.has(sub.id)) continue;
       const matches = sub.rules.some((rule) => recordMatchesRule(rule, rec));
       if (!matches) continue;
       try {
@@ -598,22 +645,22 @@ export async function runAlertsCron(env, fetchImpl = fetch) {
         if (res.ok) {
           sentCount++;
         } else if (res.expired) {
-          expiredKeys.add(sub.kvKey);
+          expiredIds.add(sub.id);
           expiredCount++;
         }
       } catch {}
     }
   }
 
-  if (expiredKeys.size > 0) {
-    await Promise.all(Array.from(expiredKeys).map((k) => kv.delete(k).catch(() => {})));
+  if (expiredIds.size > 0) {
+    await removeSubscriptionsFromIndex(kv, Array.from(expiredIds));
   }
 
   return {
     ok: true,
     checked: liveRecords.length,
     newRecords: brandNewRecords.length,
-    subscribers: subs.length,
+    subscribers: activeSubs.length,
     sent: sentCount,
     expiredRemoved: expiredCount,
   };

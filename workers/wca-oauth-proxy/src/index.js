@@ -3,6 +3,8 @@ import {
   subscriptionIdForEndpoint,
   sanitizeSubscription,
   sanitizeRules,
+  upsertSubscriptionInIndex,
+  removeSubscriptionsFromIndex,
   runAlertsCron,
 } from "./alerts.js";
 
@@ -836,16 +838,13 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch, ctx = 
       const rules = sanitizeRules(pushBody?.rules);
       const paused = Boolean(pushBody?.paused);
       const subId = await subscriptionIdForEndpoint(subscription.endpoint);
-      await env.ALERTS_KV.put(
-        `sub:${subId}`,
-        JSON.stringify({
-          id: subId,
-          subscription,
-          rules,
-          paused,
-          updatedAt: Date.now(),
-        })
-      );
+      await upsertSubscriptionInIndex(env.ALERTS_KV, {
+        id: subId,
+        subscription,
+        rules,
+        paused,
+        updatedAt: Date.now(),
+      });
       return jsonResponse({ ok: true, id: subId, ruleCount: rules.length, paused }, 200, corsHeaders);
     }
 
@@ -862,7 +861,7 @@ export async function handleRequest(request, env = {}, fetchImpl = fetch, ctx = 
         return jsonResponse({ error: "invalid_request", error_description: "Missing subscription endpoint." }, 400, corsHeaders);
       }
       const subId = await subscriptionIdForEndpoint(endpoint);
-      await env.ALERTS_KV.delete(`sub:${subId}`);
+      await removeSubscriptionsFromIndex(env.ALERTS_KV, [subId]);
       return jsonResponse({ ok: true, id: subId }, 200, corsHeaders);
     }
 

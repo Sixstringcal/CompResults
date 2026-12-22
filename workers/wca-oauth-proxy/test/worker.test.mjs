@@ -527,8 +527,9 @@ test("GET /home/bootstrap and /home/records-snapshot aggregate & slim upstream p
 
 function createMockKv() {
   const store = new Map();
-  return {
+  const kv = {
     store,
+    listCalls: 0,
     async get(key, type) {
       if (!store.has(key)) return null;
       const val = store.get(key);
@@ -541,6 +542,7 @@ function createMockKv() {
       store.delete(key);
     },
     async list({ prefix = "" } = {}) {
+      kv.listCalls++;
       const keys = [];
       for (const k of store.keys()) {
         if (k.startsWith(prefix)) keys.push({ name: k });
@@ -548,6 +550,7 @@ function createMockKv() {
       return { keys, list_complete: true };
     },
   };
+  return kv;
 }
 
 test("Web Push RFC 8291 encryption and VAPID ES256 JWT verify cleanly", async () => {
@@ -773,10 +776,13 @@ test("Push subscribe/test/unsubscribe endpoints and Cron seeding + delivery + 41
     return new Response("Not found", { status: 404 });
   };
 
+  // Reset listCalls counter after initial index creation and verify Cron does ZERO kv.list() calls
+  const listCallsBeforeCron = kv.listCalls;
   const run1 = await runAlertsCron(pushEnv, cronFetch);
   assert.equal(run1.seeded, true);
   assert.equal(run1.sent, 0, "first seed must never spam historical records");
   assert.equal(pushedEndpoints.length, 0);
+  assert.equal(kv.listCalls, listCallsBeforeCron, "Cron must never call kv.list() once subs_index_v1 exists");
 
   // Cron Run 2: brand new WR appears -> sends encrypted push to active sub, cleans up 410 expired sub
   recordStage = 2;
@@ -787,10 +793,11 @@ test("Push subscribe/test/unsubscribe endpoints and Cron seeding + delivery + 41
   assert.equal(pushedEndpoints.length, 2);
   assert.equal(pushedEndpoints[0].encoding, "aes128gcm");
   assert.ok(pushedEndpoints[0].auth.startsWith("vapid t="));
+  assert.equal(kv.listCalls, listCallsBeforeCron, "Cron Run 2 must also do 0 kv.list() calls");
 
-  // Expired subscription was removed from KV; active remains
-  const remaining = await kv.list({ prefix: "sub:" });
-  assert.equal(remaining.keys.length, 1);
+  // Expired subscription was removed from subs_index_v1; active remains
+  const idxAfterCleanup = await kv.get("subs_index_v1", "json");
+  assert.equal(Object.keys(idxAfterCleanup.subs).length, 1);
 
   // Test /push/test endpoint
   pushedEndpoints = [];
@@ -806,7 +813,7 @@ test("Push subscribe/test/unsubscribe endpoints and Cron seeding + delivery + 41
   assert.equal(testRes.status, 200);
   assert.equal(pushedEndpoints.length, 1);
 
-  // Unsubscribe removes remaining sub
+  // Unsubscribe removes remaining sub from subs_index_v1
   const unsubRes = await handleRequest(
     new Request("https://oauth.example.workers.dev/push/unsubscribe", {
       method: "POST",
@@ -816,5 +823,6 @@ test("Push subscribe/test/unsubscribe endpoints and Cron seeding + delivery + 41
     pushEnv
   );
   assert.equal(unsubRes.status, 200);
-  assert.equal((await kv.list({ prefix: "sub:" })).keys.length, 0);
+  const idxAfterUnsub = await kv.get("subs_index_v1", "json");
+  assert.equal(Object.keys(idxAfterUnsub.subs).length, 0);
 });
